@@ -1,0 +1,63 @@
+{
+  "name": "plastic",
+  "description": "Moulded plastic: a fine textured grain, whitened by stress on knocked edges, glossy and darker where hands rest, scratched lighter, grimy in the crevices.",
+  "params": {
+    "colour": [0.2, 0.2, 0.21],
+    "roughness": 0.45,
+    "edge": 1,
+    "grime": 1,
+    "contact": 1,
+    "scratches": 1,
+    "soot": [0.06, 0.055, 0.05]
+  },
+  "generators": [
+    {
+      "type": "scratches",
+      "name": "scratch",
+      "amount": "$scratches",
+      "density": "0.15 + 0.8 * contact + 0.2 * smooth(0.08, 0.3, convex)"
+    }
+  ],
+  "let": {
+    "broad": "fbm(6, 3, 1)",
+    "medium": "fbm(45, 3, 2)",
+    "grain": "fbm(2600, 2, 4)",
+    "edgeMask": "smooth(0.12, 0.45, convex)",
+    "hand": "contact * $contact",
+    "whitened": "$edge * edgeMask * smooth(0.4, 0.75, fbm(90, 3, 7) + 0.3 * edgeMask)",
+    "oily": "smooth(0.1, 0.6, hand) * (0.6 + 0.4 * medium)",
+    "grime": "$grime * clamp01((smooth(0.02, 0.22, occlusion) + 0.7 * smooth(0.04, 0.3, crease)) * (0.5 + medium))",
+    "sc": "scratch * (0.4 + 0.6 * smooth(0.0, 0.5, hand + edgeMask))"
+  },
+  "layers": [
+    {
+      "name": "plastic",
+      "albedo": "$colour * (1 + 0.06 * (broad - 0.5) + 0.04 * (grain - 0.5))",
+      "roughness": "$roughness * (1 + 0.25 * (grain - 0.5))",
+      "height": "0.000015 * grain"
+    },
+    {
+      "name": "oily",
+      "albedo": {"to": "below * 0.85", "mask": "oily * 0.7"},
+      "roughness": {"to": "$roughness * 0.55", "mask": "oily"},
+      "height": {"to": "below * 0.4", "mask": "oily"}
+    },
+    {
+      "name": "stress whitening",
+      "albedo": {"to": "below * 0.6 + 0.35", "mask": "whitened * 0.5"},
+      "roughness": {"to": 0.7, "mask": "whitened * 0.6"}
+    },
+    {
+      "name": "dirt",
+      "albedo": {"to": "$soot", "mask": "clamp01(grime * 0.6)"},
+      "roughness": {"to": 0.85, "mask": "clamp01(grime * 0.6)"}
+    },
+    {
+      "name": "scratches",
+      "albedo": {"to": "below * 1.4 + 0.03", "mask": "sc * 0.5"},
+      "roughness": {"to": 0.65, "mask": "sc * 0.6"},
+      "height": {"to": "below - 0.00001", "mask": "clamp01(sc * 1.5)"}
+    }
+  ],
+  "debug": ["whitened", "grime", "oily"]
+}

@@ -1,0 +1,78 @@
+{
+  "name": "bare_metal",
+  "description": "Bare brushed aluminium: brushed along x, polished on the edges, hazed by fingers where hands rest, finely scratched, dark in the crevices.",
+  "params": {
+    "metal": [0.91, 0.92, 0.92],
+    "roughness": 0.3,
+    "brushed": 1,
+    "edge": 1,
+    "grime": 1,
+    "contact": 1,
+    "scratches": 1,
+    "soot": [0.06, 0.055, 0.05]
+  },
+  "generators": [
+    {
+      "type": "scratches",
+      "name": "scratch",
+      "amount": "$scratches",
+      "density": "0.2 + 0.9 * contact + 0.3 * smooth(0.08, 0.3, convex)"
+    }
+  ],
+  "let": {
+    "brush": "fbm(900, 2, 21, 0.02, 1, 1)",
+    "medium": "fbm(45, 3, 2)",
+    "fine": "fbm(380, 3, 3)",
+    "edgeMask": "max(smooth(0.08, 0.4, convex), 0.45 * smooth(0.25, 0.5, broadConvex))",
+    "hand": "contact * $contact",
+    "smudge": "smooth(0.5, 0.8, fbm(60, 3, 9)) * smooth(0.05, 0.5, hand) * (0.6 + 0.4 * medium)",
+    "grime": "$grime * clamp01((smooth(0.02, 0.22, occlusion) + 0.7 * smooth(0.04, 0.3, crease)) * (0.5 + medium))",
+    "sc": "scratch * (0.5 + 0.5 * smooth(0.0, 0.5, hand + edgeMask))"
+  },
+  "layers": [
+    {
+      "name": "metal",
+      "albedo": "$metal * (0.97 + 0.04 * (brush - 0.5) * $brushed + 0.02 * (medium - 0.5))",
+      "roughness": "$roughness * (1 + 0.5 * (brush - 0.5) * $brushed + 0.1 * (fine - 0.5))",
+      "metalness": 1,
+      "height": "0.000004 * brush * $brushed"
+    },
+    {
+      "name": "polished edges",
+      "roughness": {"to": "$roughness * 0.55", "mask": "edgeMask * $edge * 0.8"}
+    },
+    {
+      "name": "fingers",
+      "albedo": {"to": "below * 0.9", "mask": "smudge * 0.6"},
+      "roughness": {"to": "$roughness + 0.2", "mask": "smudge"}
+    },
+    {
+      "name": "dirt",
+      "albedo": {"to": "$soot", "mask": "clamp01(grime * 0.7)"},
+      "roughness": {"to": 0.85, "mask": "clamp01(grime * 0.7)"},
+      "metalness": {"to": 0, "mask": "clamp01(grime * 0.7)"}
+    },
+    {
+      "name": "scratches",
+      "albedo": {"to": "$metal", "mask": "sc * 0.5"},
+      "roughness": {"to": "$roughness * 1.6", "mask": "sc * 0.6"},
+      "height": {"to": "below - 0.00002", "mask": "clamp01(sc * 1.5)"}
+    }
+  ],
+  "debug": ["edgeMask", "grime", "smudge"],
+  "fine": {
+    "description": "For a part baked coarse (\"detail\": true): the brushing, the fine variation and the scratches, finer than its texels, tiled by the renderer; the bake keeps the polished edges, the finger haze and the dirt, and where the scratches gather (their amount).",
+    "brush": {"frequency": 2500, "octaves": 3, "stretch": 0.004},
+    "grain": {"frequency": 380, "octaves": 3},
+    "scratches": {"count": 70, "length": [0.003, 0.035], "width": [0.00006, 0.00018]},
+    "roughness": {"brush": "0.8 * $brushed", "grain": 0.1},
+    "albedo": {"brush": "0.0412 * $brushed", "grain": 0},
+    "scratch": {
+      "amount": "clamp01((0.2 + 0.9 * contact + 0.3 * smooth(0.08, 0.3, convex)) * (0.5 + 0.5 * smooth(0.0, 0.5, hand + edgeMask)) * $scratches)",
+      "albedo": 1.06, "add": 0, "roughness": 1.4, "strength": 0.5
+    },
+    "anisotropy": "0.7 * $brushed",
+    "standIns": {"brush": "0.5", "fine": "0.5", "sc": "0"},
+    "normals": false
+  }
+}

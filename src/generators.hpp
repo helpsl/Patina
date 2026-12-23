@@ -1,0 +1,47 @@
+#pragma once
+
+// Patterns drawn over a part's texels before the layers, each into a map of
+// its own the material's expressions then read.
+
+#include "expr.hpp"
+#include "surface.hpp"
+
+#include <patina/occluders.hpp>
+
+namespace patina::detail {
+
+// Fine scratches, drawn over each face's patch: straight-ish strokes a few
+// centimetres long, mostly one way (a hand's sweep). `amount` scales how many
+// there are; `density` (0..1, over the maps, at the stroke's start) how many
+// of those are kept. `context` carries the parameters and the seed.
+void DrawScratches(SurfaceMaps& surface, const Atlas& atlas, double amount, const Expr& density,
+                   ExprContext context, std::vector<float>& out);
+
+// How open each texel is toward a direction (scene space, normalised): the
+// share of `rays` spread evenly over a cone of half angle `cone` (degrees)
+// round it that leave the surface and meet nothing in `occluders` within
+// `reach` metres (1 open, 0 shut in). aroundNormal: over the hemisphere round
+// the texel's normal instead, cosine weighted (ambient occlusion, open = 1).
+// The rays are the same at every texel, so the map is smooth, not noisy.
+void DrawExposure(const SurfaceMaps& surface, const Occluders* occluders, const Vec3& direction, bool aroundNormal,
+                  double cone, double reach, int rays, std::vector<float>& out);
+
+// How much each texel faces a direction: the cosine between them, -1 to 1.
+void DrawFacing(const SurfaceMaps& surface, const Vec3& direction, bool side, std::vector<float>& out);
+
+// Flecks: dots `amount` per square centimetre where `density` (per texel)
+// is 1, from sizeMin to sizeMax metres across (mostly small). With smear > 0
+// each is drawn out `smear` times longer along `direction` (scene space,
+// across the surface), and some throw satellite droplets ahead of them.
+// Coverage 0..1, the edges a texel soft.
+void DrawFlecks(const SurfaceMaps& surface, const Atlas& atlas, double amount, const Expr& density,
+                ExprContext context, double sizeMin, double sizeMax, double smear, const Vec3& direction,
+                std::vector<float>& out);
+
+// `source` (per texel) averaged over the surface within `radius` metres,
+// more at the middle: across the charts' seams and round edges, not into
+// faces turned away.
+void DrawBlur(const SurfaceMaps& surface, const Expr& source, ExprContext context, double radius,
+              std::vector<float>& out);
+
+} // namespace patina::detail

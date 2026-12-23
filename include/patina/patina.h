@@ -1,0 +1,213 @@
+/* Patina's C interface: one part's smart-material textures, baked from its
+ * mesh, for any host (a host's plugin, an FFI binding, a tool). Plain C,
+ * no Patina types; the C++ API (bake.hpp) is what it calls.
+ *
+ * A host hands over a part as the bake sees it -- its triangles split into the
+ * solid's faces (each face's UVs measuring distance over it, in the mesh's
+ * units), its pose in the scene (metres), the places hands rest, the weather
+ * -- and its smart block (the JSON a scene's Material carries
+ * as "smart" or "wear": {"material", "texel", "focus", "normals", and any
+ * other key a parameter of the material}). It gets back the part laid out in an
+ * atlas (UVs 0..1, some vertices copied) and the images, 8-bit RGBA, which the
+ * host encodes or uploads as it likes.
+ *
+ * A part's wear reads nothing of the parts round it: how enclosed a texel is
+ * and what stops its exposure rays are the part itself.
+ *
+ * The same inputs give the same bytes, whichever host bakes the part.
+ *
+ * A host keeping what it bakes asks patina_part_key first: the same key, the
+ * same bytes, so it bakes only the parts whose key differs from the one it
+ * kept them with.
+ *
+ * Threads: patina_bake_part and patina_part_key may be called from any thread
+ * (the bake spreads its texels over all cores itself); the results are the
+ * caller's. */
+#ifndef PATINA_H
+#define PATINA_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define PATINA_C_API 6u   /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split */
+
+/* How a part is baked (PatinaPartDesc.mode). */
+enum PatinaBakeMode {
+  PATINA_POSED = 0,            /* where it is: its name seeds it, its focus, weather and contacts in the scene */
+  PATINA_INTRINSIC = 1,        /* (C API 5) only what is its own: the same for every identical part */
+  PATINA_SPLIT = 2             /* (C API 6) the wear split: the intrinsic bake, plus its placement as a variant
+                                  and a mask (PATINA_VARIANT_*, PATINA_PLACEMENT_MASK) */
+};
+
+typedef struct PatinaMeshDesc {
+  const float* positions;      /* 3 per vertex, the mesh's own units */
+  const float* normals;        /* 3 per vertex */
+  const float* uvs;            /* 2 per vertex: distance over its face, in the mesh's units */
+  uint32_t vertexCount;
+  const uint32_t* indices;     /* triangle list, counter-clockwise seen from outside */
+  uint32_t indexCount;
+  const uint32_t* faces;       /* 2 per face: first index, index count */
+  uint32_t faceCount;
+} PatinaMeshDesc;
+
+/* The mesh's frame to the scene's: p' = R (s p) + t, R row-major. */
+typedef struct PatinaPose {
+  double rotation[9];
+  double scale;
+  double translation[3];
+} PatinaPose;
+
+typedef struct PatinaContact {
+  double centre[3];            /* scene space */
+  double radius;               /* metres */
+  double strength;
+} PatinaContact;
+
+typedef struct PatinaPartDesc {
+  const char* name;            /* seeds the noise: the same name, the same wear */
+  PatinaMeshDesc mesh;
+  PatinaPose pose;
+  const char* smart;           /* the smart block, JSON */
+  const char* materialDir;     /* where a material named by a .json file is read from; NULL: the working dir */
+  const PatinaContact* contacts;
+  uint32_t contactCount;
+  const double* focus;         /* 3: where the part is seen from (a smart block's "focus"); NULL: none */
+  const double* weathering;    /* 9: up, rain, sun (toward where each comes from); NULL: all up */
+  int normals;                 /* bake a normal map even if the smart block doesn't ask (--wear-normals) */
+  int mode;                    /* PatinaBakeMode. INTRINSIC: the part's intrinsic wear only, the same for every
+                                  identical part: baked in its own frame (the pose's scale kept, its turn and place
+                                  dropped), seeded by its mesh and material (not its name), no contacts or focus, and
+                                  the generators reading the placement (Material::Impl::Placed) held at 0; a
+                                  placement mask left out, its noise in the albedo's alpha. Its key reads none of
+                                  the name, turn, place, weather, focus or contacts.
+                                  SPLIT: that intrinsic bake (the same bytes) and, from the same measure, the
+                                  placement: the weather and contacts turned into the part's frame, the variant (the
+                                  whole bake with the placement, below the mask; only where some texel differs) and
+                                  the mask's placement (half the texels). Its key reads the placement as the part
+                                  sees it: turned copies with the weather the same way up share it. */
+} PatinaPartDesc;
+
+typedef struct PatinaImage {
+  uint32_t width, height;
+  const uint8_t* rgba;         /* rows top to bottom; NULL: none */
+} PatinaImage;
+
+enum PatinaImageKind {
+  PATINA_ALBEDO = 0,           /* sRGB */
+  PATINA_PBR = 1,              /* linear: roughness in G, metalness in B */
+  PATINA_NORMAL = 2,           /* tangent space, x along u and y along v, RGB = n * 0.5 + 0.5 */
+  PATINA_MASKS = 3,            /* the material's debug values, to look at */
+  PATINA_VARIANT_ALBEDO = 4,   /* SPLIT: the bake with its placement (as ALBEDO, PBR, NORMAL); none if the same */
+  PATINA_VARIANT_PBR = 5,
+  PATINA_VARIANT_NORMAL = 6,
+  PATINA_PLACEMENT_MASK = 7    /* SPLIT: the mask's placement, grey, half the albedo's size; none if 0 everywhere */
+};
+
+typedef struct PatinaBaked PatinaBaked;
+
+/* NULL on failure, with the reason in error (if given). */
+PatinaBaked* patina_bake_part(const PatinaPartDesc* part, char* error, uint32_t errorSize);
+void patina_baked_free(PatinaBaked* baked);
+
+/* A key (SHA-256, hex, NUL-terminated) for everything patina_bake_part would
+ * read for the part: the bake's version (kBakeVersion in c_api.cpp: bumped
+ * whenever a bake's output changes, so a key is the same on every platform
+ * and build), the smart block and its material, the part, its name and pose,
+ * the weather and focus, and the contacts that reach it. 0 on failure, with
+ * the reason in error. */
+int patina_part_key(const PatinaPartDesc* part, char key[65], char* error, uint32_t errorSize);
+
+/* All a part's key needs of its mesh (C API 4): the mesh's own key and its
+ * bounds where it is posed, with that pose. A host keeps this and lets the
+ * mesh go; patina_part_key_summarised then gives the key patina_part_key
+ * would (part->mesh unread), for a part still posed as summarised (0 if not:
+ * summarise it again). */
+typedef struct PatinaMeshSummary {
+  char meshKey[65];
+  double lo[3], hi[3];
+  PatinaPose pose;
+} PatinaMeshSummary;
+int patina_mesh_summary(const PatinaMeshDesc* mesh, const PatinaPose* pose, PatinaMeshSummary* out, char* error,
+                        uint32_t errorSize);
+int patina_part_key_summarised(const PatinaPartDesc* part, const PatinaMeshSummary* summary, char key[65], char* error,
+                               uint32_t errorSize);
+
+/* The part laid out: its vertices are the mesh's, then the copies the layout
+ * added (copiedFrom: the vertex each copies, so a host keeping more per vertex
+ * -- tangents -- copies those too); uvs are the atlas's, 2 per vertex, 0..1. */
+uint32_t patina_baked_vertex_count(const PatinaBaked* baked);
+const float* patina_baked_uvs(const PatinaBaked* baked);
+const uint32_t* patina_baked_copied_from(const PatinaBaked* baked, uint32_t* count);
+const uint32_t* patina_baked_indices(const PatinaBaked* baked, uint32_t* count);
+PatinaImage patina_baked_image(const PatinaBaked* baked, int kind);
+double patina_baked_mm_per_texel(const PatinaBaked* baked);
+
+/* A material's smart block (its "smart" or else its "wear" member) as JSON,
+ * from a material's JSON (a scene's Material component), and the material it
+ * names (default worn_paint); 0 if it has none or a buffer is too small. A
+ * name that is not a built-in is a .json file (PatinaPartDesc.materialDir). */
+int patina_smart_block(const char* materialJson, char* block, uint32_t blockSize, char* material, uint32_t materialSize);
+
+/* What a part looks like without its textures (while they are baked again):
+ * the material's first colour parameter (its base: paint, metal, coating...)
+ * and its "roughness", as the smart block overrides them, and metalness 1 if
+ * that colour is named "metal", else 0. 0 if the block can't be read. */
+int patina_flat_look(const char* smart, const char* materialDir, double rgb[3], double* roughness, double* metalness);
+
+/* The renderer's half of the material's runtime detail layer, if the smart
+ * block asks for one ("detail": true) and its material has one: each chip
+ * layer as drawn (layer k's field is in the pbr texture's R, then A) and the
+ * noise to tile (octave groups). 0: none. */
+typedef struct PatinaDetailLook {
+  uint32_t layerCount;           /* 1 or 2 */
+  double albedo[2][3];           /* linear */
+  double roughness[2], metalness[2];
+  uint32_t noiseCount;           /* up to 4 */
+  double noise[4][3];            /* frequency (cycles per metre), octaves, amount */
+  /* Or (layerCount 0) the material's fine detail (fine 1): the texture is
+   * patina_detail_noise's (RGBA: R the brush streaked along the part's x, G
+   * the brush end on, B the grain, A the scratches), and the renderer draws
+   * roughness *= 1 + roughness[0] * (brush - 0.5) + roughness[1] * (grain - 0.5),
+   * albedo likewise, then with a = the pbr texture's R * scratch[3] and s =
+   * smoothstep(1 - a, 1.15 - a, the scratches) (each scratch's value is its
+   * rank: a is the share drawn): albedo = mix(albedo, albedo * scratch[0] + scratch[1], s),
+   * roughness = mix(roughness, roughness * scratch[2], s). */
+  uint32_t fine;
+  double fineBrush[3];           /* frequency, octaves, stretch along x */
+  double fineGrain[2];           /* frequency, octaves */
+  double fineScratches[5];       /* count per tile, length least / most, width least / most (m) */
+  double fineRoughness[2], fineAlbedo[2];
+  double fineScratch[4];
+  double fineAnisotropy;         /* the brushing's highlights drawn out across the part's x, 0..1 (KHR_materials_anisotropy's strength) */
+} PatinaDetailLook;
+int patina_detail_look(const char* smart, const char* materialDir, PatinaDetailLook* out);
+
+/* (C API 6) A material's placement mask as the renderer draws it over a split bake: with p the
+ * placement mask (PATINA_PLACEMENT_MASK, its R) and n the intrinsic albedo's alpha * noiseMax,
+ * albedo = mix(albedo, albedo target, clamp01(weight[0] * p * n)), roughness and metalness likewise
+ * with weight[1] and weight[2]: drawn last, over everything. 0: none. */
+typedef struct PatinaMaskLook {
+  double albedo[3];              /* linear */
+  double roughness, metalness;
+  double weight[3];
+  double noiseMax;
+} PatinaMaskLook;
+int patina_mask_look(const char* smart, const char* materialDir, PatinaMaskLook* out);
+/* That look's tiling noise: size x size RGBA8 (the noise in RGB, mean 0.5;
+ * A 255) covering tile metres, to sample linear, repeating, in each part's
+ * metres (one tile per `tile`). NULL: no noise. Free with patina_free. */
+uint8_t* patina_detail_noise(const PatinaDetailLook* look, uint32_t size, double tile);
+void patina_free(void* p);
+
+/* The built-in materials. */
+uint32_t patina_builtin_count(void);
+const char* patina_builtin_name(uint32_t index);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* PATINA_H */

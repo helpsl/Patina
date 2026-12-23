@@ -1,0 +1,49 @@
+{
+  "name": "tape_wrap",
+  "description": "Cloth or vinyl tape wound in a spiral round a cable loom: each turn overlapping the last, its edge a raised step catching the light with grime in the groove under it, the turns a little different in shade, creased and lumpy. Needs a swept part's UVs (u round the cable, v along it) and the cable's radius.",
+  "params": {
+    "colour": [0.35, 0.355, 0.35],
+    "roughness": 0.55,
+    "radius": 0.012,
+    "pitch": 0.027,
+    "thickness": 0.0006,
+    "wrinkles": 1,
+    "grime": 1,
+    "contact": 1,
+    "soot": [0.07, 0.065, 0.058]
+  },
+  "let": {
+    "phase": "uv.v / $pitch - uv.u / (6.283185307 * $radius)",
+    "turn": "floor(phase)",
+    "f": "phase - turn",
+    "r": "sin(turn * 12.9898) * 43758.5453",
+    "shade": "r - floor(r)",
+    "lip": "smooth(0.86, 1, f)",
+    "medium": "fbm(45, 3, 2)",
+    "crinkle": "$wrinkles * (fbm(260, 3, 7) - 0.5)",
+    "hand": "contact * $contact",
+    "rub": "smooth(0.1, 0.7, hand) * (0.7 + 0.3 * medium)",
+    "grime": "$grime * clamp01((smooth(0.02, 0.22, occlusion) + 0.7 * smooth(0.04, 0.3, crease)) * (0.5 + medium) + 0.5 * lip * (0.4 + medium)) * (1 - 0.5 * rub)",
+    "edge": "1 - smooth(0, 0.1, f)",
+    "lump": "fbm(30, 2, 9)"
+  },
+  "layers": [
+    {
+      "name": "tape",
+      "albedo": "$colour * (0.9 + 0.2 * shade + 0.12 * (medium - 0.5)) * (1 - 0.18 * lip) * (1 + 0.12 * edge)",
+      "roughness": "$roughness + 0.08 * (shade - 0.5) + 0.12 * lip - 0.18 * edge",
+      "height": "$thickness * (f * (1 - lip) + 0.6 * crinkle + 0.8 * (lump - 0.5))"
+    },
+    {
+      "name": "worked",
+      "albedo": {"to": "below * 0.85", "mask": "rub"},
+      "roughness": {"to": 0.45, "mask": "rub"}
+    },
+    {
+      "name": "dirt",
+      "albedo": {"to": "$soot", "mask": "clamp01(grime * 0.55)"},
+      "roughness": {"to": 0.85, "mask": "clamp01(grime * 0.55)"}
+    }
+  ],
+  "debug": ["f", "grime", "shade"]
+}

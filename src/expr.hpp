@@ -1,0 +1,70 @@
+#pragma once
+
+// The expressions smart materials are written in: numbers, $parameters,
+// surface maps, earlier `let` values, + - * / and a few functions (smooth,
+// mix, clamp01, min, max, abs, sqrt, pow, floor, sin, cos, fbm, specks). Values are scalars or
+// colours (3), a scalar spread over a colour's channels.
+//
+// Evaluated in double precision, left to right as written, one operation at a
+// time (the tree flattened into steps): a formula transcribed from C++ in its order gives the same bits.
+
+#include "detail.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace patina::detail {
+
+struct SurfaceMaps;
+
+// Not initialised by default: it is made per operation, per texel.
+struct Val {
+    double v[3];
+    uint8_t n; // 1 scalar, 3 colour (2: specks' pair, only to be unpacked by a let)
+};
+
+// What the names in an expression can be, when it is compiled.
+struct ExprNames {
+    std::vector<std::string> params;      // "$name", with their sizes
+    std::vector<uint8_t> paramSizes;
+    std::vector<std::string> maps;        // scalar surface maps, in SurfaceMaps order
+    std::vector<std::string> lets;        // earlier lets, with their sizes
+    std::vector<uint8_t> letSizes;
+    bool texel = true;                    // false: maps, lets, position and noise are not available
+    int belowSize = 0;                    // > 0: `below` (the layer's channel so far) is available
+};
+
+// Where it is evaluated.
+struct ExprContext {
+    const Val* params = nullptr;
+    const SurfaceMaps* maps = nullptr;
+    size_t index = 0;                     // the texel
+    Vec3 position, normal;                // its, scene space
+    uint64_t seed = 0;                    // the part's
+    const Val* lets = nullptr;
+    Val below{};
+    // The maps' values in their place, map by map (null: the maps' own): the wear split's neutral pass.
+    const std::vector<float>* const* mapValues = nullptr;
+};
+
+class Expr {
+public:
+    // Throws std::runtime_error naming the problem.
+    static Expr Compile(const std::string& text, const ExprNames& names);
+    Val eval(const ExprContext& c) const;
+    int size() const;
+    const std::string& text() const { return m_text; }
+    // The maps and lets it reads (their indices, as compiled).
+    void references(std::vector<int>& maps, std::vector<int>& lets) const;
+
+    struct Node;
+    struct Program;
+
+private:
+    std::shared_ptr<const Program> m_program;
+    std::string m_text;
+};
+
+} // namespace patina::detail

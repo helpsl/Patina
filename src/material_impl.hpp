@@ -1,0 +1,152 @@
+#pragma once
+
+// A material compiled: its expressions parsed, its names resolved to indices.
+
+#include <patina/material.hpp>
+
+#include "expr.hpp"
+
+#include <string>
+#include <vector>
+
+namespace patina {
+
+struct Material::Impl {
+    std::string name;
+    std::vector<Param> params;
+    std::vector<detail::Val> defaults; // the params as values
+
+    // Drawn before the layers, each into a map of its name.
+    struct Generator {
+        std::string type; // "scratches", "exposure", "facing", "flow", "flecks", "blur"
+        std::string name;
+        detail::Expr amount;  // scratches, flecks: parameters only, once per bake
+        detail::Expr density; // scratches, flecks: per texel, over the maps before it; flow, blur: the source
+        // exposure, facing: toward what ("up", "rain", "sun", "normal": all
+        // round, or "vector" for `vector`, scene space)
+        std::string direction;
+        Vec3 vector;
+        // a vector's frame: the body's (scene: turned with the part's placement, so placement wear)
+        // or, with "frame": "part", the part's own (intrinsic: e.g. a grain along the part)
+        bool partFrame = false;
+        // facing: "side": 1 - |n . direction| (upright faces 1; 0 with no placement, as every placed map)
+        bool side = false;
+        double cone = 30;   // exposure: half angle, degrees
+        double reach = 1;   // exposure: metres
+        int rays = 32;      // exposure: per texel
+        // flow: drops per cm2 at source 1, how far they run (m), their trail's width (m), wandering,
+        // and how far a pool spreads where one stops (m)
+        double seeds = 4, length = 0.1, width = 0, meander = 0.3, spread = 0.004;
+        // flecks: their sizes (m) and smear; blur: its radius (m)
+        double sizeMin = 0.0005, sizeMax = 0.004, smear = 0, radius = 0.005;
+    };
+    std::vector<Generator> generators;
+    // A generator that reads the part's placement (the weather's up, rain or sun; a body-frame vector;
+    // flow, downhill by default): its map is placement wear, 0 in the intrinsic bake.
+    static bool Placed(const Generator& g) {
+        if (g.type == "scratches" || g.type == "blur")
+            return false;
+        if (g.direction == "up" || g.direction == "rain" || g.direction == "sun")
+            return true;
+        if (g.direction == "vector")
+            return !g.partFrame;
+        return g.type == "flow";   // (flecks with no smear, exposure "normal": the part's own)
+    }
+
+    // In order; a pair (specks) fills two values.
+    struct Let {
+        detail::Expr expr;
+        int first;  // its value's index
+        int count;  // 1, or 2 for a pair
+    };
+    std::vector<Let> lets;
+    int letCount = 0;
+
+    enum Channel { Albedo, Roughness, Metalness, Height, kChannels };
+    // A channel set (mask empty) or blended over what is below.
+    struct Op {
+        Channel channel;
+        detail::Expr to, mask;
+        bool blend = false;
+    };
+    struct Layer {
+        std::string name;
+        std::vector<Op> ops;
+    };
+    std::vector<Layer> layers;
+    bool hasHeight = false; // a layer sets the height: a normal map is baked
+
+    int debug[3] = {-1, -1, -1}; // lets shown as the masks
+
+    // The placement mask ("mask", the wear split): a top layer drawn by the renderer from a
+    // placement-only let (baked per placed part, half the texels) times an intrinsic noise let (in
+    // the shared intrinsic bake's albedo alpha, as noise / noiseMax), toward constant targets:
+    // channel = mix(below, target, clamp01(weight * placement * noise)). The bake adds it as the
+    // material's last layer, so a whole bake is exactly the same formula.
+    struct Mask {
+        bool on = false;
+        int layer = -1;                 // the layer it is (the last)
+        int placement = -1, noise = -1; // let value indices
+        double noiseMax = 1;
+        detail::Expr albedo, roughness, metalness;   // params only
+        detail::Expr weight[3];                      // params only: albedo's, roughness's, metalness's
+    } mask;
+
+    // A runtime detail layer ("detail"), for a part whose smart block asks for
+    // it: its chip layers' colour, roughness and metalness are left out of the
+    // bake (their height stays) and cut by the renderer instead, at each pixel,
+    // from a baked field plus a tiling noise finer than the texels -- the
+    // noise the bake would fade (Fbm's octaves under 2-4 texels).
+    struct DetailNoise {
+        double frequency = 0;   // cycles per metre of its first octave
+        int octaves = 1;
+        double amount = 0;      // its (value - 0.5) times this, added to the fields
+    };
+    struct DetailLayer {
+        int layer = -1;          // the layer the renderer cuts
+        detail::Expr field;      // per texel: what is cut, before the noise
+        detail::Expr others;     // per texel: what it covers whatever the noise (0..1)
+        double at = 0.5;         // field + noise above it: the layer
+        detail::Expr albedo, roughness, metalness;   // params only: the layer as the renderer draws it
+    };
+    std::vector<DetailNoise> detailNoise;
+    std::vector<DetailLayer> detailLayers;   // at most 2: the pbr texture's R and A
+
+    // A runtime fine detail ("fine"), for a part whose smart block asks for
+    // detail, so the part can be baked coarse and still be as sharp up close
+    // as any other: what the texels can't hold -- a brushed grain, a finer
+    // grain, scratches -- is one tiling texture per material that the
+    // renderer lays over the part (R the brush streaked along the part's x,
+    // G the brush seen end on, B the grain, A the scratches), the scratches
+    // scaled per texel by a baked amount (the pbr texture's R). In the bake
+    // the lets it names take stand-ins (their mean), and its height is left
+    // out unless it keeps normals.
+    struct Fine {
+        bool on = false;
+        double brushFrequency = 0, brushStretch = 1;
+        int brushOctaves = 1;
+        double grainFrequency = 0;
+        int grainOctaves = 1;
+        int scratchCount = 0;
+        double scratchLength[2] = {0.004, 0.03}, scratchWidth[2] = {0.0001, 0.0002};
+        detail::Expr roughBrush, roughGrain, albedoBrush, albedoGrain;          // params only
+        detail::Expr scratchAlbedo, scratchAdd, scratchRough, scratchStrength;  // params only
+        detail::Expr amount;   // per texel: the scratches' amount, 0..1
+        detail::Expr anisotropy;   // params only: the brushing's highlights (KHR_materials_anisotropy's strength)
+        std::vector<std::pair<int, detail::Expr>> standIns;   // a let (its index in lets) and its value in the bake
+        bool normals = false;
+    } fine;
+};
+
+namespace detail {
+
+struct BuiltinMaterial {
+    const char* name;
+    const char* json;
+};
+extern const BuiltinMaterial kBuiltinMaterials[];
+extern const size_t kBuiltinMaterialCount;
+
+} // namespace detail
+
+} // namespace patina

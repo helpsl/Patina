@@ -1,0 +1,479 @@
+#include <patina/atlas.hpp>
+
+#include "detail.hpp"
+
+#include <bit>
+#include <cstdio>
+#include <limits>
+#include <map>
+#include <tuple>
+#include <unordered_map>
+
+namespace patina {
+
+using namespace detail;
+
+namespace {
+
+using Point = std::array<double, 2>;
+
+// The convex hull of points (Andrew's monotone chain), anticlockwise.
+std::vector<Point> Hull(std::vector<Point> p) {
+    std::sort(p.begin(), p.end());
+    p.erase(std::unique(p.begin(), p.end()), p.end());
+    if (p.size() < 3)
+        return p;
+    auto cross = [](const Point& o, const Point& a, const Point& b) {
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    };
+    std::vector<Point> h(2 * p.size());
+    size_t k = 0;
+    for (size_t i = 0; i < p.size(); ++i) {
+        while (k >= 2 && cross(h[k - 2], h[k - 1], p[i]) <= 0)
+            --k;
+        h[k++] = p[i];
+    }
+    for (size_t i = p.size() - 1, t = k + 1; i > 0; --i) {
+        while (k >= t && cross(h[k - 2], h[k - 1], p[i - 1]) <= 0)
+            --k;
+        h[k++] = p[i - 1];
+    }
+    h.resize(k - 1);
+    return h;
+}
+
+// The turn (radians, within +-45 degrees) that puts the points in their
+// smallest box: one of the hull's edges lies along a side of it. 0 unless a
+// turn makes the box clearly smaller (an upright rectangle stays as it is).
+double SmallestBoxTurn(const std::vector<Point>& points) {
+    const std::vector<Point> hull = Hull(points);
+    auto area = [&](double a) {
+        const double c = std::cos(a), s = std::sin(a);
+        double u0 = 1e300, u1 = -1e300, v0 = 1e300, v1 = -1e300;
+        for (const Point& q : hull) {
+            const double u = c * q[0] - s * q[1], v = s * q[0] + c * q[1];
+            u0 = std::min(u0, u), u1 = std::max(u1, u), v0 = std::min(v0, v), v1 = std::max(v1, v);
+        }
+        return (u1 - u0) * (v1 - v0);
+    };
+    double best = 0, bestArea = area(0);
+    for (size_t i = 0; i < hull.size(); ++i) {
+        const Point& a = hull[i];
+        const Point& b = hull[(i + 1) % hull.size()];
+        double turn = -std::atan2(b[1] - a[1], b[0] - a[0]); // that edge along u
+        const double quarter = 1.5707963267948966;
+        turn -= quarter * std::round(turn / quarter);           // within +-45 degrees: a box turned 90 is the same box
+        const double ar = area(turn);
+        if (ar < bestArea * 0.97)
+            best = turn, bestArea = ar;
+    }
+    return best;
+}
+
+// A chart's texels, padding included: per row, the runs [from, to) it covers;
+// and its rows in the order a fit is tested (by halves: the middle, the
+// quarters, ...: a collision shows within a few rows).
+struct Mask {
+    uint32_t w = 0, h = 0;
+    std::vector<std::vector<std::pair<uint32_t, uint32_t>>> rows;
+    std::vector<uint32_t> testOrder;
+    size_t area = 0;
+    uint64_t shape = 0;   // a hash of w, h, rows: masks alike (a grating's bars) share a search start
+    void order() {
+        shape = 1469598103934665603ull;
+        auto mix = [&](uint64_t v) { shape = (shape ^ v) * 1099511628211ull; };
+        mix(w), mix(h);
+        for (const auto& row : rows) {
+            mix(row.size());
+            for (const auto& [from, to] : row)
+                mix(from), mix(to);
+        }
+        testOrder.clear();
+        std::vector<uint8_t> seen(h, 0);
+        for (uint32_t step = std::bit_floor(std::max<uint32_t>(h, 1)); step > 0; step /= 2)
+            for (uint32_t r = step / 2; r < h; r += std::max<uint32_t>(step, 1))
+                if (!seen[r] && !rows[r].empty())
+                    seen[r] = 1, testOrder.push_back(r);
+        for (uint32_t r = 0; r < h; ++r)
+            if (!seen[r] && !rows[r].empty())
+                testOrder.push_back(r);
+    }
+};
+
+// Which texels are taken: a bit each, rows of 64-bit words.
+struct Occupancy {
+    uint32_t width = 0, height = 0, words = 0;
+    std::vector<uint64_t> bits;
+    Occupancy(uint32_t w, uint32_t h) : width(w), height(h), words((w + 63) / 64), bits(size_t(words) * h, 0) {}
+    // the first taken texel of row y in [from, to), or `to` if none
+    uint32_t firstTaken(uint32_t y, uint32_t from, uint32_t to) const {
+        const uint64_t* row = &bits[size_t(y) * words];
+        for (uint32_t x = from; x < to;) {
+            const uint32_t word = x / 64, bit = x % 64;
+            const uint64_t taken = row[word] >> bit;
+            if (taken)
+                return std::min(to, x + static_cast<uint32_t>(std::countr_zero(taken)));
+            x = (word + 1) * 64;
+        }
+        return to;
+    }
+    // the first free texel of row y at or past x (width if none)
+    uint32_t firstFree(uint32_t y, uint32_t x) const {
+        const uint64_t* row = &bits[size_t(y) * words];
+        while (x < width) {
+            const uint32_t word = x / 64, bit = x % 64;
+            const uint64_t freeBits = ~row[word] >> bit;
+            if (freeBits)
+                return std::min(width, x + static_cast<uint32_t>(std::countr_zero(freeBits)));
+            x = (word + 1) * 64;
+        }
+        return width;
+    }
+    void take(uint32_t y, uint32_t from, uint32_t to) {
+        uint64_t* row = &bits[size_t(y) * words];
+        for (uint32_t x = from; x < to; ++x)
+            row[x / 64] |= uint64_t(1) << (x % 64);
+    }
+    // whether the mask fits with its corner at (x, y); if not, the next x worth trying in this row
+    bool fits(const Mask& m, uint32_t x, uint32_t y, uint32_t& next) const {
+        for (uint32_t r : m.testOrder)
+            for (const auto& [from, to] : m.rows[r]) {
+                const uint32_t t = firstTaken(y + r, x + from, x + to);
+                if (t < x + to) {
+                    next = firstFree(y + r, t) - from;
+                    if (next <= x)
+                        next = x + 1;
+                    return false;
+                }
+            }
+        return true;
+    }
+    // the lowest (then leftmost) place the mask fits, at most maxY up.
+    // Texels are only ever taken, so where a mask like this one was searched before, every place
+    // before where that search ended is still no fit: the search starts there (the same answer,
+    // without rescanning a grating's thousand bars' worth of rows for each bar).
+    bool place(const Mask& m, uint32_t maxY, uint32_t& px, uint32_t& py) const {
+        if (m.w > width)
+            return false;
+        Start& start = startFor(m);
+        for (uint32_t y = start.y; y + m.h <= height && y <= maxY; ++y)
+            for (uint32_t x = y == start.y ? start.x : 0; x + m.w <= width;) {
+                uint32_t next = 0;
+                if (fits(m, x, y, next)) {
+                    px = x, py = y;
+                    start.y = y, start.x = x;
+                    return true;
+                }
+                x = next;
+            }
+        // none up to maxY (or the top)
+        const uint32_t searched = std::min<uint64_t>(uint64_t(maxY) + 1, height);
+        if (searched > start.y)
+            start.y = searched, start.x = 0;
+        return false;
+    }
+    struct Start {
+        const Mask* like = nullptr;
+        uint32_t y = 0, x = 0;
+    };
+    mutable std::unordered_map<uint64_t, std::vector<Start>> starts;
+    Start& startFor(const Mask& m) const {
+        auto& list = starts[m.shape];
+        for (Start& s : list)
+            if (s.like->w == m.w && s.like->h == m.h && s.like->rows == m.rows)
+                return s;
+        list.push_back(Start{&m});
+        return list.back();
+    }
+    void mark(const Mask& m, uint32_t x, uint32_t y) {
+        for (uint32_t r = 0; r < m.h; ++r)
+            for (const auto& [from, to] : m.rows[r])
+                take(y + r, x + from, x + to);
+    }
+};
+
+} // namespace
+
+Atlas LayOut(Mesh& mesh, const Pose& pose, double texelsPerUnit, const LayOutOptions& options) {
+    const Vec3* focus = options.focus;
+    const double focusRadius = options.focusRadius;
+    const uint32_t maxSize = options.maxSize;
+    Atlas atlas;
+    // Group each face's triangles by distance band from the focus.
+    struct Group {
+        uint32_t face;
+        int band;
+        std::vector<uint32_t> triangles;
+        std::vector<uint32_t> vertices;
+        double u0 = 0, v0 = 0, eu = 0, ev = 0; // its patch's corner and extent, graph units
+        uint32_t w = 0, h = 0;                 // texels, gutter included
+    };
+    // and, for a big face, by tiles of its UVs: a band round a whole
+    // cylinder would be a ring as long as its circumference.
+    const double tile = 0.6 / pose.scale; // graph units
+    std::vector<Group> groups;
+    for (uint32_t f = 0; f < mesh.faces.size(); ++f) {
+        const Face& face = mesh.faces[f];
+        std::map<std::tuple<int, int64_t, int64_t>, size_t> byBand;
+        for (uint32_t i = face.firstIndex; i + 2 < face.firstIndex + face.indexCount; i += 3) {
+            const Vertex* tv[3] = {&mesh.vertices[mesh.indices[i]], &mesh.vertices[mesh.indices[i + 1]],
+                                        &mesh.vertices[mesh.indices[i + 2]]};
+            const int64_t tu = static_cast<int64_t>(std::floor((tv[0]->uv[0] + tv[1]->uv[0] + tv[2]->uv[0]) / 3 / tile));
+            const int64_t tw = static_cast<int64_t>(std::floor((tv[0]->uv[1] + tv[1]->uv[1] + tv[2]->uv[1]) / 3 / tile));
+            int band = 0;
+            if (focus) {
+                const Vec3 c = (pose.point(mesh.vertices[mesh.indices[i]].position) +
+                                pose.point(mesh.vertices[mesh.indices[i + 1]].position) +
+                                pose.point(mesh.vertices[mesh.indices[i + 2]].position)) *
+                               (1.0 / 3);
+                const double d = Length(c - *focus);
+                if (d > focusRadius)
+                    band = static_cast<int>(std::ceil(std::log2(d / focusRadius)));
+                // turned away from the focus: seen, if at all, from somewhere else (the
+                // walk-round camera), or never (a liner's back, against the hull)
+                const Vec3 n = pose.direction(tv[0]->normal) + pose.direction(tv[1]->normal) + pose.direction(tv[2]->normal);
+                if (Dot(n, *focus - c) < 0)
+                    band += 2;
+                band = std::min(band, 5);
+            }
+            auto [it, inserted] = byBand.try_emplace({band, tu, tw}, groups.size());
+            if (inserted)
+                groups.push_back({f, band, {}, {}});
+            groups[it->second].triangles.push_back(i);
+        }
+    }
+    // A vertex belongs to the first group that uses it; the others get copies.
+    std::unordered_map<uint32_t, size_t> owner;
+    for (size_t g = 0; g < groups.size(); ++g) {
+        std::unordered_map<uint32_t, uint32_t> copies;
+        std::vector<uint32_t>& verts = groups[g].vertices;
+        for (uint32_t t : groups[g].triangles)
+            for (uint32_t k = 0; k < 3; ++k) {
+                uint32_t& index = mesh.indices[t + k];
+                const auto [it, first] = owner.try_emplace(index, g);
+                if (first || it->second == g) {
+                    verts.push_back(index);
+                    continue;
+                }
+                auto c = copies.find(index);
+                if (c == copies.end()) {
+                    const Vertex copy = mesh.vertices[index];
+                    mesh.vertices.push_back(copy);
+                    atlas.copiedFrom.push_back(index);
+                    c = copies.emplace(index, static_cast<uint32_t>(mesh.vertices.size() - 1)).first;
+                    owner[c->second] = g;
+                }
+                index = c->second;
+                verts.push_back(index);
+            }
+        std::sort(verts.begin(), verts.end());
+        verts.erase(std::unique(verts.begin(), verts.end()), verts.end());
+        double u0 = std::numeric_limits<double>::max(), v0 = u0, u1 = -u0, v1 = -u0;
+        for (uint32_t i : verts) {
+            u0 = std::min<double>(u0, mesh.vertices[i].uv[0]);
+            u1 = std::max<double>(u1, mesh.vertices[i].uv[0]);
+            v0 = std::min<double>(v0, mesh.vertices[i].uv[1]);
+            v1 = std::max<double>(v1, mesh.vertices[i].uv[1]);
+        }
+        groups[g].u0 = u0;
+        groups[g].v0 = v0;
+        groups[g].eu = u1 - u0;
+        groups[g].ev = v1 - v0;
+        if (options.logCharts)
+            std::printf("    face %u band %d: %.0f x %.0f units, %zu tris\n", groups[g].face, groups[g].band, u1 - u0,
+                        v1 - v0, groups[g].triangles.size());
+    }
+
+    // The face UVs as they were, for the bake (a texel's UV on its face).
+    atlas.faceUV.resize(mesh.vertices.size());
+    for (size_t i = 0; i < mesh.vertices.size(); ++i)
+        atlas.faceUV[i] = {mesh.vertices[i].uv[0], mesh.vertices[i].uv[1]};
+
+    // Each chart turned to its smallest box (or a quarter turn more, if that
+    // packs better): its UVs about its first vertex, turned.
+    struct Turned {
+        double turn = 0;
+        Point origin{};
+    };
+    std::vector<Turned> turned(groups.size());
+    for (size_t g = 0; g < groups.size(); ++g) {
+        std::vector<Point> points;
+        for (uint32_t i : groups[g].vertices)
+            points.push_back({mesh.vertices[i].uv[0], mesh.vertices[i].uv[1]});
+        turned[g].turn = SmallestBoxTurn(points);
+        if (!points.empty())
+            turned[g].origin = points.front();
+    }
+    // A chart's mask and where its UVs land in it (texels), at a density and turn.
+    auto rasterise = [&](size_t g, double k, double turn, Mask& mask, double& u0, double& v0) {
+        const Group& c = groups[g];
+        const double cs = std::cos(turn), sn = std::sin(turn);
+        auto local = [&](uint32_t i) {
+            const double u = mesh.vertices[i].uv[0] - turned[g].origin[0], v = mesh.vertices[i].uv[1] - turned[g].origin[1];
+            return Point{(cs * u - sn * v) * k, (sn * u + cs * v) * k};
+        };
+        double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+        for (uint32_t i : c.vertices) {
+            const Point p = local(i);
+            x0 = std::min(x0, p[0]), x1 = std::max(x1, p[0]), y0 = std::min(y0, p[1]), y1 = std::max(y1, p[1]);
+        }
+        // texel coordinates: the box's corner kPadding in from the mask's
+        u0 = kPadding - x0, v0 = kPadding - y0;
+        mask = {};
+        mask.w = static_cast<uint32_t>(std::floor(x1 - x0 + 2 * kPadding + 0.5)) + 1;
+        mask.h = static_cast<uint32_t>(std::floor(y1 - y0 + 2 * kPadding + 0.5)) + 1;
+        std::vector<uint8_t> cover(size_t(mask.w) * mask.h, 0);
+        const double reach = kPadding + 0.5;
+        for (uint32_t t : c.triangles) {
+            double tp[3][2];
+            for (int j = 0; j < 3; ++j) {
+                const Point p = local(mesh.indices[t + j]);
+                tp[j][0] = p[0] + u0, tp[j][1] = p[1] + v0;
+            }
+            const int bx0 = std::max(0, static_cast<int>(std::floor(std::min({tp[0][0], tp[1][0], tp[2][0]}) - reach)));
+            const int bx1 = std::min<int>(mask.w - 1, static_cast<int>(std::ceil(std::max({tp[0][0], tp[1][0], tp[2][0]}) + reach)));
+            const int by0 = std::max(0, static_cast<int>(std::floor(std::min({tp[0][1], tp[1][1], tp[2][1]}) - reach)));
+            const int by1 = std::min<int>(mask.h - 1, static_cast<int>(std::ceil(std::max({tp[0][1], tp[1][1], tp[2][1]}) + reach)));
+            for (int y = by0; y <= by1; ++y)
+                for (int x = bx0; x <= bx1; ++x) {
+                    uint8_t& m = cover[size_t(y) * mask.w + x];
+                    if (m)
+                        continue;
+                    const double p[2] = {x + 0.5, y + 0.5};
+                    double w[3];
+                    ClosestBarycentric(p, tp[0], tp[1], tp[2], w);
+                    const double qx = w[0] * tp[0][0] + w[1] * tp[1][0] + w[2] * tp[2][0];
+                    const double qy = w[0] * tp[0][1] + w[1] * tp[1][1] + w[2] * tp[2][1];
+                    if (std::hypot(qx - p[0], qy - p[1]) <= reach)
+                        m = 1;
+                }
+        }
+        mask.rows.resize(mask.h);
+        for (uint32_t y = 0; y < mask.h; ++y)
+            for (uint32_t x = 0; x < mask.w;) {
+                if (!cover[size_t(y) * mask.w + x]) {
+                    ++x;
+                    continue;
+                }
+                uint32_t e = x;
+                while (e < mask.w && cover[size_t(y) * mask.w + e])
+                    ++e;
+                mask.rows[y].push_back({x, e});
+                mask.area += e - x;
+                x = e;
+            }
+        mask.order();
+    };
+
+    // (the first 24 attempts shrink by the square root of the overflow and the 24th takes any
+    // packing that placed every chart: area-bound parts. A long thin part, a 6 m tube, can still
+    // place nothing by then, and used to come out empty (0 x 0: a crash in the scratch generator,
+    // 2026-11-27); it goes on shrinking linearly. Parts that laid out before lay out the same.)
+    // A part still not laid out after those 48 goes on (attempts 48-95: no part that laid out
+    // before gets there, so every layout before is the same): a packing that left a chart out
+    // counts as overflowing by a quarter, 21 % less density each time. The HF lights cable (4 m, 0.5 mm
+    // texel: 8,000-texel strips) widened 8 times without reaching the cap, its overflow stayed 1,
+    // and 2 % less each attempt left it 0 x 0 after 48: never baked, baked again every pass.
+    const int kAttempts = 96;
+    for (int attempt = 0; attempt < kAttempts; ++attempt) {
+        // both turns of every chart at this density
+        struct Candidate {
+            Mask mask[2];
+            double u0[2] = {0, 0}, v0[2] = {0, 0};
+        };
+        std::vector<Candidate> cand(groups.size());
+        double area = 0;
+        uint32_t widest = 0;
+        for (size_t g = 0; g < groups.size(); ++g) {
+            const double k = texelsPerUnit * std::ldexp(1.0, -groups[g].band);
+            for (int q = 0; q < 2; ++q)
+                rasterise(g, k, turned[g].turn + q * 1.5707963267948966, cand[g].mask[q], cand[g].u0[q], cand[g].v0[q]);
+            area += double(cand[g].mask[0].area);
+            widest = std::max(widest, std::min(cand[g].mask[0].w, cand[g].mask[1].w));
+        }
+        // the biggest first, in an order fixed by the part alone
+        std::vector<size_t> order(groups.size());
+        for (size_t g = 0; g < order.size(); ++g)
+            order[g] = g;
+        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+            const Mask &ma = cand[a].mask[0], &mb = cand[b].mask[0];
+            const uint32_t ha = std::max(ma.w, ma.h), hb = std::max(mb.w, mb.h);
+            return ha != hb ? ha > hb : ma.area > mb.area;
+        });
+        // A width a little over the square root of what they cover; wider
+        // while the packing comes out taller than the cap.
+        uint32_t width = std::max<uint32_t>(widest, static_cast<uint32_t>(std::sqrt(area) * 1.05));
+        width = (width + 7) / 8 * 8;
+        bool done = false, placedAll = true;
+        double over = 1; // how much too tall the last packing came out, at the widest
+        for (int widen = 0; widen < 8 && !done; ++widen) {
+            const uint32_t cap = std::max<uint32_t>(maxSize, 2 * width) + 64;
+            Occupancy occ(width, cap);
+            std::vector<std::array<uint32_t, 3>> placed(groups.size()); // x, y, turn
+            uint32_t top = 0;
+            bool all = true;
+            for (size_t g : order) {
+                uint32_t bx = 0, by = 0, bq = 2;
+                for (uint32_t q = 0; q < 2; ++q) {
+                    uint32_t x = 0, y = 0;
+                    const uint32_t maxY = bq < 2 ? by : cap;
+                    if (occ.place(cand[g].mask[q], maxY, x, y) && (bq == 2 || y < by || (y == by && x < bx)))
+                        bx = x, by = y, bq = q;
+                }
+                if (bq == 2) {
+                    all = false;
+                    break;
+                }
+                occ.mark(cand[g].mask[bq], bx, by);
+                placed[g] = {bx, by, bq};
+                top = std::max(top, by + cand[g].mask[bq].h);
+            }
+            placedAll = all;
+            const uint32_t height = (top + 7) / 8 * 8;
+            if (all && ((height <= maxSize && width <= maxSize) || attempt >= 23)) {
+                atlas.width = width;
+                atlas.height = height;
+                atlas.texelsPerUnit = texelsPerUnit;
+                for (size_t g : order) {
+                    const Group& c = groups[g];
+                    const auto [px, py, q] = placed[g];
+                    const Mask& m = cand[g].mask[q];
+                    const double k = texelsPerUnit * std::ldexp(1.0, -c.band);
+                    const double turn = turned[g].turn + q * 1.5707963267948966;
+                    const double cs = std::cos(turn), sn = std::sin(turn);
+                    for (uint32_t v : c.vertices) {
+                        Vertex& vx = mesh.vertices[v];
+                        const double u = vx.uv[0] - turned[g].origin[0], w = vx.uv[1] - turned[g].origin[1];
+                        vx.uv[0] = static_cast<float>((px + cand[g].u0[q] + (cs * u - sn * w) * k) / width);
+                        vx.uv[1] = static_cast<float>((py + cand[g].v0[q] + (sn * u + cs * w) * k) / height);
+                    }
+                    Atlas::Chart chart;
+                    chart.triangles = c.triangles;
+                    chart.x0 = static_cast<int>(px);
+                    chart.y0 = static_cast<int>(py);
+                    chart.x1 = chart.x0 + static_cast<int>(m.w);
+                    chart.y1 = chart.y0 + static_cast<int>(m.h);
+                    chart.scale = std::ldexp(1.0, -c.band);
+                    chart.angle = turn;
+                    atlas.charts.push_back(std::move(chart));
+                }
+                done = true;
+            } else if (width < maxSize && (all ? height > maxSize : true)) {
+                width = std::min<uint32_t>(maxSize, (static_cast<uint32_t>(width * 1.12) + 7) / 8 * 8);
+            } else {
+                over = all ? double(height) / maxSize : 2.0;
+                break;
+            }
+        }
+        if (done)
+            return atlas;
+        if (attempt >= 48 && !placedAll)
+            over = std::max(over, 1.25);
+        // At the widest the height goes with the density squared: down by as
+        // much as it overflowed (a little more), at least 2 %.
+        texelsPerUnit *= std::min(0.98, 0.99 / (attempt < 24 ? std::sqrt(std::max(over, 1.0)) : std::max(over, 1.0)));
+    }
+    return atlas;
+}
+
+} // namespace patina

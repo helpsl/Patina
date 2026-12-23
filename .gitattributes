@@ -1,0 +1,12 @@
+# The repository keeps LF; checkouts are CRLF, except scripts that need LF.
+* text=auto eol=crlf
+*.sh text eol=lf
+*.py text eol=lf
+*.png binary
+*.jpg binary
+*.ttf binary
+*.otf binary
+*.bin binary
+*.glb binary
+*.ies -text
+*.jar binary
