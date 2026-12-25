@@ -10,8 +10,8 @@
 namespace patina::detail {
 
 struct Expr::Node {
-    enum Kind { Const, Param, Map, Position, Normal, Uv, Let, Below, Neg, Add, Sub, Mul, Div, Member, Call } kind;
-    enum Fn { Smooth, Mix, Clamp01, Min, Max, Abs, Sqrt, Pow, Floor, Sin, Cos, Fbm, Specks } fn = Smooth;
+    enum Kind { Const, Param, Map, Position, Normal, Stock, StockNormal, Uv, Let, Below, Neg, Add, Sub, Mul, Div, Member, Call } kind;
+    enum Fn { Smooth, Mix, Clamp01, Min, Max, Abs, Sqrt, Pow, Floor, Sin, Cos, Fbm, Specks, Vec, Dot, Atan2, Rand, Layers, Noise, Grains, GrainPoint } fn = Smooth;
     double value = 0;
     int index = 0; // param, map, let; the component of a Member
     uint8_t size = 1;
@@ -42,7 +42,27 @@ constexpr FnInfo kFunctions[] = {
     {"fbm", Node::Fbm, 3, 6},
     // specks(cell, density, salt): scattered chips, as (depth, big)
     {"specks", Node::Specks, 3, 3},
+    // The nodes of a solid (stone, wood, a laminate, a casting): functions of any 3D point an
+    // expression works out, not only the texel's, and of nothing of the part (its seed neither),
+    // so parts cut from one block carry on each other's pattern.
+    {"vec", Node::Vec, 3, 3},
+    {"dot", Node::Dot, 2, 2},
+    {"atan2", Node::Atan2, 2, 2},
+    // rand(x, salt): a value 0..1 of its own for each whole number (floor(x))
+    {"rand", Node::Rand, 2, 2},
+    // layers(z, thickness, vary, salt): layers laid one on another along z (Layers, noise.hpp), as
+    // (index, how far up it 0..1, its thickness)
+    {"layers", Node::Layers, 4, 4},
+    // noise(p, frequency, octaves, salt): fbm at p
+    {"noise", Node::Noise, 4, 4},
+    // grains(p, size, salt [, start [, sx, sy, sz, facet]]): crystals or cells grown until they meet
+    // (Grains, noise.hpp), as (edge, time, id); grainPoint(the same): p from the nucleus of the grain
+    // it is in, along the grain's own axes
+    {"grains", Node::Grains, 3, 8},
+    {"grainPoint", Node::GrainPoint, 3, 8},
 };
+
+bool Solid(Node::Fn fn) { return fn >= Node::Vec; }
 
 class Parser {
 public:
@@ -188,6 +208,13 @@ private:
             n->size = 3;
             return n;
         }
+        if (name == "stock" || name == "stockNormal") {
+            if (!m_names.stock)
+                Fail(m_text, at, name + ": the material has no \"stock\"");
+            n->kind = name == "stock" ? Node::Stock : Node::StockNormal;
+            n->size = 3;
+            return n;
+        }
         if (name == "uv") {
             n->kind = Node::Uv;
             n->size = 2;
@@ -234,6 +261,8 @@ private:
             Fail(m_text, at, name + " needs a texel: not here");
         if (info->fn == Node::Fbm && count != 3 && count != 6)
             Fail(m_text, at, "fbm takes 3 arguments, or 6 with the axes' scales");
+        if (Solid(info->fn))
+            return solid(std::move(n), name, at);
         uint8_t size = 1;
         for (const NodeP& a : n->args) {
             if (a->size == 2)
@@ -249,6 +278,22 @@ private:
             size = info->fn == Node::Specks ? 2 : 1;
         }
         n->size = size;
+        return n;
+    }
+    // The solid nodes' arguments: points (3) and numbers, each in its place.
+    NodeP solid(std::shared_ptr<Node> n, const std::string& name, size_t at) {
+        const size_t count = n->args.size();
+        const bool grains = n->fn == Node::Grains || n->fn == Node::GrainPoint;
+        if (grains && count > 4 && count != 8)
+            Fail(m_text, at, name + " takes 3 arguments, 4 with the start, or 8 with the shape and the facet");
+        const size_t points = n->fn == Node::Dot ? 2 : n->fn == Node::Noise || grains ? 1 : 0;
+        for (size_t i = 0; i < count; ++i)
+            if (n->args[i]->size != (i < points ? 3 : 1))
+                Fail(m_text, at, name + ": a " + (i < points ? "point (3 numbers)" : "number") + " expected as argument " +
+                                     std::to_string(i + 1));
+        if (n->fn == Node::Noise && !m_names.texel)
+            Fail(m_text, at, name + " needs a texel: not here");
+        n->size = n->fn == Node::Vec || n->fn == Node::Layers || grains ? 3 : 1;
         return n;
     }
 
@@ -289,6 +334,25 @@ struct Expr::Program {
 
 namespace {
 
+// grains and grainPoint of the same arguments: one search.
+Grain GrainsOnce(const Vec3& p, double size, uint64_t seed, const GrainShape& s) {
+    struct Last {
+        double in[9];
+        uint64_t seed;
+        Grain out;
+    };
+    static thread_local Last last[8] = {};
+    static thread_local unsigned next = 0;
+    const double in[9] = {p.x, p.y, p.z, size, s.start, s.speed.x, s.speed.y, s.speed.z, s.turned ? 2 + s.facet : 0};
+    for (const Last& l : last)
+        if (l.seed == seed && std::equal(in, in + 9, l.in))
+            return l.out;
+    Last& l = last[next++ % 8];
+    std::copy(in, in + 9, l.in);
+    l.seed = seed;
+    return l.out = Grains(p, size, seed, s);
+}
+
 constexpr size_t kSlots = 128; // on the stack; a longer expression gets a vector
 
 void Run(const Expr::Program& p, const ExprContext& c, Val* slot) {
@@ -313,6 +377,12 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot) {
         case Node::Normal:
             out.v[0] = c.normal.x, out.v[1] = c.normal.y, out.v[2] = c.normal.z;
             continue;
+        case Node::Stock:
+        case Node::StockNormal: {
+            const Vec3 v = n.kind == Node::Stock ? c.stock->point(c.position) : c.stock->direction(c.normal);
+            out.v[0] = v.x, out.v[1] = v.y, out.v[2] = v.z;
+            continue;
+        }
         case Node::Uv:
             out.v[0] = c.maps->uv[c.index][0], out.v[1] = c.maps->uv[c.index][1];
             continue;
@@ -356,7 +426,7 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot) {
                 stretch = std::max({std::abs(a(3).v[0]), std::abs(a(4).v[0]), std::abs(a(5).v[0])});
             }
             const int chart = c.maps && !c.maps->chartTexel.empty() ? c.maps->chart[c.index] : -1;
-            const double texel = chart >= 0 ? c.maps->chartTexel[chart] / stretch : 0;
+            const double texel = chart >= 0 ? c.maps->chartTexel[chart] * c.sample / stretch : 0;
             out.v[0] = Fbm(p, a(0).v[0], static_cast<int>(a(1).v[0]), c.seed ^ static_cast<uint64_t>(a(2).v[0]), texel);
             continue;
         }
@@ -364,6 +434,47 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot) {
             out.v[1] = 0;
             out.v[0] = Specks(c.position, a(0).v[0], a(1).v[0], c.seed ^ static_cast<uint64_t>(a(2).v[0]), out.v[1]);
             continue;
+        case Node::Vec:
+            for (int k = 0; k < 3; ++k)
+                out.v[k] = a(k).v[0];
+            continue;
+        case Node::Dot:
+            out.v[0] = a(0).v[0] * a(1).v[0] + a(0).v[1] * a(1).v[1] + a(0).v[2] * a(1).v[2];
+            continue;
+        case Node::Atan2:
+            out.v[0] = std::atan2(a(0).v[0], a(1).v[0]);
+            continue;
+        case Node::Rand:
+            out.v[0] = Lattice(static_cast<int64_t>(std::floor(a(0).v[0])), 0, 0, Mix64(static_cast<uint64_t>(a(1).v[0])));
+            continue;
+        case Node::Layers: {
+            const Layer l = LayerAt(a(0).v[0], a(1).v[0], a(2).v[0], Mix64(static_cast<uint64_t>(a(3).v[0])));
+            out.v[0] = l.index, out.v[1] = l.up, out.v[2] = l.thickness;
+            continue;
+        }
+        case Node::Noise: {
+            const int chart = c.maps && !c.maps->chartTexel.empty() ? c.maps->chart[c.index] : -1;
+            // turned first: the lattice's planes along no face a block is likely cut to
+            const double x = a(0).v[0], y = a(0).v[1], z = a(0).v[2];
+            const Vec3 q = {0.36 * x + 0.48 * y - 0.8 * z, -0.8 * x + 0.6 * y, 0.48 * x + 0.64 * y + 0.6 * z};
+            out.v[0] = Fbm(q, a(1).v[0], static_cast<int>(a(2).v[0]),
+                           Mix64(static_cast<uint64_t>(a(3).v[0])), chart >= 0 ? c.maps->chartTexel[chart] * c.sample : 0);
+            continue;
+        }
+        case Node::Grains:
+        case Node::GrainPoint: {
+            GrainShape shape;
+            if (n.argCount > 3)
+                shape.start = a(3).v[0];
+            if (n.argCount > 4)
+                shape.speed = {a(4).v[0], a(5).v[0], a(6).v[0]}, shape.facet = a(7).v[0], shape.turned = true;
+            const Grain g = GrainsOnce({a(0).v[0], a(0).v[1], a(0).v[2]}, a(1).v[0], Mix64(static_cast<uint64_t>(a(2).v[0])), shape);
+            if (n.fn == Node::Grains)
+                out.v[0] = g.edge, out.v[1] = g.time, out.v[2] = g.id;
+            else
+                out.v[0] = g.local.x, out.v[1] = g.local.y, out.v[2] = g.local.z;
+            continue;
+        }
         default:
             break;
         }

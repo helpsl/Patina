@@ -273,6 +273,23 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
     base.params = params.data();
     base.maps = &surface;
     base.seed = seed;
+    StockFrame stock;
+    if (m.stock >= 0) {
+        const Val *at = &params[m.stock], *axis = at + 1, *along = at + 2, *scale = at + 3;
+        auto vec = [](const Val* v) { return Vec3{v->v[0], v->v[1], v->v[2]}; };
+        const Vec3 z = Normalised(vec(axis)), a = vec(along), x = Normalised(a - z * Dot(a, z)), y = Cross(z, x);
+        if (!(Length(z) > 0.5) || !(Length(x) > 0.5) || !(scale->v[0] > 0))
+            throw std::runtime_error(m.name + ": stockAxis and stockAlong must be two directions, stockScale over 0");
+        // the part's own axes in the scene (its scale is in the metres already)
+        const Vec3 rows[3] = {x, y, z};
+        for (int r = 0; r < 3; ++r)
+            for (int c = 0; c < 3; ++c)
+                stock.turn[3 * r + c] = rows[r].x * pose.r[c][0] + rows[r].y * pose.r[c][1] + rows[r].z * pose.r[c][2];
+        stock.scale = scale->v[0];
+        stock.from = pose.t;
+        stock.at = vec(at);
+        base.stock = &stock;
+    }
 
     // 5. The generators' patterns.
     const Weathering& w = options.weathering;
@@ -487,6 +504,33 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
             }
         }
     };
+    // Several points a texel ("samples"): the texel at each, averaged. The points are spread over the texel along
+    // the atlas's own axes, on the solid (from the texels beside it in its chart; none beside it: along that axis none).
+    auto across = [&](size_t idx, size_t step, bool hasBefore, bool hasAfter) -> Vec3 {
+        const int32_t chart = surface.chart[idx];
+        const bool before = hasBefore && surface.chart[idx - step] == chart, after = hasAfter && surface.chart[idx + step] == chart;
+        if (!before && !after)
+            return {};
+        const Vec3 a = FromFloat(surface.position[before ? idx - step : idx]), b = FromFloat(surface.position[after ? idx + step : idx]);
+        return (b - a) * (before && after ? 0.5 : 1.0);
+    };
+    auto sampled = [&](ExprContext& c, Val* lets, const Vec3& dx, const Vec3& dy) {
+        const Vec3 centre = c.position;
+        Texel sum{};
+        const float share = 1.0f / (m.samples * m.samples);
+        for (int j = 0; j < m.samples; ++j)
+            for (int i = 0; i < m.samples; ++i) {
+                c.position = centre + dx * ((i + 0.5) / m.samples - 0.5) + dy * ((j + 0.5) / m.samples - 0.5);
+                evalLets(c, lets);
+                const Texel t = shade(c, lets);
+                for (int k = 0; k < 4; ++k)
+                    sum.albedo[k] += share * t.albedo[k], sum.rough[k] += share * t.rough[k], sum.mask[k] += share * t.mask[k];
+                sum.height += share * t.height;
+            }
+        c.position = centre;
+        return sum;
+    };
+    base.sample = 1.0 / m.samples;
     // The placed maps' indices, to see where the placement changes a texel.
     std::vector<int> placedIndices;
     for (size_t i = 0; i < placedMap.size(); ++i)
@@ -514,9 +558,16 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
             c.index = cn.index = idx;
             c.position = cn.position = FromFloat(surface.position[idx]);
             c.normal = cn.normal = FromFloat(surface.normal[idx]);
-            evalLets(c, lets.data());
+            Vec3 dx, dy;
+            if (m.samples > 1)
+                dx = across(idx, 1, x > 0, x + 1 < W), dy = across(idx, W, y > 0, y + 1 < H);
+            auto texelOf = [&](ExprContext& at, Val* from) {
+                return m.samples > 1 ? sampled(at, from, dx, dy) : shade(at, from);
+            };
+            if (split || m.samples == 1)
+                evalLets(c, lets.data());
             if (!split) {
-                const Texel t = shade(c, lets.data());
+                const Texel t = texelOf(c, lets.data());
                 albedo[idx] = t.albedo, rough[idx] = t.rough, mask[idx] = t.mask;
                 if (hasHeight)
                     height[idx] = t.height;
@@ -533,14 +584,14 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
                 evalLets(cn, neutralLets.data());
             else
                 neutralLets = lets;
-            const Texel ti = shade(cn, neutralLets.data());
+            const Texel ti = texelOf(cn, neutralLets.data());
             albedo[idx] = ti.albedo, rough[idx] = ti.rough, mask[idx] = ti.mask;
             if (hasHeight)
                 height[idx] = ti.height;
             if (m.mask.on)
                 placement[idx] = static_cast<float>(Clamp01(lets[m.mask.placement].v[0]));
             if (reached) {
-                const Texel tf = shade(c, lets.data());
+                const Texel tf = texelOf(c, lets.data());
                 vAlbedo[idx] = tf.albedo, vRough[idx] = tf.rough;
                 if (hasHeight)
                     vHeight[idx] = tf.height;

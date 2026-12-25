@@ -56,6 +56,14 @@ Drips are a `flow` started where paint gathers (a top edge, from `convex` and a 
   - `height` is in metres, raised positive.
   - When a material sets a height, the bake also gives a tangent-space normal map from its slopes: x along u, y along v, RGB = n × 0.5 + 0.5, at the albedo's size.
   - `worn_paint` uses 150 µm of paint over 50 µm of primer. Chips step down through both, and scratches cut into the paint.
+- **`stock`**: for a material that is a solid, not a coat: stone, wood, a laminate, a casting, a printed part. The part is then cut from a block, a log or a build, and the pattern is that of the place it was cut from, so it runs on over edges, into holes and across a broken face. `{}` or its defaults for the four parameters it adds, which a part's settings override like any other:
+  - `stockAt` (`at`, default `[0, 0, 0]`): where in the stock the part's own origin was, in metres. Parts cut side by side from one block: their offsets apart. From somewhere else in it: anything.
+  - `stockAxis` (`axis`, `[0, 0, 1]`): the stock's axis, as a direction in the part: up through beds, plies or build layers, along a log, across a slate's cleavage.
+  - `stockAlong` (`along`, `[1, 0, 0]`): the stock's x, as a direction in the part (square to the axis; what isn't is taken off).
+  - `stockScale` (`scale`, `1`): metres of stock to a metre of part.
+
+  The frame is the part's own, not the scene's: moved, a part keeps its pattern, and identical parts share a bake unless they ask for different places in the stock. Nothing in it reads the part's seed.
+- **`samples`**: 1 (the default) to 4: the lets and layers are worked out at that many points across each texel, each way, and averaged. For a pattern finer than the texels. The time goes up with its square.
 - **`debug`**: up to three lets, shown in the masks texture as R, G and B.
 
 The expressions can use:
@@ -69,6 +77,15 @@ The expressions can use:
 - `smooth(e0, e1, x)`, `mix(a, b, t)`, `clamp01`, `min`, `max`, `abs`, `sqrt`, `pow`, `floor`, `sin` and `cos` (radians);
 - `fbm(frequency, octaves, salt [, sx, sy, sz])`, value noise at the texel's position with the axes optionally scaled;
 - `specks(cell, density, salt)`, scattered chips as a pair (depth, big).
+
+With a `stock` there are also `stock` (the texel's point in it, metres) and `stockNormal` (its normal there). These functions take any point, so what happened to the stuff last is undone first: a fault is a shift of the point by a value of its own per side, a fold is a shift that varies smoothly, and what is older is looked up at the shifted point. `salt` is a number that tells one pattern from another.
+
+- `vec(x, y, z)`, `dot(a, b)`, `atan2(y, x)` (radians);
+- `noise(p, frequency, octaves, salt)`: `fbm` at the point `p`, 0 to 1, its octaves faded where the texels can't hold them (as if `p` moved as the texel does);
+- `rand(x, salt)`: a value 0 to 1 of its own for each whole number `floor(x)`: a layer's tone, a grain's (`rand(id * 9973, salt)`);
+- `layers(z, thickness, vary, salt)`: layers laid one on another along `z`, `vary` 0 all alike to 1 very uneven, as (index, how far up it 0 to 1, its thickness): beds, plies, build layers, and with a radius for `z`, growth rings;
+- `grains(p, size, salt [, start [, sx, sy, sz, facet]])`: crystals grown from a nucleus in each cell `size` across until they meet, as (`edge`: metres to the next grain, about; `time`: when it reached `p`, metres; `id`: its own number, 0 to 1). `start` spreads the times they begin (in sizes). With `sx sy sz` (each up to 1) and `facet`, each lies its own way round and grows at those speeds along its axes, as an ellipsoid (`facet` 0) or a flat-faced box (1). Where `time` is under a limit they stand apart: crystals in a melt, bubbles, pores, pebbles, shells. The bands where `edge` is small are cracks or veins between pieces;
+- `grainPoint(...)`, the same arguments: `p` from its grain's nucleus, along the grain's own axes: for zones, shells, and a pore's true depth below a cut.
 
 The expressions are evaluated in double precision, one operation at a time, in the order they are written.
 

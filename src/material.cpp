@@ -4,6 +4,7 @@
 #include "surface.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <fstream>
 #include <map>
@@ -56,7 +57,7 @@ Material::Impl Build(const json::Value& root) {
     Material::Impl m;
     if (root.type != json::Value::Object)
         Fail("material", "an object expected");
-    OnlyKeys(root, {"name", "description", "params", "generators", "let", "layers", "mask", "debug", "detail", "fine"}, "material");
+    OnlyKeys(root, {"name", "description", "params", "generators", "let", "layers", "mask", "debug", "detail", "fine", "samples", "stock"}, "material");
     if (const json::Value* name = root.get("name"); name && name->type == json::Value::String)
         m.name = name->s;
     const std::string where = m.name.empty() ? "material" : m.name;
@@ -87,6 +88,46 @@ Material::Impl Build(const json::Value& root) {
     }
     for (const char* map : detail::kSurfaceMaps)
         names.maps.push_back(map);
+
+    if (const json::Value* s = root.get("samples")) {
+        if (s->type != json::Value::Number || !(s->n == 1 || s->n == 2 || s->n == 3 || s->n == 4))
+            Fail(where + ": samples", "1, 2, 3 or 4 expected");
+        m.samples = static_cast<int>(s->n);
+    }
+    if (const json::Value* stock = root.get("stock")) {
+        if (stock->type != json::Value::Object)
+            Fail(where + ": stock", "an object expected");
+        OnlyKeys(*stock, {"description", "at", "axis", "along", "scale"}, where + ": stock");
+        m.stock = static_cast<int>(m.params.size());
+        names.stock = true;
+        const std::pair<const char*, std::vector<double>> frame[] = {
+            {"at", {0, 0, 0}}, {"axis", {0, 0, 1}}, {"along", {1, 0, 0}}, {"scale", {1}}};
+        for (const auto& [key, standard] : frame) {
+            std::string param = std::string("stock") + key;
+            param[5] = static_cast<char>(std::toupper(static_cast<unsigned char>(param[5])));
+            Material::Param p{param, standard};
+            if (const json::Value* v = stock->get(key)) {
+                p.value.clear();
+                if (v->type == json::Value::Number)
+                    p.value.push_back(v->n);
+                else if (v->type == json::Value::Array)
+                    for (const json::Value& x : v->a)
+                        p.value.push_back(x.type == json::Value::Number ? x.n : 0);
+                if (p.value.size() != standard.size())
+                    Fail(where + ": stock." + key, standard.size() == 1 ? "a number expected" : "[x, y, z] expected");
+            }
+            if (std::find(names.params.begin(), names.params.end(), param) != names.params.end())
+                Fail(where + ": params." + param, "the stock's own parameter");
+            detail::Val val{};
+            val.n = static_cast<uint8_t>(p.value.size());
+            for (size_t k = 0; k < p.value.size(); ++k)
+                val.v[k] = p.value[k];
+            names.params.push_back(param);
+            names.paramSizes.push_back(val.n);
+            m.defaults.push_back(val);
+            m.params.push_back(std::move(p));
+        }
+    }
 
     if (const json::Value* generators = root.get("generators")) {
         for (size_t i = 0; i < generators->a.size(); ++i) {

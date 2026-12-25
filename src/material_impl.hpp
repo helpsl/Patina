@@ -74,6 +74,14 @@ struct Material::Impl {
         std::vector<Op> ops;
     };
     std::vector<Layer> layers;
+    // The stock ("stock"): the block, log, laminate or build the part was cut from, for a material that is a
+    // solid. Its frame is the part's own (not the scene's: a part keeps its pattern where it goes), moved by four
+    // parameters every such material has: the first of them here, as Param's order (stockAt, stockAxis,
+    // stockAlong, stockScale). -1: none.
+    int stock = -1;
+    // The lets and layers worked out at samples x samples points of each texel and averaged ("samples", 1 to 4):
+    // for a pattern finer than the texels, of which one point a texel would draw noise.
+    int samples = 1;
     bool hasHeight = false; // a layer sets the height: a normal map is baked
 
     int debug[3] = {-1, -1, -1}; // lets shown as the masks

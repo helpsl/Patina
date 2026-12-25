@@ -11,6 +11,8 @@
 #include <patina/bake.hpp>
 #include <patina/patina.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -67,6 +69,132 @@ patina::Textures BakeBox(patina::Atlas& atlas, patina::Mesh& mesh, const patina:
     scene.add(mesh, pose, 0.004, 0x9000);
     scene.build();
     return patina::Bake(mesh, atlas, pose, look, scene, {});
+}
+
+// The colour (0..255) of a baked Box's face where its own two directions are a and b (0..1).
+std::array<double, 3> FaceColour(const patina::Mesh& mesh, const patina::Image& image, int face, double a, double b) {
+    const patina::Vertex* v = &mesh.vertices[size_t(face) * 4];
+    double uv[2];
+    for (int k = 0; k < 2; ++k)
+        uv[k] = v[0].uv[k] + a * (v[1].uv[k] - v[0].uv[k]) + b * (v[3].uv[k] - v[0].uv[k]);
+    const int x = std::clamp(int(uv[0] * image.width), 0, int(image.width) - 1);
+    const int y = std::clamp(int(uv[1] * image.height), 0, int(image.height) - 1);
+    const uint8_t* p = &image.rgba[(size_t(y) * image.width + x) * 4];
+    return {double(p[0]), double(p[1]), double(p[2])};
+}
+
+// Two rows of colours: how far apart on average, and how much the first varies (its standard deviation).
+struct Match {
+    double apart = 0, spread = 0;
+};
+template <class A, class B>
+Match Compare(A first, B second, int n = 200) {
+    double sum = 0, squares = 0, apart = 0;
+    for (int i = 0; i < n; ++i) {
+        const double t = 0.02 + 0.96 * (i + 0.5) / n, x = first(t)[0], y = second(t)[0];
+        sum += x, squares += x * x, apart += std::abs(x - y);
+    }
+    return {apart / n, std::sqrt(std::max(0.0, squares / n - sum / n * sum / n))};
+}
+
+// The materials that are solids ("stock"): the pattern is where the part was cut from its block.
+void TestStock() {
+    const patina::Material wood = patina::Material::Load(PATINA_TEST_DIR "/wood.json");
+    auto bake = [&](const patina::Look& look, const patina::Pose& pose, patina::Mesh& mesh, double texel = 0.0005) {
+        mesh = Box(0.06f);
+        const patina::Atlas atlas = patina::LayOut(mesh, pose, pose.scale / texel);
+        patina::PointCloud scene(0.03);
+        scene.add(mesh, pose, 0.004, 0x9000);
+        scene.build();
+        return patina::Bake(mesh, atlas, pose, look, scene, {});
+    };
+    // Box's faces: axis * 2 + (1 on the + side); a runs along axis + 1, b along axis + 2.
+    patina::Look look;
+    look.material = &wood;
+    look.params["fibre"] = {0};
+    patina::Mesh mesh;
+    const patina::Textures board = bake(look, {}, mesh);
+
+    // The end's rings (z = +) and the lines on the side (y = +) are one along their shared edge ...
+    const Match end = Compare([&](double t) { return FaceColour(mesh, board.albedo, 5, t, 0.999); },
+                              [&](double t) { return FaceColour(mesh, board.albedo, 3, 0.999, t); });
+    CHECK(end.spread > 15);
+    CHECK(end.apart < 0.25 * end.spread);
+    // ... and the end is no copy of the side: the side's lines run on along the log, the end's bend round the pith.
+    const Match along = Compare([&](double t) { return FaceColour(mesh, board.albedo, 3, 0.3, t); },
+                                [&](double t) { return FaceColour(mesh, board.albedo, 3, 0.4, t); });
+    CHECK(along.apart < 0.5 * along.spread);
+
+    // Moved and turned in the scene, or named otherwise: the same board.
+    patina::Pose elsewhere;
+    elsewhere.r[0][0] = 0, elsewhere.r[0][1] = -1, elsewhere.r[1][0] = 1, elsewhere.r[1][1] = 0;
+    elsewhere.t = {12, -3, 0.7};
+    patina::Look other = look;
+    other.seed = 77;
+    patina::Mesh movedMesh;
+    const patina::Textures moved = bake(other, elsewhere, movedMesh);
+    const Match still = Compare([&](double t) { return FaceColour(mesh, board.albedo, 5, t, 0.37); },
+                                [&](double t) { return FaceColour(movedMesh, moved.albedo, 5, t, 0.37); });
+    CHECK(still.spread > 15);
+    CHECK(still.apart < 1);
+
+    // The next board along the log's x: the face where they were sawn apart is on both.
+    patina::Look next = look;
+    next.params["stockAt"] = {0.045 + 0.06, 0.03, 0};
+    patina::Mesh nextMesh;
+    const patina::Textures neighbour = bake(next, {}, nextMesh);
+    const Match sawn = Compare([&](double t) { return FaceColour(mesh, board.albedo, 1, t, 0.5); },
+                               [&](double t) { return FaceColour(nextMesh, neighbour.albedo, 0, t, 0.5); });
+    CHECK(sawn.spread > 10);
+    CHECK(sawn.apart < 1);
+
+    // The stock turned (its axis along the part's x): the rings are on the x faces.
+    patina::Look turned = look;
+    turned.params["stockAxis"] = {1, 0, 0};
+    turned.params["stockAlong"] = {0, 1, 0};
+    patina::Mesh turnedMesh;
+    const patina::Textures t = bake(turned, {}, turnedMesh);
+    const Match ends = Compare([&](double s) { return FaceColour(mesh, board.albedo, 5, s, 0.5); },
+                               [&](double s) { return FaceColour(turnedMesh, t.albedo, 1, s, 0.5); });
+    CHECK(ends.apart < 1);
+
+    // A pattern far finer than the texels: a point each gives noise, several their mean.
+    const char* fine = R"json({"name": "fine", "stock": {}, SAMPLES
+        "layers": [{"albedo": "floor(grains(stock, 0.0004, 1).z + 0.5)", "roughness": 1, "metalness": 0}]})json";
+    double spread[2];
+    for (int k = 0; k < 2; ++k) {
+        std::string text = fine;
+        text.replace(text.find("SAMPLES"), 7, k ? "\"samples\": 4," : "");
+        const patina::Material m = patina::Material::Parse(text);
+        patina::Look l;
+        l.material = &m;
+        patina::Mesh x;
+        const patina::Textures b = bake(l, {}, x, 0.002);
+        spread[k] = Compare([&](double s) { return FaceColour(x, b.albedo, 0, s, 0.5); },
+                            [&](double s) { return FaceColour(x, b.albedo, 0, s, 0.5); }).spread;
+    }
+    CHECK(spread[0] > 100);
+    CHECK(spread[1] < 0.4 * spread[0]);
+
+    // What is wrong is refused.
+    auto refused = [](const std::string& expr, const std::string& stock) {
+        try {
+            patina::Material::Parse("{\"name\": \"x\", " + stock + "\"layers\": [{\"roughness\": \"" + expr + "\"}]}");
+        } catch (const std::runtime_error&) {
+            return true;
+        }
+        return false;
+    };
+    const std::string s = "\"stock\": {}, ";
+    CHECK(!refused("noise(stock, 10, 2, 1)", s));
+    CHECK(refused("noise(stock, 10, 2, 1)", ""));           // no stock
+    CHECK(refused("noise(stock.x, 10, 2, 1)", s));          // a number for a point
+    CHECK(refused("grains(stock, 0.01, 1, 0, 1).x", s));    // half a shape
+    CHECK(!refused("grains(stock, 0.01, 1, 0, 1, 0.5, 0.5, 1).x", s));
+    CHECK(refused("0.5", s + "\"params\": {\"stockAt\": 1}, "));
+    CHECK(refused("0.5", "\"stock\": {\"axis\": 1}, "));
+    CHECK(refused("0.5", "\"samples\": 5, "));
+    CHECK(refused("layers(stock.x, 0.01, 0, 1)", s));       // three numbers where one is wanted
 }
 
 // A floor 0.4 m square facing up, and over its first half (x < 0.2) a roof
@@ -136,6 +264,7 @@ bool Refused(const std::string& json) {
 } // namespace
 
 int main() {
+    TestStock();
     patina::Mesh a = Box(0.1f), b = Box(0.1f);
     patina::Atlas atlasA, atlasB;
     const patina::Textures ta = BakeBox(atlasA, a), tb = BakeBox(atlasB, b);
