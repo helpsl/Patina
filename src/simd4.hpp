@@ -5,6 +5,7 @@
 // multiply-adds, square roots and divisions correctly rounded), so the three
 // give the same bits: a bake on a headset matches the desktop's.
 
+#include <cmath>
 #include <cstring>
 
 #if defined(__SSE2__) || defined(_M_X64)
@@ -76,7 +77,7 @@ struct F4 {
 #define PATINA_F4_OP(op) friend F4 operator op(F4 a, F4 b) { F4 r; for (int i = 0; i < 4; ++i) r.v[i] = a.v[i] op b.v[i]; return r; }
     PATINA_F4_OP(+) PATINA_F4_OP(-) PATINA_F4_OP(*) PATINA_F4_OP(/)
 #undef PATINA_F4_OP
-    friend F4 Sqrt(F4 a) { F4 r; for (int i = 0; i < 4; ++i) r.v[i] = __builtin_sqrtf(a.v[i]); return r; }
+    friend F4 Sqrt(F4 a) { F4 r; for (int i = 0; i < 4; ++i) r.v[i] = std::sqrt(a.v[i]); return r; }
     friend F4 Max(F4 a, F4 b) { F4 r; for (int i = 0; i < 4; ++i) r.v[i] = a.v[i] > b.v[i] ? a.v[i] : b.v[i]; return r; }
     friend F4 Min(F4 a, F4 b) { F4 r; for (int i = 0; i < 4; ++i) r.v[i] = a.v[i] < b.v[i] ? a.v[i] : b.v[i]; return r; }
 };

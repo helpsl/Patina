@@ -1,0 +1,66 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// The placement at half the texels, chart by chart (bake.cpp). p0: the half image (4 floats), p1: its charts,
+// p2: which are set (0: not yet; else the step that set it and 1). MEAN: from the texels; else step b (1 to 8): those not yet set from
+// their neighbours of the same chart.
+TEXELS
+void main() {
+    const uint W = max(1u, P.width / 2), H = max(1u, P.height2 / 2);
+    const uvec2 at = TexelHere();
+    if (at.x >= W || at.y >= H)
+        return;
+    const uint idx = at.y * W + at.x;
+    F4 image = F4(push.p0);
+    I1 charts = I1(push.p1);
+    U1 set = U1(push.p2);
+#ifdef MEAN
+    int ids[4] = int[4](-1, -1, -1, -1);
+    uint n = 0;
+    for (uint dy = 0; dy < 2; ++dy)
+        for (uint dx = 0; dx < 2; ++dx) {
+            const uvec2 s = at * 2 + uvec2(dx, dy);
+            if (s.x < P.width && s.y < P.height2 && ChartOf(s.y * P.width + s.x) >= 0)
+                ids[n++] = ChartOf(s.y * P.width + s.x);
+        }
+    int best = n > 0 ? ids[0] : -1;
+    uint most = 0;
+    for (uint i = 0; i < n; ++i) {
+        uint count = 0;
+        for (uint j = 0; j < n; ++j)
+            count += ids[j] == ids[i] ? 1 : 0;
+        if (count > most)
+            best = ids[i], most = count;
+    }
+    float sum = 0, inside = 0;
+    if (n > 0)
+        for (uint dy = 0; dy < 2; ++dy)
+            for (uint dx = 0; dx < 2; ++dx) {
+                const uvec2 s = at * 2 + uvec2(dx, dy);
+                const uint j = s.y * P.width + s.x;
+                if (s.x < P.width && s.y < P.height2 && ChartOf(j) == best && F1(P.dist).v[j] < kInside)
+                    sum += F1(P.placement).v[j], inside += 1;
+            }
+    charts.v[idx] = best;
+    set.v[idx] = inside > 0 ? 1 : 0;
+    image.v[idx] = vec4(vec3(inside > 0 ? sum / inside : 0), 1);
+#else
+    if (set.v[idx] != 0 || charts.v[idx] < 0)
+        return;
+    float sum = 0, n = 0;
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx) {
+            const ivec2 q = ivec2(at) + ivec2(dx, dy);
+            if (q.x < 0 || q.y < 0 || q.x >= int(W) || q.y >= int(H))
+                continue;
+            const uint j = uint(q.y) * W + uint(q.x);
+            const uint when = set.v[j];
+            if (when != 0 && when <= push.b && charts.v[j] == charts.v[idx])
+                sum += image.v[j].x, n += 1;
+        }
+    if (n > 0) {
+        image.v[idx] = vec4(vec3(sum / n), 1);
+        set.v[idx] = push.b + 1;
+    }
+#endif
+}

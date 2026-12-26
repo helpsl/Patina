@@ -6,6 +6,7 @@
 #include <patina/patina.h>
 
 #include "detail.hpp"
+#include "gpu/gpu.hpp"
 #include "json.hpp"
 #include "material_impl.hpp"
 #include "sha256.hpp"
@@ -21,6 +22,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -426,17 +428,6 @@ PatinaBaked* Bake(const PatinaPartDesc& d) {
     const std::vector<Box> near = {Grow(bounds, kEnclosureRadius)};
     const double reach = spec.look.material->reach();
     const std::vector<Box> rays = {Grow(whole, reach)};
-    PointCloud cloud(0.03);
-    cloud.add(unlaid, pose, 0.004, 0x9000 ^ NameHash(seedOf), &near);
-    cloud.build();
-    timer.lap("pointcloud");
-    Occluders occluders;
-    if (reach > 0) {
-        occluders.add(unlaid, pose, &rays);
-        occluders.build();
-    }
-    timer.lap("occluders");
-
     const std::vector<Box> clip = {bounds};
     std::vector<Contact> contacts;
     for (uint32_t i = 0; i < (d.mode == PATINA_INTRINSIC ? 0u : d.contactCount); ++i) {   // (intrinsic: none)
@@ -444,7 +435,7 @@ PatinaBaked* Bake(const PatinaPartDesc& d) {
         const Vec3 at = d.mode == PATINA_SPLIT ? frame.point(c.centre) : Vec3{c.centre[0], c.centre[1], c.centre[2]};
         contacts.push_back({at, c.radius, c.strength});
     }
-    BakeOptions options{.clip = &clip, .occluders = reach > 0 ? &occluders : nullptr, .weathering = weathering,
+    BakeOptions options{.clip = &clip, .weathering = weathering,
                         .neutral = d.mode == PATINA_INTRINSIC, .split = d.mode == PATINA_SPLIT, .name = name.c_str()};
     if (own)
         options.bodyTurn = frame.turn();
@@ -453,7 +444,29 @@ PatinaBaked* Bake(const PatinaPartDesc& d) {
             options.partTurn[i] = d.pose.rotation[i];
 
     auto out = std::make_unique<PatinaBaked>();
-    out->textures = patina::Bake(part, atlas, pose, spec.look, cloud, contacts, options);
+    const uint64_t nearSeed = 0x9000 ^ NameHash(seedOf);
+    std::optional<Textures> baked =
+        gpu::Bake({.name = name.c_str(), .mesh = part, .atlas = atlas, .pose = pose, .look = spec.look, .clip = bounds, .near = near[0],
+                   .nearSeed = nearSeed, .reach = reach, .normals = d.normals || spec.normals, .contacts = contacts, .options = options});
+    if (!baked) {
+        static std::mutex one;   // (a part takes every core, and a big one gigabytes)
+        std::lock_guard<std::mutex> lock(one);
+        timer = {name};
+        PointCloud cloud(0.03);
+        cloud.add(unlaid, pose, 0.004, nearSeed, &near);
+        cloud.build();
+        timer.lap("pointcloud");
+        Occluders occluders;
+        if (reach > 0) {
+            occluders.add(unlaid, pose, &rays);
+            occluders.build();
+        }
+        timer.lap("occluders");
+        if (reach > 0)
+            options.occluders = &occluders;
+        baked = patina::Bake(part, atlas, pose, spec.look, cloud, contacts, options);
+    }
+    out->textures = std::move(*baked);
     timer = {name};
     if (!(d.normals || spec.normals)) {
         out->textures.normal = {}, out->textures.variantNormal = {};
@@ -496,6 +509,11 @@ PatinaBaked* patina_bake_part(const PatinaPartDesc* part, char* error, uint32_t 
 }
 
 void patina_baked_free(PatinaBaked* baked) { delete baked; }
+
+uint32_t patina_bakes_at_once(void) { return gpu::BakesAtOnce(); }
+void patina_use_device(int use) { gpu::UseDevice(use != 0); }
+void patina_release_memory(void) { gpu::ReleaseMemory(); }
+void patina_shutdown(void) { gpu::Close(); }
 
 int patina_part_key(const PatinaPartDesc* part, char key[65], char* error, uint32_t errorSize) {
     if (!part || !key) {

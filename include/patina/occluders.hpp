@@ -25,9 +25,6 @@ public:
     // The distance to the nearest such triangle; negative if none.
     double nearest(const Vec3& origin, const Vec3& direction, double near, double far) const;
 
-private:
-    template <bool kAny>
-    float trace(const Vec3& origin, const Vec3& direction, double near, double far) const;
     struct Tri {
         float a[3], e1[3], e2[3]; // a corner and the edges from it
     };
@@ -36,6 +33,13 @@ private:
         uint32_t first; // leaf: its first triangle; inner: its second child (the first is just before it)
         uint32_t count; // leaf: its triangles; 0: inner
     };
+    // As built: for the shaders, where the device has no rays of its own.
+    const std::vector<Tri>& triangles() const { return m_tris; }
+    const std::vector<Node>& nodes() const { return m_nodes; }
+
+private:
+    template <bool kAny>
+    float trace(const Vec3& origin, const Vec3& direction, double near, double far) const;
     std::vector<Tri> m_tris;
     std::vector<Node> m_nodes;
 };

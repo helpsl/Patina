@@ -863,6 +863,7 @@ int main() {
         patina_baked_free(b);
         patina_baked_free(c);
     }
+    patina_shutdown();
 
     if (g_failures) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failures);

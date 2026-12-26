@@ -1,0 +1,150 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#ifdef RAYS
+#extension GL_EXT_ray_query : require
+#endif
+#extension GL_EXT_shader_atomic_int64 : require
+#include "common.glsl"
+#include "expr.glsl"
+#include "trace.glsl"
+// Drops running down the part (flow.cpp), in double as the CPU's, so they take the same way. p0: 12 doubles: up,
+// the seeds, length, trail, pool, meander, then the texels by bucket: 1 / cell. p1: the buckets' ends, p2: the
+// texels by bucket (position, number), p3: the water that passed each texel and what it left (whole numbers of
+// 2^-20, one after the other), p4: the rays' triangles (as exposure.comp's p1), p5: (no RAYS) their triangles.
+// b: the buckets' mask, c: the maps with the placement neutral.
+TEXELS
+dvec3 up;
+double h, trail, pool;
+float perCell;
+const double kFixed = 1048576.0lf;
+
+double Dot3(dvec3 a, dvec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+dvec3 Cross3(dvec3 a, dvec3 b) { return dvec3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
+void Add(uint what, uint texel, double water) {
+    atomicAdd(U2(push.p3).v[what * P.width * P.height2 + texel], uint64_t(water * kFixed + 0.5lf));
+}
+// The nearest texel (the lowest number of those as near), or -1.
+int Nearest(dvec3 p, double radius, dvec3 n, double minCos) {
+    const vec3 pf = vec3(p);
+    const ivec3 cell = CellOf(pf, perCell);
+    double bestD = radius * radius;
+    int best = -1;
+    for (int c = 0; c < 27; ++c) {
+        const ivec3 here = cell + ivec3(c % 3, c / 3 % 3, c / 9) - 1;
+        const uint b = Bucket(here, push.b);
+        const uint to = U1(push.p1).v[b];
+        for (uint i = BucketStart(U1(push.p1), b); i < to; ++i) {
+            const vec4 q = F4(push.p2).v[i];
+            const vec3 e = q.xyz - pf;
+            if (dot(e, e) > float(bestD) * 1.01 + 1e-9 || CellOf(q.xyz, perCell) != here)
+                continue;
+            const dvec3 d = dvec3(q.xyz) - p;
+            const double dd = Dot3(d, d);
+            const int texel = int(q.w);
+            if ((dd < bestD || (dd == bestD && best >= 0 && texel < best)) && Dot3(dvec3(NormalOf(texel)), n) > minCos)
+                bestD = dd, best = texel;
+        }
+    }
+    return best;
+}
+void Splat(uint what, dvec3 p, dvec3 n, double water, double radius) {
+    if (radius <= h * 0.75lf) {
+        const int q = Nearest(p, h * 1.5lf, n, 0.5lf);
+        if (q >= 0)
+            Add(what, q, water);
+        return;
+    }
+    const double share = water * 3 * h * h / (3.141592653589793lf * radius * radius);
+    const vec3 pf = vec3(p);
+    const ivec3 cell = CellOf(pf, perCell);
+    const float reach = float(radius) * 1.001 + 1e-5;
+    for (int c = 0; c < 27; ++c) {
+        const ivec3 here = cell + ivec3(c % 3, c / 3 % 3, c / 9) - 1;
+        const uint b = Bucket(here, push.b);
+        const uint to = U1(push.p1).v[b];
+        for (uint i = BucketStart(U1(push.p1), b); i < to; ++i) {
+            const vec4 q = F4(push.p2).v[i];
+            const vec3 e = q.xyz - pf;
+            if (dot(e, e) > reach * reach || CellOf(q.xyz, perCell) != here)
+                continue;
+            const dvec3 d = dvec3(q.xyz) - p;
+            const double l = sqrt(Dot3(d, d));
+            const uint texel = uint(q.w);
+            if (l < radius && Dot3(dvec3(NormalOf(texel)), n) > 0.5lf)
+                Add(what, texel, share * (1 - l / radius));
+        }
+    }
+}
+void main() {
+    const uvec2 at = TexelHere();
+    if (at.x >= P.width || at.y >= P.height2)
+        return;
+    const uint idx = at.y * P.width + at.x;
+    if (!InsideFace(idx))
+        return;
+    D1 o = D1(push.p0);
+    up = dvec3(o.v[0], o.v[1], o.v[2]);
+    const double seeds = o.v[3], len = o.v[4], meander = o.v[7];
+    trail = o.v[5], pool = o.v[6], perCell = float(o.v[8]);
+    h = P.texel;
+    const dvec3 down = -up;
+    const double lift = max(0.0003lf, h * 0.5lf), keep = 1 - h / len;
+    const int maxSteps = int(3 * len / h) + 1;
+    Here(idx);
+    cNeutral = push.c != 0;
+    Noises();
+    const double s = double(expression_());
+    if (!(s > 0))
+        return;
+    const double side = h / double(F1(P.chartScale).v[ChartOf(idx)]);
+    const uint64_t texelSeed = Mix64(P.seed ^ 0xf10dUL ^ (uint64_t(idx) * 0x9e3779b97f4a7c15UL));
+    const double expected = seeds * 1e4lf * side * side * s;
+    int drops = int(expected);
+    if (Unit64(Mix64(texelSeed)) < expected - double(drops))
+        ++drops;
+    const dvec3 position = cPosition;
+    for (int drop = 0; drop < drops; ++drop) {
+        uint64_t state = Mix64(texelSeed ^ (uint64_t(drop + 1) * 0xbf58476d1ce4e5b9UL));
+        dvec3 n = dvec3(cNormal), t = abs(n.x) < 0.9lf ? dvec3(0, n.z, -n.y) : dvec3(-n.z, 0, n.x);
+        t /= sqrt(Dot3(t, t));
+        const dvec3 b = Cross3(n, t);
+        const double ot = Unit64(Mix64(state)), ob = Unit64(Mix64(state + 1UL)), ow = Unit64(Mix64(state + 2UL));
+        state += 3UL;
+        dvec3 p = position + t * ((ot - 0.5lf) * side) + b * ((ob - 0.5lf) * side);
+        double water = 0.6lf + 0.8lf * ow, wander = 0;
+        for (int k = 0; k < maxSteps && water > 0.02lf; ++k) {
+            int q = Nearest(p, h * 1.5lf, n, -0.3lf);
+            if (q >= 0 && Dot3(dvec3(NormalOf(q)), up) < -0.3lf) {
+                Add(1, q, water * 0.5lf);   // an underside: it hangs, then drips
+                q = -1;
+            }
+            if (q < 0) {
+                if (push.p4 == 0UL)
+                    break;
+                const dvec3 from = p + n * lift;
+                const double fall = double(Trace(push.p4, push.p5, vec3(from), vec3(down), float(lift * 0.5lf), float(len), false));
+                if (fall < 0)
+                    break;
+                q = Nearest(from + down * fall, h * 1.5lf, up, -0.3lf);
+                if (q < 0)
+                    break;
+                water *= 0.7lf;
+            }
+            n = dvec3(NormalOf(q));
+            p = p - n * Dot3(p - dvec3(PositionOf(q)), n);
+            const dvec3 slope = down - n * Dot3(down, n);
+            const double steep = sqrt(Dot3(slope, slope));
+            if (steep < 0.05lf) {
+                Splat(1, p, n, water, pool);
+                break;
+            }
+            Splat(0, p, n, water, trail);
+            Splat(1, p, n, water * (1 - steep) * h / len * 4, trail);
+            wander = wander * 0.9lf + GaussD(Unit64(Mix64(state)), Unit64(Mix64(state + 1UL))) * meander * 0.15lf;
+            state += 2UL;
+            const dvec3 dir = slope * (1 / steep), across = Cross3(n, dir);
+            p = p + (dir * CosD(wander) + across * SinD(wander)) * h;
+            water *= keep;
+        }
+    }
+}

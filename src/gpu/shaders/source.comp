@@ -1,0 +1,20 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+#include "expr.glsl"
+// A generator's expression at every texel inside its face, into p0 (0 elsewhere). c: the maps with the placement neutral.
+TEXELS
+void main() {
+    const uvec2 at = TexelHere();
+    if (at.x >= P.width || at.y >= P.height2)
+        return;
+    const uint idx = at.y * P.width + at.x;
+    float v = 0;
+    if (InsideFace(idx)) {
+        Here(idx);
+        cNeutral = push.c != 0;
+        Noises();
+        v = expression_();
+    }
+    F1(push.p0).v[idx] = v;
+}

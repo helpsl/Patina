@@ -1,0 +1,136 @@
+#pragma once
+
+// A Vulkan device of Patina's own, for compute alone, at a low priority: opened when first asked for (the loader too,
+// so nothing links to it). Every failure is a GpuError: the part is then baked on the CPU.
+
+#include "gpu.hpp"
+
+#include <vulkan/vulkan_core.h>
+
+#include <condition_variable>
+#include <cstdint>
+#include <future>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace patina::gpu {
+
+struct GpuError : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+// The device itself is lost or stuck, not only this part too much for it.
+struct DeviceFailed : GpuError {
+    using GpuError::GpuError;
+};
+
+#define PATINA_VK_INSTANCE(X)                                                                                               \
+    X(DestroyInstance) X(EnumeratePhysicalDevices) X(GetPhysicalDeviceProperties2) X(GetPhysicalDeviceFeatures2)             \
+    X(GetPhysicalDeviceMemoryProperties) X(GetPhysicalDeviceQueueFamilyProperties) X(EnumerateDeviceExtensionProperties)     \
+    X(CreateDevice) X(GetDeviceProcAddr)
+#define PATINA_VK_DEVICE(X)                                                                                                 \
+    X(DestroyDevice) X(DeviceWaitIdle) X(GetDeviceQueue) X(CreateBuffer) X(DestroyBuffer) X(GetBufferMemoryRequirements)     \
+    X(GetBufferDeviceAddress) X(AllocateMemory) X(FreeMemory) X(BindBufferMemory) X(MapMemory)                               \
+    X(InvalidateMappedMemoryRanges) X(CreateShaderModule) X(DestroyShaderModule) X(CreatePipelineLayout)                     \
+    X(DestroyPipelineLayout) X(CreatePipelineCache) X(DestroyPipelineCache) X(CreateComputePipelines) X(DestroyPipeline)     \
+    X(CreateCommandPool) X(DestroyCommandPool) X(ResetCommandPool) X(AllocateCommandBuffers) X(BeginCommandBuffer)           \
+    X(EndCommandBuffer) X(CreateFence) X(DestroyFence) X(ResetFences) X(WaitForFences) X(QueueSubmit) X(CreateQueryPool)     \
+    X(DestroyQueryPool) X(GetQueryPoolResults) X(CmdResetQueryPool) X(CmdWriteTimestamp) X(CmdPipelineBarrier)               \
+    X(CmdBindPipeline) X(CmdPushConstants) X(CmdDispatch) X(CmdDispatchIndirect) X(CmdCopyBuffer)
+// (only where rays are: null else)
+#define PATINA_VK_RAYS(X)                                                                                                   \
+    X(CreateAccelerationStructureKHR) X(DestroyAccelerationStructureKHR) X(GetAccelerationStructureBuildSizesKHR)            \
+    X(GetAccelerationStructureDeviceAddressKHR) X(CmdBuildAccelerationStructuresKHR)
+
+struct Functions {
+#define X(name) PFN_vk##name name = nullptr;
+    PATINA_VK_INSTANCE(X) PATINA_VK_DEVICE(X) PATINA_VK_RAYS(X)
+#undef X
+};
+
+struct Buffer {
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    VkDeviceSize size = 0;
+    uint64_t address = 0;
+    uint8_t* mapped = nullptr;
+};
+
+constexpr size_t kSlots = 3;   // bakes in flight
+
+enum class Memory { Device, Upload, Readback };
+
+// What a bake in flight works with: kept for the next one.
+struct Slot {
+    Buffer device, upload, readback;
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VkCommandBuffer commands = VK_NULL_HANDLE;
+    VkQueryPool queries = VK_NULL_HANDLE;
+    VkFence fence = VK_NULL_HANDLE;
+    bool busy = false, abandoned = false;
+};
+
+constexpr uint32_t kQueries = 128;
+
+class Device {
+public:
+    // The one device, opened if it isn't. Throws GpuError if there is none (and from then on, at once).
+    static std::shared_ptr<Device> Open();
+    // The device failed a bake (lost, or a bake over its time): not used again; the next bake opens another, a few times.
+    static void Failed(const std::shared_ptr<Device>& device);
+    // The memory kept between bakes given back.
+    static void ReleaseMemory();
+    // Closed, once the bakes at work are done with it; the next bake opens another.
+    static void Close();
+    // For the tests: forgets the failures so far and the device, and has the next bake meet `what`.
+    static void FailNext(Failure what);
+
+    Device();
+    ~Device();
+    Device(const Device&) = delete;
+
+    Functions vk;
+    VkDevice handle = VK_NULL_HANDLE;
+    VkPipelineLayout layout = VK_NULL_HANDLE;   // push constants alone
+    std::string name;
+    bool rays = false, atomics64 = false;
+    bool uploadIsLocal = false, readbackIsLocal = false;   // memory shared with the CPU is the device's own
+    float nsPerTick = 1;
+    uint32_t scratchAlignment = 256;
+    uint64_t largestBuffer = 0, budget = 0;
+
+    void check(VkResult result, const char* what) const;
+    // A slot with at least so much of each memory; waits while others are at work and there is no room beside them.
+    Slot& take(uint64_t device, uint64_t upload, uint64_t readback);
+    void give(Slot& slot);
+    // The pipeline of a shader (by what it is: made once, by whoever asks first; only those who need that one wait for it).
+    VkPipeline pipeline(const uint32_t* code, size_t words);
+    // One command buffer, begun to its end: throws if it isn't done in `seconds` (the slot is then left as it is).
+    void submit(Slot& slot, double seconds);
+
+private:
+    void create();
+    void destroy();
+    void allocate(Buffer& b, uint64_t size, Memory kind);
+    void release(Buffer& b);
+    void releaseIdle();
+
+    void* m_loader = nullptr;
+    VkInstance m_instance = VK_NULL_HANDLE;
+    VkPhysicalDevice m_physical = VK_NULL_HANDLE;
+    VkPhysicalDeviceMemoryProperties m_memory{};
+    VkQueue m_queue = VK_NULL_HANDLE;
+    uint32_t m_family = 0;
+    int m_memoryType[3] = {-1, -1, -1};
+    bool m_coherent = true;   // the readback memory
+    VkPipelineCache m_cache = VK_NULL_HANDLE;
+    std::mutex m_queueMutex, m_slotMutex, m_pipelineMutex;
+    std::condition_variable m_slotFree;
+    std::vector<std::unique_ptr<Slot>> m_slots;
+    std::map<std::vector<uint32_t>, std::shared_future<VkPipeline>> m_pipelines;
+};
+
+} // namespace patina::gpu

@@ -1,0 +1,521 @@
+#include "device.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <cstdlib>
+#include <cstring>
+#include <format>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
+namespace patina::gpu {
+
+namespace {
+
+constexpr uint64_t kBudget = 1536ull << 20;   // the memory they take together, at most (a single big part may go over)
+constexpr uint32_t kPushSize = 112;
+constexpr int kOpenings = 3;                  // how often a device is opened again after it failed
+
+void* OpenLoader() {
+#ifdef _WIN32
+    return reinterpret_cast<void*>(LoadLibraryA("vulkan-1.dll"));
+#else
+    for (const char* name : {"libvulkan.so.1", "libvulkan.so"})
+        if (void* p = dlopen(name, RTLD_NOW | RTLD_LOCAL))
+            return p;
+    return nullptr;
+#endif
+}
+void* Symbol(void* loader, const char* name) {
+#ifdef _WIN32
+    return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(loader), name));
+#else
+    return dlsym(loader, name);
+#endif
+}
+
+std::mutex s_mutex;
+std::shared_ptr<Device> s_device;
+std::string s_none;      // why there is no device ("": not tried, or there is one)
+int s_failures = 0;
+std::atomic<Failure> s_next{Failure::None};   // (tests)
+bool Meets(Failure what) { return s_next.compare_exchange_strong(what, Failure::None); }
+
+} // namespace
+
+std::shared_ptr<Device> Device::Open() {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    if (s_device)
+        return s_device;
+    if (!s_none.empty())
+        throw GpuError(s_none);
+    try {
+        s_device = std::make_shared<Device>();
+    } catch (const std::exception& e) {
+        s_none = e.what();
+        throw GpuError(s_none);
+    }
+    return s_device;
+}
+
+void Device::Failed(const std::shared_ptr<Device>& device) {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    if (s_device != device)
+        return;   // (another bake said so)
+    s_device.reset();
+    if (++s_failures >= kOpenings)
+        s_none = "the device failed " + std::to_string(s_failures) + " times";
+}
+
+void Device::FailNext(Failure what) {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    s_device.reset(), s_none.clear(), s_failures = 0;
+    s_next = what;
+}
+
+void Device::Close() {
+    std::shared_ptr<Device> device;
+    std::lock_guard<std::mutex> lock(s_mutex);
+    device.swap(s_device);
+}
+
+void Device::ReleaseMemory() {
+    std::shared_ptr<Device> device;
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        device = s_device;
+    }
+    if (device) {
+        std::lock_guard<std::mutex> lock(device->m_slotMutex);
+        device->releaseIdle();
+    }
+}
+
+Device::Device() {
+    try {
+        create();
+    } catch (...) {
+        destroy();
+        throw;
+    }
+}
+
+Device::~Device() { destroy(); }
+
+void Device::check(VkResult result, const char* what) const {
+    if (result == VK_ERROR_DEVICE_LOST)
+        throw DeviceFailed("the device was lost");
+    if (result != VK_SUCCESS)
+        throw GpuError(std::format("{} gave {}", what, static_cast<int>(result)));
+}
+
+void Device::create() {
+    m_loader = OpenLoader();
+    if (!m_loader || Meets(Failure::NoDevice))
+        throw GpuError("no Vulkan loader");
+    const auto instanceProc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(Symbol(m_loader, "vkGetInstanceProcAddr"));
+    const auto createInstance = instanceProc ? reinterpret_cast<PFN_vkCreateInstance>(instanceProc(nullptr, "vkCreateInstance")) : nullptr;
+    if (!createInstance)
+        throw GpuError("no Vulkan loader");
+    VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+    app.pApplicationName = app.pEngineName = "Patina";
+    app.apiVersion = VK_API_VERSION_1_2;
+    VkInstanceCreateInfo instance{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+    instance.pApplicationInfo = &app;
+    check(createInstance(&instance, nullptr, &m_instance), "vkCreateInstance");
+#define X(name)                                                                                    \
+    vk.name = reinterpret_cast<PFN_vk##name>(instanceProc(m_instance, "vk" #name));                \
+    if (!vk.name)                                                                                  \
+        throw GpuError("no vk" #name);
+    PATINA_VK_INSTANCE(X)
+#undef X
+
+    // The first of the best kind that has all it takes: a card of its own, else one in the processor; never a
+    // software one (the CPU's own path is faster).
+    uint32_t count = 0;
+    vk.EnumeratePhysicalDevices(m_instance, &count, nullptr);
+    std::vector<VkPhysicalDevice> found(count);
+    vk.EnumeratePhysicalDevices(m_instance, &count, found.data());
+    int best = 0;
+    bool hasPriorityKhr = false, hasPriorityExt = false;
+    for (VkPhysicalDevice candidate : found) {
+        VkPhysicalDeviceAccelerationStructurePropertiesKHR structures{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
+        VkPhysicalDeviceMaintenance3Properties limits{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_3_PROPERTIES};
+        VkPhysicalDeviceProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &limits};
+        vk.GetPhysicalDeviceProperties2(candidate, &properties);
+        const VkPhysicalDeviceType type = properties.properties.deviceType;
+        const int kind = type == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 3 : type == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2
+                         : type == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU ? 1 : 0;
+        if (kind <= best || properties.properties.apiVersion < VK_API_VERSION_1_2 ||
+            properties.properties.limits.maxPushConstantsSize < kPushSize)
+            continue;
+        uint32_t n = 0;
+        vk.EnumerateDeviceExtensionProperties(candidate, nullptr, &n, nullptr);
+        std::vector<VkExtensionProperties> extensions(n);
+        vk.EnumerateDeviceExtensionProperties(candidate, nullptr, &n, extensions.data());
+        const auto has = [&](const char* what) {
+            return std::any_of(extensions.begin(), extensions.end(), [&](const auto& e) { return !std::strcmp(e.extensionName, what); });
+        };
+        const bool hasRays = has("VK_KHR_acceleration_structure") && has("VK_KHR_ray_query") && has("VK_KHR_deferred_host_operations");
+        VkPhysicalDeviceRayQueryFeaturesKHR query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+        VkPhysicalDeviceAccelerationStructureFeaturesKHR structure{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, &query};
+        VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, hasRays ? &structure : nullptr};
+        VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &f12};
+        vk.GetPhysicalDeviceFeatures2(candidate, &features);
+        if (!features.features.shaderFloat64 || !features.features.shaderInt64 || !f12.bufferDeviceAddress || !f12.scalarBlockLayout)
+            continue;
+        uint32_t families = 0;
+        vk.GetPhysicalDeviceQueueFamilyProperties(candidate, &families, nullptr);
+        std::vector<VkQueueFamilyProperties> family(families);
+        vk.GetPhysicalDeviceQueueFamilyProperties(candidate, &families, family.data());
+        // (a family that only computes, beside the frame's; else any that can)
+        int chosen = -1;
+        for (uint32_t i = 0; i < families; ++i)
+            if ((family[i].queueFlags & VK_QUEUE_COMPUTE_BIT) && family[i].timestampValidBits &&
+                (chosen < 0 || ((family[chosen].queueFlags & VK_QUEUE_GRAPHICS_BIT) && !(family[i].queueFlags & VK_QUEUE_GRAPHICS_BIT))))
+                chosen = static_cast<int>(i);
+        if (chosen < 0)
+            continue;
+        best = kind;
+        m_physical = candidate;
+        m_family = static_cast<uint32_t>(chosen);
+        name = properties.properties.deviceName;
+        nsPerTick = properties.properties.limits.timestampPeriod;
+        // (PATINA_DEVICE=gpu-bvh: as on a device that has none, to compare the two)
+        const char* env = std::getenv("PATINA_DEVICE");
+        rays = hasRays && query.rayQuery && structure.accelerationStructure && !(env && !std::strcmp(env, "gpu-bvh"));
+        atomics64 = f12.shaderBufferInt64Atomics;
+        largestBuffer = limits.maxMemoryAllocationSize;
+        if (rays) {
+            properties.pNext = &structures;
+            vk.GetPhysicalDeviceProperties2(candidate, &properties);
+            scratchAlignment = std::max(256u, structures.minAccelerationStructureScratchOffsetAlignment);
+        }
+        hasPriorityKhr = has("VK_KHR_global_priority");
+        hasPriorityExt = has("VK_EXT_global_priority");
+    }
+    if (!best)
+        throw GpuError("no Vulkan device with what the bakes need (64-bit numbers, buffer addresses)");
+
+    // Its queue behind everything else's, where that can be asked for: the game's frame comes first.
+    const float priority = 0;
+    VkDeviceQueueGlobalPriorityCreateInfoKHR low{VK_STRUCTURE_TYPE_DEVICE_QUEUE_GLOBAL_PRIORITY_CREATE_INFO_KHR};
+    low.globalPriority = VK_QUEUE_GLOBAL_PRIORITY_LOW_KHR;
+    VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, hasPriorityKhr || hasPriorityExt ? &low : nullptr};
+    queue.queueFamilyIndex = m_family;
+    queue.queueCount = 1;
+    queue.pQueuePriorities = &priority;
+    std::vector<const char*> extensions;
+    if (hasPriorityKhr || hasPriorityExt)
+        extensions.push_back(hasPriorityKhr ? "VK_KHR_global_priority" : "VK_EXT_global_priority");
+    if (rays)
+        extensions.insert(extensions.end(), {"VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_deferred_host_operations"});
+    VkPhysicalDeviceRayQueryFeaturesKHR query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+    query.rayQuery = VK_TRUE;
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR structure{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, &query};
+    structure.accelerationStructure = VK_TRUE;
+    VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, rays ? &structure : nullptr};
+    f12.bufferDeviceAddress = f12.scalarBlockLayout = VK_TRUE;
+    f12.shaderBufferInt64Atomics = atomics64;
+    VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &f12};
+    features.features.shaderFloat64 = features.features.shaderInt64 = VK_TRUE;
+    VkDeviceCreateInfo device{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &features};
+    device.queueCreateInfoCount = 1;
+    device.pQueueCreateInfos = &queue;
+    device.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
+    device.ppEnabledExtensionNames = extensions.data();
+    VkResult made = vk.CreateDevice(m_physical, &device, nullptr, &handle);
+    if (made != VK_SUCCESS && queue.pNext) {   // (a priority not given to us)
+        queue.pNext = nullptr;
+        made = vk.CreateDevice(m_physical, &device, nullptr, &handle);
+    }
+    check(made, "vkCreateDevice");
+#define X(name)                                                                                    \
+    vk.name = reinterpret_cast<PFN_vk##name>(vk.GetDeviceProcAddr(handle, "vk" #name));            \
+    if (!vk.name)                                                                                  \
+        throw GpuError("no vk" #name);
+    PATINA_VK_DEVICE(X)
+    if (rays) {
+        PATINA_VK_RAYS(X)
+    }
+#undef X
+    vk.GetDeviceQueue(handle, m_family, 0, &m_queue);
+
+    // The memory for each use: the device's own; what the CPU writes (the device's own too, if there is such); what
+    // it reads back (cached, or reading it takes longer than the bake).
+    vk.GetPhysicalDeviceMemoryProperties(m_physical, &m_memory);
+    const auto pick = [&](VkMemoryPropertyFlags need, VkMemoryPropertyFlags like) {
+        for (const VkMemoryPropertyFlags want : {need | like, need})
+            for (uint32_t i = 0; i < m_memory.memoryTypeCount; ++i)
+                if ((m_memory.memoryTypes[i].propertyFlags & want) == want)
+                    return static_cast<int>(i);
+        return -1;
+    };
+    constexpr VkMemoryPropertyFlags kLocal = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, kSeen = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+                                    kCoherent = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, kCached = VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+    m_memoryType[0] = pick(kLocal, 0);
+    m_memoryType[1] = pick(kSeen | kCoherent, kLocal);
+    m_memoryType[2] = pick(kSeen | kCached, kLocal | kCoherent);
+    if (m_memoryType[2] < 0)
+        m_memoryType[2] = pick(kSeen | kCoherent, 0);
+    if (m_memoryType[0] < 0 || m_memoryType[1] < 0 || m_memoryType[2] < 0)
+        throw GpuError("no memory of a kind the bakes need");
+    uploadIsLocal = m_memory.memoryTypes[m_memoryType[1]].propertyFlags & kLocal;
+    readbackIsLocal = m_memory.memoryTypes[m_memoryType[2]].propertyFlags & kLocal;
+    m_coherent = m_memory.memoryTypes[m_memoryType[2]].propertyFlags & kCoherent;
+    const uint64_t heap = m_memory.memoryHeaps[m_memory.memoryTypes[m_memoryType[0]].heapIndex].size;
+    budget = std::min(kBudget, heap / 4);
+    largestBuffer = std::min(largestBuffer, heap / 3);
+
+    VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, kPushSize};
+    VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    layoutInfo.pushConstantRangeCount = 1;
+    layoutInfo.pPushConstantRanges = &push;
+    check(vk.CreatePipelineLayout(handle, &layoutInfo, nullptr, &layout), "vkCreatePipelineLayout");
+    VkPipelineCacheCreateInfo cache{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+    check(vk.CreatePipelineCache(handle, &cache, nullptr, &m_cache), "vkCreatePipelineCache");
+}
+
+void Device::destroy() {
+    bool abandoned = false;
+    for (const auto& s : m_slots)   // (a second more for one that was only slow)
+        abandoned = abandoned || (s->abandoned && vk.WaitForFences(handle, 1, &s->fence, VK_TRUE, 1000000000) == VK_TIMEOUT);
+    if (abandoned)
+        return;   // (still at work on something: nothing of it can be freed, nor waited for)
+    if (handle) {
+        if (vk.DeviceWaitIdle)
+            vk.DeviceWaitIdle(handle);
+        for (const auto& s : m_slots) {
+            for (Buffer* b : {&s->device, &s->upload, &s->readback})
+                release(*b);
+            vk.DestroyCommandPool(handle, s->pool, nullptr);
+            vk.DestroyQueryPool(handle, s->queries, nullptr);
+            vk.DestroyFence(handle, s->fence, nullptr);
+        }
+        for (const auto& [code, made] : m_pipelines)
+            try {
+                vk.DestroyPipeline(handle, made.get(), nullptr);
+            } catch (...) {
+            }
+        if (m_cache)
+            vk.DestroyPipelineCache(handle, m_cache, nullptr);
+        if (layout)
+            vk.DestroyPipelineLayout(handle, layout, nullptr);
+        if (vk.DestroyDevice)
+            vk.DestroyDevice(handle, nullptr);
+    }
+    if (m_instance && vk.DestroyInstance)
+        vk.DestroyInstance(m_instance, nullptr);
+    // (the loader stays open: drivers leave threads behind that a closed library would take away under them)
+}
+
+void Device::allocate(Buffer& b, uint64_t size, Memory kind) {
+    size = (size + 0xfffff) & ~uint64_t(0xfffff);
+    if (size > largestBuffer)
+        throw GpuError(std::format("a part too big for the device ({} MB)", size >> 20));
+    VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    info.size = size;
+    info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+                 VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if (rays && kind != Memory::Readback)
+        info.usage |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+    check(vk.CreateBuffer(handle, &info, nullptr, &b.buffer), "vkCreateBuffer");
+    VkMemoryRequirements need;
+    vk.GetBufferMemoryRequirements(handle, b.buffer, &need);
+    VkMemoryAllocateFlagsInfo flags{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};
+    flags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+    VkMemoryAllocateInfo memory{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &flags};
+    memory.allocationSize = need.size;
+    memory.memoryTypeIndex = static_cast<uint32_t>(m_memoryType[static_cast<int>(kind)]);
+    if (!(need.memoryTypeBits >> memory.memoryTypeIndex & 1))
+        throw GpuError("a buffer the memory can't hold");
+    check(Meets(Failure::Memory) ? VK_ERROR_OUT_OF_DEVICE_MEMORY : vk.AllocateMemory(handle, &memory, nullptr, &b.memory), "vkAllocateMemory");
+    check(vk.BindBufferMemory(handle, b.buffer, b.memory, 0), "vkBindBufferMemory");
+    if (kind != Memory::Device)
+        check(vk.MapMemory(handle, b.memory, 0, VK_WHOLE_SIZE, 0, reinterpret_cast<void**>(&b.mapped)), "vkMapMemory");
+    VkBufferDeviceAddressInfo address{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};
+    address.buffer = b.buffer;
+    b.address = vk.GetBufferDeviceAddress(handle, &address);
+    b.size = size;
+}
+
+void Device::release(Buffer& b) {
+    if (b.buffer)
+        vk.DestroyBuffer(handle, b.buffer, nullptr);
+    if (b.memory)
+        vk.FreeMemory(handle, b.memory, nullptr);
+    b = {};
+}
+
+void Device::releaseIdle() {
+    for (const auto& s : m_slots)
+        if (!s->busy)
+            for (Buffer* b : {&s->device, &s->upload, &s->readback})
+                release(*b);
+}
+
+Slot& Device::take(uint64_t device, uint64_t upload, uint64_t readback) {
+    std::unique_lock<std::mutex> lock(m_slotMutex);
+    const uint64_t need = device + upload + readback;
+    const auto held = [&](bool all) {
+        uint64_t sum = 0;
+        for (const auto& s : m_slots)
+            if (all || s->busy)
+                sum += s->device.size + s->upload.size + s->readback.size;
+        return sum;
+    };
+    Slot* slot = nullptr;
+    m_slotFree.wait(lock, [&] {
+        size_t busy = 0;
+        for (const auto& s : m_slots) {
+            busy += s->busy;
+            if (s->abandoned)
+                return true;
+        }
+        return busy == 0 || (busy < kSlots && held(false) + need <= budget);
+    });
+    for (const auto& s : m_slots)
+        if (s->abandoned)
+            throw DeviceFailed("the device is stuck");
+    // the idle one that fits best; one too small grows
+    const auto fits = [&](const Slot& s) { return s.device.size >= device && s.upload.size >= upload && s.readback.size >= readback; };
+    for (const auto& s : m_slots)
+        if (!s->busy && (!slot || (fits(*s) && (!fits(*slot) || s->device.size < slot->device.size)) ||
+                         (!fits(*s) && !fits(*slot) && s->device.size > slot->device.size)))
+            slot = s.get();
+    if (!slot || (!fits(*slot) && m_slots.size() < kSlots)) {
+        auto made = std::make_unique<Slot>();
+        slot = made.get();
+        try {
+            VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+            pool.queueFamilyIndex = m_family;
+            check(vk.CreateCommandPool(handle, &pool, nullptr, &slot->pool), "vkCreateCommandPool");
+            VkCommandBufferAllocateInfo commands{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+            commands.commandPool = slot->pool;
+            commands.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+            commands.commandBufferCount = 1;
+            check(vk.AllocateCommandBuffers(handle, &commands, &slot->commands), "vkAllocateCommandBuffers");
+            VkQueryPoolCreateInfo queries{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+            queries.queryType = VK_QUERY_TYPE_TIMESTAMP;
+            queries.queryCount = kQueries;
+            check(vk.CreateQueryPool(handle, &queries, nullptr, &slot->queries), "vkCreateQueryPool");
+            VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+            check(vk.CreateFence(handle, &fence, nullptr, &slot->fence), "vkCreateFence");
+        } catch (...) {
+            vk.DestroyCommandPool(handle, slot->pool, nullptr);
+            vk.DestroyQueryPool(handle, slot->queries, nullptr);
+            vk.DestroyFence(handle, slot->fence, nullptr);
+            throw;
+        }
+        m_slots.push_back(std::move(made));
+    }
+    slot->busy = true;
+    try {
+        const std::pair<Buffer*, uint64_t> wanted[] = {{&slot->device, device}, {&slot->upload, upload}, {&slot->readback, readback}};
+        uint64_t more = 0;
+        for (const auto& [b, size] : wanted)
+            if (b->size < size)
+                more += size, release(*b);
+        if (more && held(true) + more > budget)
+            releaseIdle();
+        for (int k = 0; k < 3; ++k)
+            if (!wanted[k].first->size)
+                allocate(*wanted[k].first, std::max<uint64_t>(wanted[k].second, 1), static_cast<Memory>(k));
+    } catch (...) {
+        for (Buffer* b : {&slot->device, &slot->upload, &slot->readback})
+            release(*b);
+        slot->busy = false;
+        lock.unlock();
+        m_slotFree.notify_all();
+        throw;
+    }
+    return *slot;
+}
+
+void Device::give(Slot& slot) {
+    {
+        std::lock_guard<std::mutex> lock(m_slotMutex);
+        slot.busy = slot.abandoned;
+    }
+    m_slotFree.notify_all();
+}
+
+VkPipeline Device::pipeline(const uint32_t* code, size_t words) {
+    std::promise<VkPipeline> mine;
+    std::shared_future<VkPipeline> made;
+    bool make = false;
+    {
+        std::lock_guard<std::mutex> lock(m_pipelineMutex);
+        auto [at, added] = m_pipelines.try_emplace(std::vector<uint32_t>(code, code + words));
+        if (added)
+            at->second = mine.get_future().share();
+        made = at->second;
+        make = added;
+    }
+    if (make) {
+        VkShaderModule module = VK_NULL_HANDLE;
+        try {
+            VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+            info.codeSize = words * 4;
+            info.pCode = code;
+            check(vk.CreateShaderModule(handle, &info, nullptr, &module), "vkCreateShaderModule");
+            VkComputePipelineCreateInfo pipeline{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+            pipeline.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+            pipeline.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+            pipeline.stage.module = module;
+            pipeline.stage.pName = "main";
+            pipeline.layout = layout;
+            VkPipeline out = VK_NULL_HANDLE;
+            check(vk.CreateComputePipelines(handle, m_cache, 1, &pipeline, nullptr, &out), "vkCreateComputePipelines");
+            mine.set_value(out);
+            // Drivers go on improving pipelines on a thread of their own, which must be gone before exit takes their
+            // libraries' state away. patina_shutdown sees to that; this is for a host that didn't call it, and may
+            // come too late: what a driver's compiler sets up after this is taken away before it.
+            static std::once_flag said;
+            std::call_once(said, [] { std::atexit(Close); });
+        } catch (...) {
+            mine.set_exception(std::current_exception());
+        }
+        if (module)
+            vk.DestroyShaderModule(handle, module, nullptr);
+    }
+    return made.get();
+}
+
+void Device::submit(Slot& slot, double seconds) {
+    check(vk.ResetFences(handle, 1, &slot.fence), "vkResetFences");
+    VkSubmitInfo info{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    info.commandBufferCount = 1;
+    info.pCommandBuffers = &slot.commands;
+    {
+        std::lock_guard<std::mutex> lock(m_queueMutex);
+        check(vk.QueueSubmit(m_queue, 1, &info, slot.fence), "vkQueueSubmit");
+    }
+    if (Meets(Failure::Slow))
+        seconds = 0;
+    if (Meets(Failure::Lost)) {
+        vk.DeviceWaitIdle(handle);
+        check(VK_ERROR_DEVICE_LOST, "vkWaitForFences");
+    }
+    const VkResult result = vk.WaitForFences(handle, 1, &slot.fence, VK_TRUE, static_cast<uint64_t>(seconds * 1e9));
+    if (result == VK_TIMEOUT) {
+        std::lock_guard<std::mutex> lock(m_slotMutex);
+        slot.abandoned = true;
+        throw DeviceFailed(std::format("a bake not done in {:.0f} s", seconds));
+    }
+    check(result, "vkWaitForFences");
+    if (!m_coherent) {
+        VkMappedMemoryRange range{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
+        range.memory = slot.readback.memory;
+        range.size = VK_WHOLE_SIZE;
+        check(vk.InvalidateMappedMemoryRanges(handle, 1, &range), "vkInvalidateMappedMemoryRanges");
+    }
+}
+
+} // namespace patina::gpu

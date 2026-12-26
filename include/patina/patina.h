@@ -32,7 +32,7 @@
 extern "C" {
 #endif
 
-#define PATINA_C_API 6u   /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split */
+#define PATINA_C_API 7u   /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split; 7: bakes at once */
 
 /* How a part is baked (PatinaPartDesc.mode). */
 enum PatinaBakeMode {
@@ -111,6 +111,21 @@ typedef struct PatinaBaked PatinaBaked;
 /* NULL on failure, with the reason in error (if given). */
 PatinaBaked* patina_bake_part(const PatinaPartDesc* part, char* error, uint32_t errorSize);
 void patina_baked_free(PatinaBaked* baked);
+
+/* (C API 7) How many patina_bake_part calls, each from a thread of its own, are worth having at once: more than 1
+ * where parts are baked on the graphics card, whose layout, bake and reading back then overlap; 1 on the CPU, where a
+ * part takes every core (calls beyond it wait). Opens the device the first time: ask on the thread that bakes. */
+uint32_t patina_bakes_at_once(void);
+/* (C API 7) Whether parts are baked on the graphics card, where there is one (1, as at the start), or all on the CPU (0).
+ * A bake on the card holds up a frame drawn on the same one, by up to 20 ms: 0 while somebody is playing. The
+ * environment's PATINA_DEVICE goes before it. */
+void patina_use_device(int use);
+/* (C API 7) Gives back the graphics memory kept for the next bake: call it when no more parts are due soon. */
+void patina_release_memory(void);
+/* (C API 7) Closes the graphics device. Call it once the last patina_bake_part has returned, before main returns or
+ * exit is called: a graphics driver may still be compiling on a thread of its own, and exit takes away what that thread
+ * uses (a crash). A bake after it opens the device again. */
+void patina_shutdown(void);
 
 /* A key (SHA-256, hex, NUL-terminated) for everything patina_bake_part would
  * read for the part: the bake's version (kBakeVersion in c_api.cpp: bumped

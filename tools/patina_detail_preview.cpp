@@ -364,5 +364,6 @@ int main(int argc, char** argv) {
     patina_baked_free(truth.b);
     patina_baked_free(bases.b);
     patina_baked_free(detailed.b);
+    patina_shutdown();
     return 0;
 }

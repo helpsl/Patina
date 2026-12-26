@@ -77,6 +77,7 @@ public:
 
     struct Node;
     struct Program;
+    const Program* program() const { return m_program.get(); }   // (null: no expression)
 
 private:
     std::shared_ptr<const Program> m_program;

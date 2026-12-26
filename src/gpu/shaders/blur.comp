@@ -1,0 +1,52 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// Each texel the mean of the texels round it on the solid, nearer ones more (generators.cpp's DrawBlur), into p3.
+// p0: the buckets' ends, p1: the texels by bucket and their values, p2: their normals; c, d0, d1 as for neighbours.comp.
+// p4: the values, texel by texel.
+TEXELS
+void main() {
+    const uvec2 at = TexelHere();
+    if (at.x >= P.width || at.y >= P.height2)
+        return;
+    const uint idx = at.y * P.width + at.x;
+    if (!InsideFace(idx)) {
+        F1(push.p3).v[idx] = 0;
+        return;
+    }
+    const vec3 p = PositionOf(idx), n = NormalOf(idx);
+    U1 ends = U1(push.p0);
+    F4 texels = F4(push.p1);
+    F3 normals = F3(push.p2);
+    const float perCell = float(push.d0), r = float(push.d1);
+    const ivec3 cell = CellOf(p, perCell);
+    const float kFixed = 1099511627776.0;   // 2^40
+    int64_t sum = 0L, weight = 0L;
+    for (int z = -1; z <= 1; ++z)
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x) {
+                const ivec3 here = cell + ivec3(x, y, z);
+                const uint b = Bucket(here, push.c);
+                const uint to = ends.v[b];
+                for (uint i = BucketStart(ends, b); i < to; ++i) {
+                    const vec4 q = texels.v[i];
+                    const vec3 e = q.xyz - p;
+                    const float d = sqrt(dot(e, e));
+                    if (d >= r || CellOf(q.xyz, perCell) != here)
+                        continue;
+                    const vec3 m = normals.v[i];
+                    float facing = dot(m, n);
+                    if (abs(facing) < 1e-5) {   // (square to it, about: which side is the doubles' to say)
+                        const dvec3 a = dvec3(m), c = dvec3(n);
+                        precise double exact = a.x * c.x + a.y * c.y + a.z * c.z;
+                        facing = exact > 0 ? 1 : 0;
+                    }
+                    if (facing <= 0)
+                        continue;
+                    const float w = 1 - d / r;
+                    sum += int64_t(w * q.w * kFixed);
+                    weight += int64_t(w * kFixed);
+                }
+            }
+    F1(push.p3).v[idx] = weight > 0L ? float(double(sum) / double(weight)) : F1(push.p4).v[idx];
+}

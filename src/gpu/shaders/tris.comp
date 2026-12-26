@@ -1,0 +1,50 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// Each triangle posed, in texels: what surface.cpp works out for each before its texels, bit for bit.
+layout(local_size_x = 64) in;
+dvec3 Point(vec3 q) {
+    precise dvec3 s = dvec3(q) * P.poseScale;
+    precise dvec3 r;
+    for (int k = 0; k < 3; ++k)
+        r[k] = P.poseR[3 * k] * s.x + P.poseR[3 * k + 1] * s.y + P.poseR[3 * k + 2] * s.z + P.poseT[k];
+    return r;
+}
+dvec3 Direction(vec3 q) {
+    precise dvec3 r;
+    for (int k = 0; k < 3; ++k)
+        r[k] = P.poseR[3 * k] * double(q.x) + P.poseR[3 * k + 1] * double(q.y) + P.poseR[3 * k + 2] * double(q.z);
+    precise double l = sqrt(r.x * r.x + r.y * r.y + r.z * r.z);
+    precise dvec3 n = r * (1 / l);
+    return l > 0 ? n : dvec3(0, 0, 1);
+}
+void main() {
+    const uint i = gl_GlobalInvocationID.x + push.a * 64;
+    if (i >= P.triCount)
+        return;
+    TriData q;
+    F1 vertices = F1(P.vertices);
+    double t[6];
+    for (uint k = 0; k < 3; ++k) {
+        const uint v = U1(P.indices).v[3 * i + k] * 8;
+        const dvec3 at = Point(vec3(vertices.v[v], vertices.v[v + 1], vertices.v[v + 2]));
+        const dvec3 n = Direction(vec3(vertices.v[v + 3], vertices.v[v + 4], vertices.v[v + 5]));
+        for (uint c = 0; c < 3; ++c)
+            q.p[3 * k + c] = at[c], q.n[3 * k + c] = n[c];
+        precise float x = vertices.v[v + 6] * float(P.width), y = vertices.v[v + 7] * float(P.height2);
+        t[2 * k] = double(x), t[2 * k + 1] = double(y);
+    }
+    q.t = t;
+    q.chart = U1(P.triChart).v[i];
+    q.pad = 0;
+    precise double area2 = (t[2] - t[0]) * (t[5] - t[1]) - (t[4] - t[0]) * (t[3] - t[1]);
+    if (q.chart == kNone || abs(area2) < 1e-9lf) {
+        q.x0 = 0, q.x1 = -1, q.y0 = 0, q.y1 = -1;
+    } else {
+        q.x0 = max(0, int(floor(min(min(t[0], t[2]), t[4]))) - kGutter);
+        q.x1 = min(int(P.width) - 1, int(ceil(max(max(t[0], t[2]), t[4]))) + kGutter);
+        q.y0 = max(0, int(floor(min(min(t[1], t[3]), t[5]))) - kGutter);
+        q.y1 = min(int(P.height2) - 1, int(ceil(max(max(t[1], t[3]), t[5]))) + kGutter);
+    }
+    TriRef(P.tris).v[i] = q;
+}

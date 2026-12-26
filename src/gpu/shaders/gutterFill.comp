@@ -1,0 +1,41 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// The texels round each chart from those beside them, a ring at a time (texelgrid.hpp's FillGutter): ring b (0: which
+// texels are set to begin with), in p0 the ring that set each and 1; the maps p1 and p2 (0: none).
+TEXELS
+void main() {
+    const uvec2 at = TexelHere();
+    if (at.x >= P.width || at.y >= P.height2)
+        return;
+    const uint idx = at.y * P.width + at.x;
+    U1 set = U1(push.p0);
+    if (push.b == 0) {
+        set.v[idx] = InsideFace(idx) ? 1 : 0;
+        return;
+    }
+    const int chart = ChartOf(idx);
+    if (set.v[idx] != 0 || chart < 0)
+        return;
+    const uint beside[4] = uint[4](idx - 1, idx + 1, idx - P.width, idx + P.width);
+    const bool there[4] = bool[4](at.x > 0, at.x + 1 < P.width, at.y > 0, at.y + 1 < P.height2);
+    vec2 sum = vec2(0);
+    float n = 0;
+    for (int k = 0; k < 4; ++k) {
+        if (!there[k] || ChartOf(beside[k]) != chart)
+            continue;
+        const uint when = set.v[beside[k]];
+        if (when == 0 || when > push.b)
+            continue;
+        sum.x += F1(push.p1).v[beside[k]];
+        if (push.p2 != 0UL)
+            sum.y += F1(push.p2).v[beside[k]];
+        n += 1;
+    }
+    if (n > 0) {
+        F1(push.p1).v[idx] = sum.x / n;
+        if (push.p2 != 0UL)
+            F1(push.p2).v[idx] = sum.y / n;
+        set.v[idx] = push.b + 1;
+    }
+}

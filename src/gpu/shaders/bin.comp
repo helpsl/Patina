@@ -1,0 +1,22 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// The triangles that reach each tile of 16 x 16 texels. COUNT: how many (p0, a tile's); else each into its
+// tile's run in p1, p0 moving from the run's start to its end. b: tiles across.
+layout(local_size_x = 64) in;
+void main() {
+    const uint i = gl_GlobalInvocationID.x + push.a * 64;
+    if (i >= P.triCount)
+        return;
+    TriRef tris = TriRef(P.tris);
+    const int x0 = tris.v[i].x0, y0 = tris.v[i].y0, x1 = tris.v[i].x1, y1 = tris.v[i].y1;
+    if (x1 < x0 || y1 < y0)
+        return;
+    for (int y = y0 / 16; y <= y1 / 16; ++y)
+        for (int x = x0 / 16; x <= x1 / 16; ++x) {
+            const uint at = atomicAdd(U1(push.p0).v[uint(y) * push.b + uint(x)], 1);
+#ifndef COUNT
+            U1(push.p1).v[at] = i;
+#endif
+        }
+}

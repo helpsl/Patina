@@ -1,0 +1,33 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// The heights' (p0) slopes as a normal (bake.cpp's step 7): 8-bit into p1, for the fill into p2 (half4).
+// p3: the look without the placement, to tell whether this one differs.
+TEXELS
+void main() {
+    const uvec2 at = TexelHere();
+    if (at.x >= P.width || at.y >= P.height2)
+        return;
+    const uint idx = at.y * P.width + at.x;
+    const int c = ChartOf(idx);
+    if (c < 0)
+        return;
+    F1 heights = F1(push.p0);
+    const float step1 = float(P.texel) / F1(P.chartScale).v[c];
+    float slope[2];
+    for (int k = 0; k < 2; ++k) {
+        const uint by = k == 0 ? 1 : P.width, here = k == 0 ? at.x : at.y, size = k == 0 ? P.width : P.height2;
+        const bool before = here > 0 && ChartOf(idx - by) == c, after = here + 1 < size && ChartOf(idx + by) == c;
+        const float a = heights.v[before ? idx - by : idx], b = heights.v[after ? idx + by : idx];
+        const float steps = float(before) + float(after);
+        slope[k] = steps == 0 ? 0 : (b - a) / (steps * step1);
+    }
+    const vec3 n = vec3(-slope[0], -slope[1], 1);
+    const vec4 v = vec4(n / sqrt(dot(n, n)) * 0.5 + 0.5, 1);
+    const uvec4 q = uvec4(floor(clamp(v, 0.0, 1.0) * 255 + 0.5));
+    const uint packed = q.x | q.y << 8 | q.z << 16 | q.w << 24;
+    U1(push.p1).v[idx] = packed;
+    H4(push.p2).v[idx] = PackHalf(v);
+    if (push.p3 != 0UL && U1(push.p3).v[idx] != packed && (FlagRef(P.flags).v[0].variant & 2) == 0)
+        atomicOr(FlagRef(P.flags).v[0].variant, 2);
+}

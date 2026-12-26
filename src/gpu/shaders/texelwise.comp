@@ -1,0 +1,32 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// Maps worked out of a texel alone, into p0. CONTACT: how near the marks of hands. Else facing: the cosine
+// between its normal and (d0, d1, d2); b: 1 less its size.
+TEXELS
+void main() {
+    const uvec2 at = TexelHere();
+    if (at.x >= P.width || at.y >= P.height2)
+        return;
+    const uint idx = at.y * P.width + at.x;
+    float v = 0;
+    if (ChartOf(idx) >= 0) {
+#ifdef CONTACT
+        const dvec3 p = dvec3(PositionOf(idx));
+        double sum = 0;
+        D1 contacts = D1(P.contacts);
+        for (uint i = 0; i < P.contactCount; ++i) {
+            const dvec3 d = p - dvec3(contacts.v[5 * i], contacts.v[5 * i + 1], contacts.v[5 * i + 2]);
+            const double r = sqrt(d.x * d.x + d.y * d.y + d.z * d.z) / contacts.v[5 * i + 3];
+            if (r < 1)
+                sum += contacts.v[5 * i + 4] * (1 - r * r) * (1 - r * r);
+        }
+        v = float(min(1.0lf, sum));
+#else
+        const dvec3 n = dvec3(NormalOf(idx));
+        const double d = n.x * push.d0 + n.y * push.d1 + n.z * push.d2;
+        v = float(push.b != 0 ? 1 - abs(d) : d);
+#endif
+    }
+    F1(push.p0).v[idx] = v;
+}

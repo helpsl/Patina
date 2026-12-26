@@ -1,0 +1,13 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// b indirect dispatches from p0 made empty if what they are for isn't there. a: 0 the variant's normals (no texel
+// reached), 1 the variant's images (none differs), 2 the placement mask.
+layout(local_size_x = 1) in;
+void main() {
+    const FlagData f = FlagRef(P.flags).v[0];
+    if (push.a == 0 ? f.reached != 0 : push.a == 1 ? f.variant != 0 : f.placement != 0)
+        return;
+    for (uint i = 0; i < push.b * 3; ++i)
+        U1(push.p0).v[i] = 0;
+}

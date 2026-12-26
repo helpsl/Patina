@@ -1,5 +1,6 @@
 #include <patina/bake.hpp>
 
+#include "bake_inputs.hpp"
 #include "flow.hpp"
 #include "generators.hpp"
 #include "material_impl.hpp"
@@ -56,8 +57,10 @@ void Fill(std::vector<std::array<float, 4>>& img, const std::vector<uint8_t>& va
     });
 }
 
+} // namespace
+
 // The material's parameters with the part's overrides.
-std::vector<Val> Params(const Material::Impl& m, const Look& look) {
+std::vector<Val> detail::ParamsOf(const Material::Impl& m, const Look& look) {
     std::vector<Val> out = m.defaults;
     for (const auto& [name, value] : look.params) {
         size_t i = 0;
@@ -74,7 +77,34 @@ std::vector<Val> Params(const Material::Impl& m, const Look& look) {
     return out;
 }
 
-} // namespace
+StockFrame detail::StockOf(const Material::Impl& m, const std::vector<Val>& params, const Pose& pose) {
+    const Val *at = &params[m.stock], *axis = at + 1, *along = at + 2, *scale = at + 3;
+    auto vec = [](const Val* v) { return Vec3{v->v[0], v->v[1], v->v[2]}; };
+    const Vec3 z = Normalised(vec(axis)), a = vec(along), x = Normalised(a - z * Dot(a, z)), y = Cross(z, x);
+    if (!(Length(z) > 0.5) || !(Length(x) > 0.5) || !(scale->v[0] > 0))
+        throw std::runtime_error(m.name + ": stockAxis and stockAlong must be two directions, stockScale over 0");
+    StockFrame stock;
+    // the part's own axes in the scene (its scale is in the metres already)
+    const Vec3 rows[3] = {x, y, z};
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c)
+            stock.turn[3 * r + c] = rows[r].x * pose.r[c][0] + rows[r].y * pose.r[c][1] + rows[r].z * pose.r[c][2];
+    stock.scale = scale->v[0];
+    stock.from = pose.t;
+    stock.at = vec(at);
+    return stock;
+}
+
+Vec3 detail::DirectionOf(const Material::Impl::Generator& g, const BakeOptions& options) {
+    const Weathering& w = options.weathering;
+    const std::array<double, 9>& r = g.partFrame ? options.partTurn : options.bodyTurn;
+    const Vec3& v = g.vector;
+    return g.direction == "up"     ? w.up
+           : g.direction == "rain" ? w.rain
+           : g.direction == "sun"  ? w.sun
+                                   : Vec3{r[0] * v.x + r[1] * v.y + r[2] * v.z, r[3] * v.x + r[4] * v.y + r[5] * v.z,
+                                          r[6] * v.x + r[7] * v.y + r[8] * v.z};
+}
 
 MaskLook GetMaskLook(const Look& look) {
     const Material* material = look.material ? look.material : Material::Builtin("worn_paint");
@@ -82,7 +112,7 @@ MaskLook GetMaskLook(const Look& look) {
     MaskLook out;
     if (!m.mask.on)
         return out;
-    const std::vector<Val> params = Params(m, look);
+    const std::vector<Val> params = ParamsOf(m, look);
     ExprContext c;
     c.params = params.data();
     const Val a = m.mask.albedo.eval(c);
@@ -103,7 +133,7 @@ DetailLook GetDetailLook(const Look& look) {
     DetailLook out;
     if (m.detailLayers.empty() && !m.fine.on)
         return out;
-    const std::vector<Val> params = Params(m, look);
+    const std::vector<Val> params = ParamsOf(m, look);
     ExprContext c;
     c.params = params.data();
     if (m.fine.on) {
@@ -264,7 +294,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
               const std::vector<Contact>& contacts, const BakeOptions& options) {
     const Material* material = look.material ? look.material : Material::Builtin("worn_paint");
     const Material::Impl& m = material->impl();
-    const std::vector<Val> params = Params(m, look);
+    const std::vector<Val> params = ParamsOf(m, look);
     const uint32_t W = atlas.width, H = atlas.height;
     const size_t N = size_t(W) * H;
     const uint64_t seed = Mix64(look.seed);
@@ -280,34 +310,13 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
     base.seed = seed;
     StockFrame stock;
     if (m.stock >= 0) {
-        const Val *at = &params[m.stock], *axis = at + 1, *along = at + 2, *scale = at + 3;
-        auto vec = [](const Val* v) { return Vec3{v->v[0], v->v[1], v->v[2]}; };
-        const Vec3 z = Normalised(vec(axis)), a = vec(along), x = Normalised(a - z * Dot(a, z)), y = Cross(z, x);
-        if (!(Length(z) > 0.5) || !(Length(x) > 0.5) || !(scale->v[0] > 0))
-            throw std::runtime_error(m.name + ": stockAxis and stockAlong must be two directions, stockScale over 0");
-        // the part's own axes in the scene (its scale is in the metres already)
-        const Vec3 rows[3] = {x, y, z};
-        for (int r = 0; r < 3; ++r)
-            for (int c = 0; c < 3; ++c)
-                stock.turn[3 * r + c] = rows[r].x * pose.r[c][0] + rows[r].y * pose.r[c][1] + rows[r].z * pose.r[c][2];
-        stock.scale = scale->v[0];
-        stock.from = pose.t;
-        stock.at = vec(at);
+        stock = StockOf(m, params, pose);
         base.stock = &stock;
     }
 
     // 5. The generators' patterns.
     const Weathering& w = options.weathering;
-    auto turn = [](const std::array<double, 9>& r, const Vec3& v) {
-        return Vec3{r[0] * v.x + r[1] * v.y + r[2] * v.z, r[3] * v.x + r[4] * v.y + r[5] * v.z,
-                    r[6] * v.x + r[7] * v.y + r[8] * v.z};
-    };
-    auto directionOf = [&](const Material::Impl::Generator& g) {
-        return g.direction == "up"     ? w.up
-               : g.direction == "rain" ? w.rain
-               : g.direction == "sun"  ? w.sun
-                                       : turn(g.partFrame ? options.partTurn : options.bodyTurn, g.vector);
-    };
+    auto directionOf = [&](const Material::Impl::Generator& g) { return DirectionOf(g, options); };
     // The wear split: which maps read the placement (the contact map; a placed generator's; one whose
     // density reads such a map), and their neutral values (0; a tainted generator drawn again over
     // the neutral maps). neutralOf: each map's neutral values (its own if it reads no placement).

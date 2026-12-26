@@ -15,6 +15,15 @@ project(Patina VERSION 0.1.0 LANGUAGES CXX)
 option(PATINA_BUILD_TOOLS "Build Patina's command-line tools" ${PROJECT_IS_TOP_LEVEL})
 option(PATINA_BUILD_TESTS "Build Patina's tests" ${PROJECT_IS_TOP_LEVEL})
 
+# (Android: a headset doesn't bake)
+find_program(PATINA_GLSLC glslc HINTS $ENV{VULKAN_SDK}/bin $ENV{VULKAN_SDK}/Bin)
+find_path(PATINA_VULKAN_INCLUDE vulkan/vulkan_core.h HINTS $ENV{VULKAN_SDK}/include $ENV{VULKAN_SDK}/Include ENV CPATH)
+set(vulkan OFF)
+if(PATINA_GLSLC AND PATINA_VULKAN_INCLUDE AND NOT ANDROID)
+  set(vulkan ON)
+endif()
+option(PATINA_VULKAN "Bake on the graphics card where there is one" ${vulkan})
+
 if(PROJECT_IS_TOP_LEVEL)
   set(CMAKE_CXX_STANDARD 20)
   set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -56,6 +65,49 @@ add_library(Patina STATIC
   src/surface.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/builtin_materials.cpp
 )
+
+# The bake on the graphics card (src/gpu): where Vulkan's headers and a shader compiler are found. Nothing links to
+# Vulkan (its loader is opened when a part is first baked), and no compiler is needed at run time.
+if(PATINA_VULKAN)
+  # (each shader, and with what defined: a variant of its own, kName or kName_DEFINE)
+  set(shaders scan scan:SUM tris soup bin bin:COUNT raster points points:COUNT hash hash:TEXELS_IN hash:COUNT
+      hash:COUNT_TEXELS neighbours neighbours:ENCLOSURE texelwise texelwise:CONTACT clear material normal pyramid
+      pyramid:FROM16 finish finish:HALF halfmask halfmask:MEAN condition exposure exposure:RAYS scratches flecks source
+      blur gutterFill flow flow:RAYS dried)
+  set(dir ${CMAKE_CURRENT_SOURCE_DIR}/src/gpu/shaders)
+  file(GLOB shaderParts CONFIGURE_DEPENDS ${dir}/*.glsl ${dir}/*.h)
+  set(spirv "")
+  foreach(shader ${shaders})
+    string(REPLACE ":" ";" parts ${shader})
+    list(GET parts 0 file)
+    string(REPLACE ":" "_" name ${shader})
+    list(LENGTH parts n)
+    set(define "")
+    if(n GREATER 1)
+      list(GET parts 1 define)
+      set(define -D${define})
+    endif()
+    set(out ${CMAKE_CURRENT_BINARY_DIR}/shaders/${name}.spv)
+    # (not optimised: the names and functions stay, which spirv_graph.cpp writes into)
+    add_custom_command(OUTPUT ${out}
+      COMMAND ${PATINA_GLSLC} --target-env=vulkan1.2 -fshader-stage=compute -O0 ${define} -I${dir} -o ${out} ${dir}/${file}.comp
+      DEPENDS ${dir}/${file}.comp ${shaderParts} VERBATIM)
+    list(APPEND spirv ${out})
+  endforeach()
+  file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/shaders)
+  set(embed ${CMAKE_CURRENT_SOURCE_DIR}/src/gpu/embed_shaders.cmake)
+  add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/shaders/shaders.cpp ${CMAKE_CURRENT_BINARY_DIR}/shaders/shaders.hpp
+    COMMAND ${CMAKE_COMMAND} "-DSPIRV=${spirv}" -DTO=${CMAKE_CURRENT_BINARY_DIR}/shaders -P ${embed}
+    DEPENDS ${spirv} ${embed} VERBATIM)
+  target_sources(Patina PRIVATE src/gpu/device.cpp src/gpu/gpu_bake.cpp src/gpu/spirv_graph.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/shaders/shaders.cpp ${CMAKE_CURRENT_BINARY_DIR}/shaders/shaders.hpp)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")   # (Vulkan's structures: the rest of them 0)
+    set_source_files_properties(src/gpu/device.cpp src/gpu/gpu_bake.cpp PROPERTIES COMPILE_OPTIONS -Wno-missing-field-initializers)
+  endif()
+  target_include_directories(Patina PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/shaders ${PATINA_VULKAN_INCLUDE})
+else()
+  target_sources(Patina PRIVATE src/gpu/none.cpp)
+endif()
 target_include_directories(Patina PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_features(Patina PUBLIC cxx_std_20)
 target_link_libraries(Patina PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
@@ -85,4 +137,12 @@ if(PATINA_BUILD_TESTS)
   target_link_libraries(patina_tests PRIVATE Patina)
   target_compile_definitions(patina_tests PRIVATE PATINA_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests")
   add_test(NAME patina_tests COMMAND patina_tests)
+  # The graphics card's bakes against the CPU's (skipped where there is none), with the device's own rays and without.
+  add_executable(patina_gpu_tests tests/test_gpu.cpp)
+  target_link_libraries(patina_gpu_tests PRIVATE Patina)
+  target_include_directories(patina_gpu_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_compile_definitions(patina_gpu_tests PRIVATE PATINA_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests")
+  add_test(NAME patina_gpu_tests COMMAND patina_gpu_tests)
+  add_test(NAME patina_gpu_bvh_tests COMMAND patina_gpu_tests gpu-bvh)
+  set_tests_properties(patina_gpu_tests patina_gpu_bvh_tests PROPERTIES SKIP_RETURN_CODE 77)
 endif()

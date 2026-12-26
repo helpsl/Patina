@@ -1,0 +1,33 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#ifdef COUNT_TEXELS
+#define COUNT
+#define TEXELS_IN
+#endif
+#include "common.glsl"
+// b points (p1 positions; p2 normals) into buckets by cell, 1 / cell in d0. COUNT: how many in each (p0, c + 1
+// buckets). Else each in its place in p3 and p4 (the order inside a bucket is any: what reads them doesn't care).
+// TEXELS_IN: the points are the texels inside their faces, with a value each (p5; its number if 0) in the w of p3.
+layout(local_size_x = 64) in;
+void main() {
+    const uint i = gl_GlobalInvocationID.x + push.a * 64;
+    if (i >= push.b)
+        return;
+#ifdef TEXELS_IN
+    if (!InsideFace(i))
+        return;
+#endif
+    const vec3 p = F3(push.p1).v[i];
+    if (p.x > 1e29)
+        return;
+    const uint at = atomicAdd(U1(push.p0).v[Bucket(CellOf(p, float(push.d0)), push.c)], 1);
+#ifndef COUNT
+#ifdef TEXELS_IN
+    F4(push.p3).v[at] = vec4(p, push.p5 != 0UL ? F1(push.p5).v[i] : float(i));
+#else
+    F3(push.p3).v[at] = p;
+#endif
+    if (push.p4 != 0UL)
+        F3(push.p4).v[at] = F3(push.p2).v[i];
+#endif
+}

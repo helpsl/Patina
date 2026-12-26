@@ -1,0 +1,27 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// Prefix sums, in blocks of 512. SUM: each block of p0 (a numbers) added up into p1. Else: each block of p0
+// becomes its running sum before each number, from the block's own start in p1 (0: from nothing).
+layout(local_size_x = 32) in;
+void main() {
+    const uint block = gl_GlobalInvocationID.x + push.b;
+    const uint from = block * 512;
+    if (from >= push.a)
+        return;
+    const uint to = min(push.a, from + 512);
+    U1 at = U1(push.p0);
+#ifdef SUM
+    uint sum = 0;
+    for (uint i = from; i < to; ++i)
+        sum += at.v[i];
+    U1(push.p1).v[block] = sum;
+#else
+    uint run = push.p1 != 0UL ? U1(push.p1).v[block] : 0;
+    for (uint i = from; i < to; ++i) {
+        const uint n = at.v[i];
+        at.v[i] = run;
+        run += n;
+    }
+#endif
+}

@@ -1,0 +1,13 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// The water counted by flow.comp (p0) as two maps, 0 to 1: p1 and p2.
+TEXELS
+void main() {
+    const uvec2 at = TexelHere();
+    if (at.x >= P.width || at.y >= P.height2)
+        return;
+    const uint idx = at.y * P.width + at.x;
+    for (uint k = 0; k < 2; ++k)
+        F1(k == 0 ? push.p1 : push.p2).v[idx] = 1 - exp(-(float(U2(push.p0).v[k * P.width * P.height2 + idx]) / 1048576.0));
+}

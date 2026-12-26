@@ -1,4 +1,4 @@
-#include "expr.hpp"
+#include "expr_program.hpp"
 
 #include "noise.hpp"
 #include "surface.hpp"
@@ -8,15 +8,6 @@
 #include <stdexcept>
 
 namespace patina::detail {
-
-struct Expr::Node {
-    enum Kind { Const, Param, Map, Position, Normal, Stock, StockNormal, Uv, Let, Below, Neg, Add, Sub, Mul, Div, Member, Call } kind;
-    enum Fn { Smooth, Mix, Clamp01, Min, Max, Abs, Sqrt, Pow, Floor, Sin, Cos, Fbm, Specks, Vec, Dot, Atan2, Rand, Layers, Noise, Wave, Grains, GrainPoint } fn = Smooth;
-    double value = 0;
-    int index = 0; // param, map, let; the component of a Member
-    uint8_t size = 1;
-    std::vector<std::shared_ptr<const Node>> args;
-};
 
 namespace {
 
@@ -309,32 +300,6 @@ inline double At(const Val& v, int k) { return v.v[v.n == 1 ? 0 : k]; }
 
 } // namespace
 
-// The tree flattened, children before parents: each step writes the slot of
-// its own index from the slots of its arguments.
-struct Expr::Program {
-    struct Step {
-        Node::Kind kind;
-        Node::Fn fn;
-        uint8_t size;
-        uint8_t argCount;
-        int index;
-        int firstArg; // into args
-        double value;
-    };
-    std::vector<Step> steps;
-    std::vector<int> args;
-
-    int add(const Node& n) {
-        int slots[8];
-        for (size_t i = 0; i < n.args.size(); ++i)
-            slots[i] = add(*n.args[i]);
-        Step s{n.kind, n.fn, n.size, static_cast<uint8_t>(n.args.size()), n.index, static_cast<int>(args.size()), n.value};
-        args.insert(args.end(), slots, slots + n.args.size());
-        steps.push_back(s);
-        return static_cast<int>(steps.size()) - 1;
-    }
-};
-
 namespace {
 
 // grains and grainPoint of the same arguments: one search.
@@ -358,8 +323,8 @@ Grain GrainsOnce(const Vec3& p, double size, uint64_t seed, const GrainShape& s)
 
 constexpr size_t kSlots = 128; // on the stack; a longer expression gets a vector
 
-void Run(const Expr::Program& p, const ExprContext& c, Val* slot) {
-    for (size_t i = 0; i < p.steps.size(); ++i) {
+void Run(const Expr::Program& p, const ExprContext& c, Val* slot, size_t first = 0) {
+    for (size_t i = first; i < p.steps.size(); ++i) {
         const Expr::Program::Step& n = p.steps[i];
         const int* arg = p.args.data() + n.firstArg;
         Val& out = slot[i];
@@ -547,6 +512,20 @@ void Expr::references(std::vector<int>& maps, std::vector<int>& lets) const {
             maps.push_back(s.index);
         else if (s.kind == Node::Let)
             lets.push_back(s.index);
+}
+
+Val EvalStep(const Expr::Program::Step& step, const std::vector<Val>& args) {
+    // (a program of that step alone, after its arguments' slots)
+    Expr::Program p;
+    p.steps.assign(args.size(), {});
+    p.steps.push_back(step);
+    p.steps.back().firstArg = 0;
+    for (size_t i = 0; i < args.size(); ++i)
+        p.args.push_back(static_cast<int>(i));
+    std::vector<Val> slot(args);
+    slot.push_back({});
+    Run(p, {}, slot.data(), args.size());
+    return slot.back();
 }
 
 int Expr::size() const { return m_program->steps.back().size; }
