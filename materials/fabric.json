@@ -12,10 +12,14 @@
     "fuzzColour": [0.16, 0.16, 0.17]
   },
   "let": {
-    "k": "6.283185307 / $period",
-    "a": "sin((position.x + position.y + position.z) * k)",
-    "b": "sin((position.x - position.y + position.z) * k)",
-    "weave": "0.5 + 0.5 * a * b",
+    "f": "2 / $period",
+    "turned": "smooth(0.02, 0.15, normal.x * normal.z)",
+    "top": "smooth(0.5, 0.7, normal.y * normal.y)",
+    "one": "wave(position, f, 0, f)",
+    "other": "wave(position, f, 0, 0 - f)",
+    "across": "mix(one, other, turned)",
+    "along": "mix(wave(position, 0, f, 0), mix(other, one, turned), top)",
+    "weave": "0.5 + 0.25 * (along - across)",
     "thread": "smooth(0.15, 0.85, weave)",
     "medium": "fbm(45, 3, 2)",
     "fine": "fbm(600, 2, 3)",

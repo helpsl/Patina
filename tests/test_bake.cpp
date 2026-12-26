@@ -176,6 +176,23 @@ void TestStock() {
     CHECK(spread[0] > 100);
     CHECK(spread[1] < 0.4 * spread[0]);
 
+    // A wave: drawn where the texels hold it (20 a cycle), gone to its mean where they can't (0.8 a cycle: moire).
+    for (int k = 0; k < 2; ++k) {
+        std::string text = R"json({"name": "wave", "stock": {},
+            "layers": [{"albedo": "0.5 + 0.5 * wave(stock, F, F, F)", "roughness": 1, "metalness": 0}]})json";
+        for (size_t at; (at = text.find('F')) != std::string::npos;)
+            text.replace(at, 1, k ? "400" : "16");
+        const patina::Material m = patina::Material::Parse(text);
+        patina::Look l;
+        l.material = &m;
+        patina::Mesh x;
+        const patina::Textures b = bake(l, {}, x, 0.002);
+        spread[k] = Compare([&](double s) { return FaceColour(x, b.albedo, 0, s, 0.5); },
+                            [&](double s) { return FaceColour(x, b.albedo, 0, s, 0.5); }).spread;
+    }
+    CHECK(spread[0] > 60);
+    CHECK(spread[1] < 2);
+
     // What is wrong is refused.
     auto refused = [](const std::string& expr, const std::string& stock) {
         try {
@@ -189,6 +206,7 @@ void TestStock() {
     CHECK(!refused("noise(stock, 10, 2, 1)", s));
     CHECK(refused("noise(stock, 10, 2, 1)", ""));           // no stock
     CHECK(refused("noise(stock.x, 10, 2, 1)", s));          // a number for a point
+    CHECK(refused("wave(stock.x, 10, 2, 1)", s));
     CHECK(refused("grains(stock, 0.01, 1, 0, 1).x", s));    // half a shape
     CHECK(!refused("grains(stock, 0.01, 1, 0, 1, 0.5, 0.5, 1).x", s));
     CHECK(refused("0.5", s + "\"params\": {\"stockAt\": 1}, "));

@@ -81,6 +81,7 @@ The expressions can use:
 With a `stock` there are also `stock` (the texel's point in it, metres) and `stockNormal` (its normal there). These functions take any point, so what happened to the stuff last is undone first: a fault is a shift of the point by a value of its own per side, a fold is a shift that varies smoothly, and what is older is looked up at the shifted point. `salt` is a number that tells one pattern from another.
 
 - `vec(x, y, z)`, `dot(a, b)`, `atan2(y, x)` (radians);
+- `wave(p, fx, fy, fz)`: a cosine, -1 to 1, of that many cycles a metre along each axis at the point `p` (it needs no stock: `position` will do), faded to 0 where the texels can't hold it. Use it for threads, ribs and grooves: a `sin` finer than two texels a cycle bakes moire;
 - `noise(p, frequency, octaves, salt)`: `fbm` at the point `p`, 0 to 1, its octaves faded where the texels can't hold them (as if `p` moved as the texel does);
 - `rand(x, salt)`: a value 0 to 1 of its own for each whole number `floor(x)`: a layer's tone, a grain's (`rand(id * 9973, salt)`);
 - `layers(z, thickness, vary, salt)`: layers laid one on another along `z`, `vary` 0 all alike to 1 very uneven, as (index, how far up it 0 to 1, its thickness): beds, plies, build layers, and with a radius for `z`, growth rings;

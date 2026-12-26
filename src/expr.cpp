@@ -11,7 +11,7 @@ namespace patina::detail {
 
 struct Expr::Node {
     enum Kind { Const, Param, Map, Position, Normal, Stock, StockNormal, Uv, Let, Below, Neg, Add, Sub, Mul, Div, Member, Call } kind;
-    enum Fn { Smooth, Mix, Clamp01, Min, Max, Abs, Sqrt, Pow, Floor, Sin, Cos, Fbm, Specks, Vec, Dot, Atan2, Rand, Layers, Noise, Grains, GrainPoint } fn = Smooth;
+    enum Fn { Smooth, Mix, Clamp01, Min, Max, Abs, Sqrt, Pow, Floor, Sin, Cos, Fbm, Specks, Vec, Dot, Atan2, Rand, Layers, Noise, Wave, Grains, GrainPoint } fn = Smooth;
     double value = 0;
     int index = 0; // param, map, let; the component of a Member
     uint8_t size = 1;
@@ -55,6 +55,9 @@ constexpr FnInfo kFunctions[] = {
     {"layers", Node::Layers, 4, 4},
     // noise(p, frequency, octaves, salt): fbm at p
     {"noise", Node::Noise, 4, 4},
+    // wave(p, fx, fy, fz): a cosine, -1 to 1, of (fx, fy, fz) cycles a metre along the axes at p, faded to 0
+    // where the texels can't hold it (as fbm's octaves): what a sine drawn directly turns into moire
+    {"wave", Node::Wave, 4, 4},
     // grains(p, size, salt [, start [, sx, sy, sz, facet]]): crystals or cells grown until they meet
     // (Grains, noise.hpp), as (edge, time, id); grainPoint(the same): p from the nucleus of the grain
     // it is in, along the grain's own axes
@@ -286,12 +289,12 @@ private:
         const bool grains = n->fn == Node::Grains || n->fn == Node::GrainPoint;
         if (grains && count > 4 && count != 8)
             Fail(m_text, at, name + " takes 3 arguments, 4 with the start, or 8 with the shape and the facet");
-        const size_t points = n->fn == Node::Dot ? 2 : n->fn == Node::Noise || grains ? 1 : 0;
+        const size_t points = n->fn == Node::Dot ? 2 : n->fn == Node::Noise || n->fn == Node::Wave || grains ? 1 : 0;
         for (size_t i = 0; i < count; ++i)
             if (n->args[i]->size != (i < points ? 3 : 1))
                 Fail(m_text, at, name + ": a " + (i < points ? "point (3 numbers)" : "number") + " expected as argument " +
                                      std::to_string(i + 1));
-        if (n->fn == Node::Noise && !m_names.texel)
+        if ((n->fn == Node::Noise || n->fn == Node::Wave) && !m_names.texel)
             Fail(m_text, at, name + " needs a texel: not here");
         n->size = n->fn == Node::Vec || n->fn == Node::Layers || grains ? 3 : 1;
         return n;
@@ -459,6 +462,17 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot) {
             const Vec3 q = {0.36 * x + 0.48 * y - 0.8 * z, -0.8 * x + 0.6 * y, 0.48 * x + 0.64 * y + 0.6 * z};
             out.v[0] = Fbm(q, a(1).v[0], static_cast<int>(a(2).v[0]),
                            Mix64(static_cast<uint64_t>(a(3).v[0])), chart >= 0 ? c.maps->chartTexel[chart] * c.sample : 0);
+            continue;
+        }
+        case Node::Wave: {
+            const Vec3 f = {a(1).v[0], a(2).v[0], a(3).v[0]};
+            const int chart = c.maps && !c.maps->chartTexel.empty() ? c.maps->chart[c.index] : -1;
+            const double texel = chart >= 0 ? c.maps->chartTexel[chart] * c.sample : 0;
+            // the cycles met along the surface: straight into it there are none
+            const double into = f.x * c.normal.x + f.y * c.normal.y + f.z * c.normal.z;
+            const double along = std::sqrt(std::max(0.0, f.x * f.x + f.y * f.y + f.z * f.z - into * into));
+            const double keep = texel > 0 && along > 0 ? std::clamp((1 / (along * texel) - 2) / 2, 0.0, 1.0) : 1.0;
+            out.v[0] = keep > 0 ? keep * std::cos(6.283185307179586 * (a(0).v[0] * f.x + a(0).v[1] * f.y + a(0).v[2] * f.z)) : 0.0;
             continue;
         }
         case Node::Grains:
