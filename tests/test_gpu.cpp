@@ -185,6 +185,18 @@ int main(int argc, char** argv) {
     patina_release_memory();
     CHECK(Same(first, Bake(paint, "", PATINA_SPLIT)));
 
+    // However the stages are cut into dispatches (a big part's pace cuts the next ones' finer): the same bytes.
+    for (const uint32_t groups : {1u, 3u}) {
+        patina::gpu::DispatchGroups(groups);
+        for (const std::string& material : {std::string("worn_paint"), std::string("fabric"), std::string("bare_metal")}) {
+            const Baked cut = Bake(smart(material), "", PATINA_SPLIT);
+            patina::gpu::DispatchGroups(0);
+            CHECK(cut.baked && Same(Bake(smart(material), "", PATINA_SPLIT), cut));
+            patina::gpu::DispatchGroups(groups);
+        }
+        patina::gpu::DispatchGroups(0);
+    }
+
     // Each failure: told, where only the device will do; else the CPU's bake; and the next part is the device's again.
     using patina::gpu::Failure;
     Use("cpu");

@@ -40,5 +40,7 @@ uint32_t BakesAtOnce();
 // forgotten first, unless told otherwise.
 enum class Failure { None, NoDevice, Lost, LostTogether, Slow, Memory };
 void FailNext(Failure what, bool forget = true);
+// For the tests: every stage in dispatches of so many groups (or rows of them), whatever its pace (0: by its pace).
+void DispatchGroups(uint32_t groups);
 
 } // namespace patina::gpu

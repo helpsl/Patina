@@ -54,6 +54,9 @@ public:
         if (!added)
             at->second = now > at->second ? std::min(now, 2 * at->second) : 0.7 * at->second + 0.3 * now;   // (a time may hold a wait for a frame)
     }
+    // The groups (or rows of them) of a dispatch.
+    uint32_t groups(double most, double least) const { return fixed ? fixed.load() : static_cast<uint32_t>(std::clamp(most, least, 65535.0)); }
+    std::atomic<uint32_t> fixed = 0;   // (the tests': whatever the pace)
 
 private:
     std::mutex m_mutex;
@@ -176,7 +179,7 @@ public:
             return;
         const double most = s_pace.items(stage, kFirst);
         const uint32_t groups = static_cast<uint32_t>((count + local - 1) / local);
-        const uint32_t atOnce = static_cast<uint32_t>(std::clamp(most / local, 16.0, 65535.0));
+        const uint32_t atOnce = s_pace.groups(most / local, 16);
         for (uint32_t from = 0; from < groups; from += atOnce) {
             push.u[first] = from;
             run(shader, push, std::min(atOnce, groups - from));
@@ -188,7 +191,7 @@ public:
         if (dry() || !w || !h)
             return;
         const uint32_t x = (w + 7) / 8, rows = (h + 7) / 8;
-        uint32_t atOnce = static_cast<uint32_t>(std::clamp(s_pace.items(stage, first) / (x * 64.0), 1.0, 65535.0));
+        uint32_t atOnce = s_pace.groups(s_pace.items(stage, first) / (x * 64.0), 1);
         if (when != Always)
             atOnce = std::max(atOnce, (rows + kSlices - 1) / kSlices);
         for (uint32_t from = 0; from < rows; from += atOnce) {
@@ -1163,6 +1166,7 @@ uint32_t BakesAtOnce() {
     return kSlots;
 }
 
+void DispatchGroups(uint32_t groups) { s_pace.fixed = groups; }
 void FailNext(Failure what, bool forget) {
     if (forget) {
         std::lock_guard<std::mutex> lock(s_barredMutex);
