@@ -93,7 +93,6 @@ private:
     std::vector<uint32_t> m_order;
     std::vector<std::array<float, 3>> m_cellPos, m_cellNrm; // m_pos, m_nrm in m_order (gather reads them in order)
     CellRuns m_cells; // into m_order
-    bool m_shared = false; // two cells share a hash key (their points then checked for their own cell)
 };
 
 // Calls visit(position, normal) for the points in the 27 cells round p (so
@@ -109,7 +108,10 @@ void PointCloud::near(const Vec3& p, F&& visit) const {
                 const auto [from, to] = m_cells.find(key(x, y, z));
                 for (uint32_t i = from; i < to; ++i) {
                     const uint32_t k = m_order[i];
-                    visit(m_pos[k], m_nrm[k]);
+                    const std::array<float, 3>& q = m_pos[k];
+                    // (cells sharing a hash key share a run: each point in its own cell, once)
+                    if (std::floor(q[0] / m_cell) == x && std::floor(q[1] / m_cell) == y && std::floor(q[2] / m_cell) == z)
+                        visit(q, m_nrm[k]);
                 }
             }
 }

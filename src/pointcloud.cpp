@@ -124,19 +124,6 @@ void PointCloud::build() {
             m_cellPos[i] = m_pos[keyed[i].second], m_cellNrm[i] = m_nrm[keyed[i].second];
         }
     });
-    std::atomic<bool> shared{false};
-    const auto& runs = m_cells.runs();
-    ParallelBlocks(runs.size(), 2048, [&](size_t from, size_t to) {
-        for (size_t r = from; r < to && !shared; ++r) {
-            const std::array<float, 3>& a = m_cellPos[runs[r].second.first];
-            const double cell[3] = {std::floor(a[0] / m_cell), std::floor(a[1] / m_cell), std::floor(a[2] / m_cell)};
-            for (uint32_t i = runs[r].second.first + 1; i < runs[r].second.second; ++i)
-                for (int c = 0; c < 3; ++c)
-                    if (cell[c] != std::floor(m_cellPos[i][c] / m_cell))
-                        shared = true;
-        }
-    });
-    m_shared = shared;
 }
 
 void PointCloud::gather(const Vec3& lo, const Vec3& hi, double reach, const Vec3& origin, Bin& out) const {
@@ -154,8 +141,8 @@ void PointCloud::gather(const Vec3& lo, const Vec3& hi, double reach, const Vec3
                 const auto [from, to] = m_cells.find(key(x, y, z));
                 for (uint32_t i = from; i < to; ++i) {
                     const std::array<float, 3>& q = m_cellPos[i];
-                    // (cells sharing a hash key share a run: each point is taken in its own cell, once)
-                    if (m_shared && (cell(q[0]) != x || cell(q[1]) != y || cell(q[2]) != z))
+                    // (cells sharing a hash key share a run, an empty one another's too: each point is taken in its own cell, once)
+                    if (cell(q[0]) != x || cell(q[1]) != y || cell(q[2]) != z)
                         continue;
                     const double dx = outside(q[0], lo.x, hi.x), dy = outside(q[1], lo.y, hi.y), dz = outside(q[2], lo.z, hi.z);
                     if (dx * dx + dy * dy + dz * dz > r2)

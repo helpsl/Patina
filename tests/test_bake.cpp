@@ -270,6 +270,35 @@ patina::Mesh WallOnFloor() {
     return mesh;
 }
 
+// Two cells beside each other can have the same hash key, one of them empty: the points of the other are still counted once.
+void TestSharedKey() {
+    // cells (-41, -1, 1) and (-41, 1, -1), both round (-40, 0, 0); the points are in the second
+    patina::Mesh mesh;
+    const float at[3][3] = {{-40.05f, 1.05f, -0.05f}, {-40.15f, 1.05f, -0.05f}, {-40.05f, 1.15f, -0.05f}};
+    for (const auto& p : at) {
+        patina::Vertex v;
+        for (int a = 0; a < 3; ++a)
+            v.position[a] = p[a];
+        v.normal[0] = v.normal[1] = 0, v.normal[2] = 1;
+        mesh.vertices.push_back(v);
+    }
+    mesh.indices = {0, 1, 2};
+    mesh.faces.push_back({0, 3});
+    patina::PointCloud cloud(1.0);
+    cloud.add(mesh, patina::Pose{}, 0.02, 1);
+    cloud.build();
+    const patina::Vec3 p{-39.9, 0.9, 0.1};
+    patina::PointCloud::Bin bin;
+    cloud.gather(p, p, 1.0, p, bin);
+    size_t gathered = 0, near = 0;
+    for (float x : bin.px)
+        gathered += std::abs(x) < 10;   // (the rest pads)
+    cloud.near(p, [&](const auto&, const auto&) { ++near; });
+    CHECK(cloud.size() > 0);
+    CHECK(gathered == cloud.size());
+    CHECK(near == cloud.size());
+}
+
 bool Refused(const std::string& json) {
     try {
         patina::Material::Parse(json);
@@ -283,6 +312,7 @@ bool Refused(const std::string& json) {
 
 int main() {
     TestStock();
+    TestSharedKey();
     patina::Mesh a = Box(0.1f), b = Box(0.1f);
     patina::Atlas atlasA, atlasB;
     const patina::Textures ta = BakeBox(atlasA, a), tb = BakeBox(atlasB, b);

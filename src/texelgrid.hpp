@@ -58,8 +58,12 @@ public:
             for (int64_t y = cy - 1; y <= cy + 1; ++y)
                 for (int64_t x = cx - 1; x <= cx + 1; ++x) {
                     const auto [from, to] = m_cells.find(key(x, y, z));
-                    for (uint32_t k = from; k < to; ++k)
-                        f(m_order[k]);
+                    for (uint32_t k = from; k < to; ++k) {
+                        // (cells sharing a hash key share a run: each texel in its own cell, once)
+                        const auto& q = m_s.position[m_order[k]];
+                        if (cellOf(q[0]) == x && cellOf(q[1]) == y && cellOf(q[2]) == z)
+                            f(m_order[k]);
+                    }
                 }
     }
 
