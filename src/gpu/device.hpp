@@ -25,6 +25,7 @@ struct GpuError : std::runtime_error {
 // The device itself is lost or stuck, not only this part too much for it.
 struct DeviceFailed : GpuError {
     using GpuError::GpuError;
+    bool alone = false;   // no other bake was at work on it: this one's doing
 };
 
 #define PATINA_VK_INSTANCE(X)                                                                                               \
@@ -71,6 +72,7 @@ struct Slot {
     VkQueryPool queries = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
     bool busy = false, abandoned = false;
+    bool company = false;   // another bake was at work on the device while this one was
 };
 
 constexpr uint32_t kQueries = 128;
@@ -79,14 +81,17 @@ class Device {
 public:
     // The one device, opened if it isn't. Throws GpuError if there is none (and from then on, at once).
     static std::shared_ptr<Device> Open();
-    // The device failed a bake (lost, or a bake over its time): not used again; the next bake opens another, a few times.
+    // The device failed a bake (lost, or a bake over its time): not used again; the next bake opens another, unless
+    // several failed one after the other with no bake done between them.
     static void Failed(const std::shared_ptr<Device>& device);
+    // A bake was done on it.
+    static void Worked();
     // The memory kept between bakes given back.
     static void ReleaseMemory();
     // Closed, once the bakes at work are done with it; the next bake opens another.
     static void Close();
-    // For the tests: forgets the failures so far and the device, and has the next bake meet `what`.
-    static void FailNext(Failure what);
+    // For the tests: forgets the failures so far and the device (if `forget`), and has the next bake meet `what`.
+    static void FailNext(Failure what, bool forget);
 
     Device();
     ~Device();
@@ -113,6 +118,7 @@ public:
 
 private:
     void create();
+    void wait(Slot& slot, double seconds);
     void destroy();
     void allocate(Buffer& b, uint64_t size, Memory kind);
     void release(Buffer& b);
@@ -130,6 +136,8 @@ private:
     std::mutex m_queueMutex, m_slotMutex, m_pipelineMutex;
     std::condition_variable m_slotFree;
     std::vector<std::unique_ptr<Slot>> m_slots;
+    std::vector<Slot*> m_atWork;   // submitted and not yet over; with m_failed, under m_queueMutex
+    bool m_failed = false;
     std::map<std::vector<uint32_t>, std::shared_future<VkPipeline>> m_pipelines;
 };
 

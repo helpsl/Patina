@@ -8,9 +8,12 @@
 
 #include <atomic>
 #include <bit>
+#include <condition_variable>
 #include <cstring>
 #include <format>
 #include <functional>
+#include <mutex>
+#include <set>
 
 namespace patina::gpu {
 
@@ -1044,6 +1047,42 @@ void SayOnce(const std::string& what) {
 
 std::atomic<bool> s_use{true};   // (UseDevice)
 
+// Bakes go beside each other; one that was at work when the device failed goes again with no other beside it, which
+// tells whose doing it was.
+class Turns {
+public:
+    void enter(bool alone) {
+        std::unique_lock<std::mutex> lock(m_mutex);
+        m_waiting += alone;
+        m_free.wait(lock, [&] { return !m_alone && (alone ? m_in == 0 : m_waiting == 0); });
+        m_waiting -= alone;
+        m_alone = alone;
+        ++m_in;
+    }
+    void leave() {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_alone = false;
+            --m_in;
+        }
+        m_free.notify_all();
+    }
+
+private:
+    std::mutex m_mutex;
+    std::condition_variable m_free;
+    int m_in = 0, m_waiting = 0;
+    bool m_alone = false;
+};
+Turns s_turns;
+
+// The parts that failed the device by themselves: the CPU's from then on.
+std::mutex s_barredMutex;
+std::set<std::string> s_barred;
+std::string KeyOf(const PartInput& in) {
+    return std::format("{} {} {} {}", in.name ? in.name : "", in.mesh.indices.size(), in.atlas.width, in.atlas.height);
+}
+
 } // namespace
 
 std::optional<Textures> Bake(const PartInput& in) {
@@ -1056,23 +1095,54 @@ std::optional<Textures> Bake(const PartInput& in) {
         SayOnce("the masks shown as the albedo are worked out there alone");
         return std::nullopt;
     }
-    std::shared_ptr<Device> device;
-    try {
-        device = Device::Open();
-    } catch (const GpuError& e) {
-        if (only)
-            throw;
-        SayOnce(e.what());
-        return std::nullopt;
+    const char* name = in.name && *in.name ? in.name : "a part";
+    const std::string key = KeyOf(in);
+    {
+        std::lock_guard<std::mutex> lock(s_barredMutex);
+        if (s_barred.contains(key)) {
+            if (only)
+                throw GpuError("this part failed the device before");
+            return std::nullopt;
+        }
     }
-    try {
-        return BakeWith(device, in);
-    } catch (const GpuError& e) {   // (this part's alone: each is named)
-        if (dynamic_cast<const DeviceFailed*>(&e))
+    for (const bool alone : {false, true}) {
+        struct Turn {
+            explicit Turn(bool alone) { s_turns.enter(alone); }
+            ~Turn() { s_turns.leave(); }
+        } turn(alone);
+        std::shared_ptr<Device> device;
+        try {
+            device = Device::Open();
+        } catch (const GpuError& e) {
+            if (only)
+                throw;
+            SayOnce(e.what());
+            return std::nullopt;
+        }
+        try {
+            Textures t = BakeWith(device, in);
+            Device::Worked();
+            return t;
+        } catch (const DeviceFailed& e) {
             Device::Failed(device);
-        if (only)
-            throw;
-        std::fprintf(stderr, "patina: %s baked on the CPU: %s\n", in.name && *in.name ? in.name : "a part", e.what());
+            if (!alone && !e.alone) {
+                std::fprintf(stderr, "patina: %s: %s with other bakes at work: again alone\n", name, e.what());
+                continue;
+            }
+            {
+                std::lock_guard<std::mutex> lock(s_barredMutex);
+                s_barred.insert(key);
+            }
+            if (only)
+                throw;
+            std::fprintf(stderr, "patina: %s baked on the CPU, now and later: %s with no other bake at work\n", name, e.what());
+            return std::nullopt;
+        } catch (const GpuError& e) {   // (this part's alone: each is named)
+            if (only)
+                throw;
+            std::fprintf(stderr, "patina: %s baked on the CPU: %s\n", name, e.what());
+            return std::nullopt;
+        }
     }
     return std::nullopt;
 }
@@ -1093,6 +1163,12 @@ uint32_t BakesAtOnce() {
     return kSlots;
 }
 
-void FailNext(Failure what) { Device::FailNext(what); }
+void FailNext(Failure what, bool forget) {
+    if (forget) {
+        std::lock_guard<std::mutex> lock(s_barredMutex);
+        s_barred.clear();
+    }
+    Device::FailNext(what, forget);
+}
 
 } // namespace patina::gpu

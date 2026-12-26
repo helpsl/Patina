@@ -36,8 +36,9 @@ void Close();
 // How many are worth having in flight (1: the CPU bakes).
 uint32_t BakesAtOnce();
 
-// For the tests: the next bake meets this.
-enum class Failure { None, NoDevice, Lost, Slow, Memory };
-void FailNext(Failure what);
+// For the tests: the next bake meets this (LostTogether: once another is at work beside it); what failed before is
+// forgotten first, unless told otherwise.
+enum class Failure { None, NoDevice, Lost, LostTogether, Slow, Memory };
+void FailNext(Failure what, bool forget = true);
 
 } // namespace patina::gpu

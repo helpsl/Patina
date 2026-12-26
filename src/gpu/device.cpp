@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <thread>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -20,7 +22,8 @@ namespace {
 
 constexpr uint64_t kBudget = 1536ull << 20;   // the memory they take together, at most (a single big part may go over)
 constexpr uint32_t kPushSize = 112;
-constexpr int kOpenings = 3;                  // how often a device is opened again after it failed
+constexpr int kFailures = 6;                  // failures with no bake done between them, and no device is opened again
+                                              // (three bakes at once, then each of them alone: 4)
 
 void* OpenLoader() {
 #ifdef _WIN32
@@ -69,13 +72,19 @@ void Device::Failed(const std::shared_ptr<Device>& device) {
     if (s_device != device)
         return;   // (another bake said so)
     s_device.reset();
-    if (++s_failures >= kOpenings)
-        s_none = "the device failed " + std::to_string(s_failures) + " times";
+    if (++s_failures >= kFailures)
+        s_none = "the device failed " + std::to_string(s_failures) + " times with no bake done between them";
 }
 
-void Device::FailNext(Failure what) {
+void Device::Worked() {
     std::lock_guard<std::mutex> lock(s_mutex);
-    s_device.reset(), s_none.clear(), s_failures = 0;
+    s_failures = 0;
+}
+
+void Device::FailNext(Failure what, bool forget) {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    if (forget)
+        s_device.reset(), s_none.clear(), s_failures = 0;
     s_next = what;
 }
 
@@ -489,6 +498,32 @@ VkPipeline Device::pipeline(const uint32_t* code, size_t words) {
 }
 
 void Device::submit(Slot& slot, double seconds) {
+    {
+        std::lock_guard<std::mutex> lock(m_queueMutex);
+        slot.company = m_failed || !m_atWork.empty();
+        for (Slot* other : m_atWork)
+            other->company = true;
+        m_atWork.push_back(&slot);
+    }
+    const auto over = [&](bool failed) {
+        std::lock_guard<std::mutex> lock(m_queueMutex);
+        std::erase(m_atWork, &slot);
+        m_failed = m_failed || failed;
+        return !slot.company;
+    };
+    try {
+        wait(slot, seconds);
+    } catch (DeviceFailed& e) {
+        e.alone = over(true);
+        throw;
+    } catch (...) {
+        over(false);
+        throw;
+    }
+    over(false);
+}
+
+void Device::wait(Slot& slot, double seconds) {
     check(vk.ResetFences(handle, 1, &slot.fence), "vkResetFences");
     VkSubmitInfo info{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     info.commandBufferCount = 1;
@@ -500,6 +535,18 @@ void Device::submit(Slot& slot, double seconds) {
     if (Meets(Failure::Slow))
         seconds = 0;
     if (Meets(Failure::Lost)) {
+        vk.DeviceWaitIdle(handle);
+        check(VK_ERROR_DEVICE_LOST, "vkWaitForFences");
+    }
+    if (Meets(Failure::LostTogether)) {
+        for (int k = 0; k < 10000; ++k) {
+            {
+                std::lock_guard<std::mutex> lock(m_queueMutex);
+                if (slot.company)
+                    break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
         vk.DeviceWaitIdle(handle);
         check(VK_ERROR_DEVICE_LOST, "vkWaitForFences");
     }

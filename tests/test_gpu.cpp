@@ -72,11 +72,11 @@ struct Baked {
     std::string error;
     PatinaImage image(int kind) const { return patina_baked_image(baked.get(), kind); }
 };
-Baked Bake(const std::string& smart, const std::string& dir, int mode) {
+Baked Bake(const std::string& smart, const std::string& dir, int mode, const char* name = "gpu_test") {
     static const Part part;
     static const PatinaContact contact{{0.15, 0.1, 0.05}, 0.05, 0.9};
     PatinaPartDesc d{};
-    d.name = "gpu_test";
+    d.name = name;
     d.mesh = {part.positions.data(), part.normals.data(), part.uvs.data(), uint32_t(part.positions.size() / 3),
               part.indices.data(), uint32_t(part.indices.size()), part.faces.data(), uint32_t(part.faces.size() / 2)};
     for (int i = 0; i < 9; i += 4)
@@ -190,6 +190,10 @@ int main(int argc, char** argv) {
     Use("cpu");
     const Baked cpu = Bake(paint, "", PATINA_SPLIT);
     CHECK(!Same(first, cpu));   // (or the checks below tell nothing)
+    const Baked otherCpu = Bake(paint, "", PATINA_SPLIT, "another");
+    Use(device.c_str());
+    const Baked other = Bake(paint, "", PATINA_SPLIT, "another");
+    CHECK(!Same(other, otherCpu));
     for (const Failure f : {Failure::NoDevice, Failure::Lost, Failure::Slow, Failure::Memory}) {
         patina::gpu::FailNext(f);
         Use(device.c_str());
@@ -198,7 +202,33 @@ int main(int argc, char** argv) {
         Use("");
         CHECK(Same(cpu, Bake(paint, "", PATINA_SPLIT)));
         const Baked next = Bake(paint, "", PATINA_SPLIT);
-        CHECK(Same(f == Failure::NoDevice ? cpu : first, next));   // (no device: not looked for again)
+        // (no device: not looked for again; the part that failed it by itself: the CPU's from then on, and no other)
+        CHECK(Same(f == Failure::Memory ? first : cpu, next));
+        CHECK(Same(f == Failure::NoDevice ? otherCpu : other, Bake(paint, "", PATINA_SPLIT, "another")));
+    }
+    // Lost with several at work: each is the device's all the same, tried again alone; as often as it happens.
+    patina::gpu::FailNext(Failure::None);
+    for (int round = 0; round < 8; ++round) {
+        patina::gpu::FailNext(Failure::LostTogether, false);
+        std::vector<Baked> beside(3);
+        std::vector<std::thread> threads;
+        for (Baked& b : beside)
+            threads.emplace_back([&] { b = Bake(paint, "", PATINA_SPLIT); });
+        for (std::thread& t : threads)
+            t.join();
+        for (const Baked& b : beside)
+            CHECK(b.baked && Same(first, b));
+    }
+    // Parts that each lose it by themselves: the device is given up only where no bake is done between them.
+    for (const bool between : {true, false}) {
+        patina::gpu::FailNext(Failure::None);
+        for (int k = 0; k < 7; ++k) {
+            patina::gpu::FailNext(Failure::Lost, false);
+            CHECK(Bake(paint, "", PATINA_SPLIT, ("loses" + std::to_string(k)).c_str()).baked);
+            if (between)
+                CHECK(Same(other, Bake(paint, "", PATINA_SPLIT, "another")));
+        }
+        CHECK(Same(between ? other : otherCpu, Bake(paint, "", PATINA_SPLIT, "another")));
     }
     patina::gpu::FailNext(Failure::None);
     patina_shutdown();
