@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <initializer_list>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -29,15 +28,11 @@ public:
                 const auto& p = s.position[i];
                 keyed.push_back({key(cellOf(p[0]), cellOf(p[1]), cellOf(p[2])), static_cast<uint32_t>(i)});
             }
-        std::sort(keyed.begin(), keyed.end());
+        ParallelSort(keyed);
         m_order.reserve(keyed.size());
-        for (size_t i = 0; i < keyed.size();) {
-            size_t j = i;
-            while (j < keyed.size() && keyed[j].first == keyed[i].first)
-                m_order.push_back(keyed[j++].second);
-            m_cells[keyed[i].first] = {static_cast<uint32_t>(i), static_cast<uint32_t>(j)};
-            i = j;
-        }
+        for (const auto& [k, i] : keyed)
+            m_order.push_back(i);
+        m_cells.build(keyed);
     }
 
     // The nearest texel within `radius` (<= the cell) whose normal's cosine to
@@ -62,10 +57,9 @@ public:
         for (int64_t z = cz - 1; z <= cz + 1; ++z)
             for (int64_t y = cy - 1; y <= cy + 1; ++y)
                 for (int64_t x = cx - 1; x <= cx + 1; ++x) {
-                    const auto it = m_cells.find(key(x, y, z));
-                    if (it != m_cells.end())
-                        for (uint32_t k = it->second.first; k < it->second.second; ++k)
-                            f(m_order[k]);
+                    const auto [from, to] = m_cells.find(key(x, y, z));
+                    for (uint32_t k = from; k < to; ++k)
+                        f(m_order[k]);
                 }
     }
 
@@ -75,7 +69,7 @@ private:
     const SurfaceMaps& m_s;
     double m_cell;
     std::vector<uint32_t> m_order;
-    std::unordered_map<int64_t, std::pair<uint32_t, uint32_t>> m_cells;
+    CellRuns m_cells;
 };
 
 // The gutter (the texels round each chart, outside its faces) takes the
@@ -88,8 +82,9 @@ inline void FillGutter(const SurfaceMaps& surface, std::initializer_list<std::ve
     for (size_t i = 0; i < N; ++i)
         set[i] = surface.chart[i] >= 0 && surface.dist[i] < kInside;
     for (int ring = 0; ring < kGutter + 1; ++ring) {
-        std::vector<size_t> now;
-        for (uint32_t y = 0; y < H; ++y)
+        // (a row at a time: a texel reads only those set before this ring)
+        std::vector<std::vector<size_t>> now(H);
+        ParallelRows(H, [&](uint32_t y) {
             for (uint32_t x = 0; x < W; ++x) {
                 const size_t i = size_t(y) * W + x;
                 if (set[i] || surface.chart[i] < 0)
@@ -110,11 +105,13 @@ inline void FillGutter(const SurfaceMaps& surface, std::initializer_list<std::ve
                 if (n) {
                     for (size_t k = 0; k < maps.size(); ++k)
                         (*maps[k])[i] = static_cast<float>(sum[k] / n);
-                    now.push_back(i);
+                    now[y].push_back(i);
                 }
             }
-        for (size_t i : now)
-            set[i] = 1;
+        });
+        for (const std::vector<size_t>& row : now)
+            for (size_t i : row)
+                set[i] = 1;
     }
 }
 

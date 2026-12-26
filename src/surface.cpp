@@ -31,28 +31,49 @@ SurfaceMaps MeasureSurface(const Mesh& mesh, const Atlas& atlas, const Pose& pos
     out.uv.resize(N);
     dist.assign(N, std::numeric_limits<float>::max());
     chart.assign(N, -1);
-    for (uint32_t f = 0; f < atlas.charts.size(); ++f) {
-        const Atlas::Chart& patch = atlas.charts[f];
-        // (charts nest in each other's boxes: a texel is the nearest chart's)
-        const int rx0 = 0, ry0 = 0, rx1 = static_cast<int>(W) - 1, ry1 = static_cast<int>(H) - 1;
-        for (uint32_t i : patch.triangles) {
-            const Vertex* v[3] = {&mesh.vertices[mesh.indices[i]], &mesh.vertices[mesh.indices[i + 1]],
-                                       &mesh.vertices[mesh.indices[i + 2]]};
-            double t[3][2];
+    // (charts nest in each other's boxes: a texel is the nearest chart's, the first of them as near.)
+    // Bands of rows, each over its triangles in the charts' order: any thread's band comes out the same.
+    struct Flat {
+        uint32_t index, chart;   // into mesh.indices
+        double t[3][2];          // its corners, texels
+        int x0, y0, x1, y1;      // what it may reach, gutter included
+    };
+    std::vector<Flat> flats;
+    const uint32_t kBand = 32, bands = (H + kBand - 1) / kBand;
+    std::vector<std::vector<uint32_t>> bandFlats(bands);
+    for (uint32_t f = 0; f < atlas.charts.size(); ++f)
+        for (uint32_t i : atlas.charts[f].triangles) {
+            Flat q{i, f, {}, 0, 0, 0, 0};
+            auto& t = q.t;
             for (int k = 0; k < 3; ++k) {
-                t[k][0] = v[k]->uv[0] * W;
-                t[k][1] = v[k]->uv[1] * H;
+                const Vertex& v = mesh.vertices[mesh.indices[i + k]];
+                t[k][0] = v.uv[0] * W;
+                t[k][1] = v.uv[1] * H;
             }
             const double area2 = (t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[2][0] - t[0][0]) * (t[1][1] - t[0][1]);
             if (std::abs(area2) < 1e-9)
                 continue;
+            q.x0 = std::max(0, static_cast<int>(std::floor(std::min({t[0][0], t[1][0], t[2][0]}))) - kGutter);
+            q.x1 = std::min(static_cast<int>(W) - 1, static_cast<int>(std::ceil(std::max({t[0][0], t[1][0], t[2][0]}))) + kGutter);
+            q.y0 = std::max(0, static_cast<int>(std::floor(std::min({t[0][1], t[1][1], t[2][1]}))) - kGutter);
+            q.y1 = std::min(static_cast<int>(H) - 1, static_cast<int>(std::ceil(std::max({t[0][1], t[1][1], t[2][1]}))) + kGutter);
+            for (int b = q.y0 / int(kBand); b <= q.y1 / int(kBand) && q.x0 <= q.x1 && q.y0 <= q.y1; ++b)
+                bandFlats[b].push_back(static_cast<uint32_t>(flats.size()));
+            flats.push_back(q);
+        }
+    ParallelRows(bands, [&](uint32_t band) {
+        for (uint32_t at : bandFlats[band]) {
+            const Flat& q = flats[at];
+            const auto& t = q.t;
+            const uint32_t i = q.index;
+            const Vertex* v[3] = {&mesh.vertices[mesh.indices[i]], &mesh.vertices[mesh.indices[i + 1]],
+                                  &mesh.vertices[mesh.indices[i + 2]]};
             const Vec3 P[3] = {pose.point(v[0]->position), pose.point(v[1]->position), pose.point(v[2]->position)};
             const Vec3 Nn[3] = {pose.direction(v[0]->normal), pose.direction(v[1]->normal), pose.direction(v[2]->normal)};
-            const int x0 = std::max(rx0, static_cast<int>(std::floor(std::min({t[0][0], t[1][0], t[2][0]}))) - kGutter);
-            const int x1 = std::min(rx1, static_cast<int>(std::ceil(std::max({t[0][0], t[1][0], t[2][0]}))) + kGutter);
-            const int y0 = std::max(ry0, static_cast<int>(std::floor(std::min({t[0][1], t[1][1], t[2][1]}))) - kGutter);
-            const int y1 = std::min(ry1, static_cast<int>(std::ceil(std::max({t[0][1], t[1][1], t[2][1]}))) + kGutter);
-            for (int y = y0; y <= y1; ++y)
+            const RowSpan span(t[0], t[1], t[2], kGutter);
+            for (int y = std::max(q.y0, int(band * kBand)); y <= std::min(q.y1, int(band * kBand + kBand) - 1); ++y) {
+                int x0 = q.x0, x1 = q.x1;
+                span.clip(y + 0.5, x0, x1);
                 for (int x = x0; x <= x1; ++x) {
                     const double c[2] = {x + 0.5, y + 0.5};
                     double w[3];
@@ -64,7 +85,7 @@ SurfaceMaps MeasureSurface(const Mesh& mesh, const Atlas& atlas, const Pose& pos
                     if (d > kGutter || d >= dist[idx])
                         continue;
                     dist[idx] = d;
-                    chart[idx] = static_cast<int32_t>(f);
+                    chart[idx] = static_cast<int32_t>(q.chart);
                     const Vec3 p = P[0] * w[0] + P[1] * w[1] + P[2] * w[2];
                     const Vec3 n = Normalised(Nn[0] * w[0] + Nn[1] * w[1] + Nn[2] * w[2]);
                     pos[idx] = {static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)};
@@ -77,8 +98,9 @@ SurfaceMaps MeasureSurface(const Mesh& mesh, const Atlas& atlas, const Pose& pos
                     }
                     out.uv[idx] = {static_cast<float>(fu * pose.scale), static_cast<float>(fv * pose.scale)};
                 }
+            }
         }
-    }
+    });
 
     timer.lap("  surface.raster");
     // 2. The part's own surface, finely: how convex (edges) or concave
@@ -188,11 +210,13 @@ SurfaceMaps MeasureSurface(const Mesh& mesh, const Atlas& atlas, const Pose& pos
     std::vector<uint32_t> starts;
     auto byBucket = [&](const PointCloud& cloud, double radius, auto&& visit) {
         auto at = [&](float v) { return static_cast<uint64_t>(static_cast<int64_t>(std::floor(v / radius)) + (1 << 20)) & 0x1FFFFF; };
-        for (size_t i = 0; i < charted.size(); ++i) {
-            const auto& p = pos[charted[i]];
-            keyed[i] = {at(p[0]) << 42 | at(p[1]) << 21 | at(p[2]), charted[i]};
-        }
-        std::sort(keyed.begin(), keyed.end());
+        ParallelBlocks(charted.size(), 32768, [&](size_t from, size_t to) {
+            for (size_t i = from; i < to; ++i) {
+                const auto& p = pos[charted[i]];
+                keyed[i] = {at(p[0]) << 42 | at(p[1]) << 21 | at(p[2]), charted[i]};
+            }
+        });
+        ParallelSort(keyed);
         starts.clear();
         for (uint32_t i = 0; i < keyed.size(); ++i)
             if (i == 0 || keyed[i].first != keyed[i - 1].first)

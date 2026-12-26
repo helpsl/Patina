@@ -91,6 +91,39 @@ inline void ClosestBarycentric(const double p[2], const double a[2], const doubl
     w[0] = 1 - w[1] - w[2];
 }
 
+// The part of a row of texels a triangle can be within `reach` of: what is farther than that outside one of
+// its edges' lines is no nearer to the triangle. A little wide, so what it leaves out is out for certain.
+struct RowSpan {
+    double a[3] = {0, 0, 0}, b[3] = {0, 0, 0}, c[3] = {0, 0, 0};   // each line's inside: a x + b y + c >= 0
+    RowSpan(const double p[2], const double q[2], const double r[2], double reach) {
+        const double* v[3] = {p, q, r};
+        const double turn = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) < 0 ? -1 : 1;
+        for (int k = 0; k < 3; ++k) {
+            const double *s = v[k], *e = v[(k + 1) % 3];
+            const double dx = e[0] - s[0], dy = e[1] - s[1], l = std::sqrt(dx * dx + dy * dy);
+            if (!(l > 1e-5))
+                continue;   // (no line: nothing left out by it)
+            a[k] = -dy * turn / l, b[k] = dx * turn / l;
+            c[k] = -(a[k] * s[0] + b[k] * s[1]) + reach + 1e-3;
+        }
+    }
+    // Texels x0 to x1 (centres at x + 0.5) of the row whose centres are at y, cut to what is in reach.
+    void clip(double y, int& x0, int& x1) const {
+        for (int k = 0; k < 3; ++k) {
+            const double rest = b[k] * y + c[k];
+            if (std::abs(a[k]) < 1e-9) {
+                if (rest < -1e-3)
+                    x1 = x0 - 1;
+                continue;
+            }
+            const double x = -rest / a[k] - 0.5;
+            if (a[k] > 0)
+                x0 = x > x0 ? static_cast<int>(std::min(std::floor(x), x1 + 1.0)) : x0;
+            else
+                x1 = x < x1 ? static_cast<int>(std::max(std::ceil(x), x0 - 1.0)) : x1;
+        }
+    }
+};
 
 // PATINA_STAGE_TIMES=1: each bake's stages on stderr ("patina stage <part>
 // <stage> <ms>"), for finding where a bake's time goes.
@@ -110,7 +143,12 @@ struct StageTimer {
 
 template <class F>
 void ParallelRows(uint32_t rows, F&& row) {
-    const uint32_t threads = std::max(1u, std::thread::hardware_concurrency());
+    const uint32_t threads = std::min(rows, std::max(1u, std::thread::hardware_concurrency()));
+    if (threads <= 1) {
+        for (uint32_t y = 0; y < rows; ++y)
+            row(y);
+        return;
+    }
     std::atomic<uint32_t> next{0};
     std::vector<std::thread> pool;
     for (uint32_t t = 0; t < threads; ++t)
@@ -120,6 +158,65 @@ void ParallelRows(uint32_t rows, F&& row) {
         });
     for (auto& th : pool)
         th.join();
+}
+
+// n things in blocks of about `block`, over the threads: f(from, to). (A few blocks: here, no thread is worth starting.)
+template <class F>
+void ParallelBlocks(size_t n, size_t block, F&& f) {
+    const uint32_t blocks = static_cast<uint32_t>((n + block - 1) / block);
+    if (blocks <= 2) {
+        if (n)
+            f(size_t(0), n);
+        return;
+    }
+    ParallelRows(blocks, [&](uint32_t b) { f(b * block, std::min(n, (b + 1) * block)); });
+}
+
+// Sorts values that are all different (so there is one answer, whatever the threads do): shared
+// out between splitters, then each share sorted.
+template <class T>
+void ParallelSort(std::vector<T>& v) {
+    const size_t n = v.size();
+    if (n < 100000) {
+        std::sort(v.begin(), v.end());
+        return;
+    }
+    constexpr size_t kShares = 64, kSample = 32;
+    std::vector<T> split;
+    for (size_t i = 0; i < kShares * kSample; ++i)
+        split.push_back(v[i * n / (kShares * kSample)]);
+    std::sort(split.begin(), split.end());
+    for (size_t i = 1; i < kShares; ++i)
+        split[i - 1] = split[i * kSample];
+    split.resize(kShares - 1);
+    const size_t block = (n + kShares - 1) / kShares;
+    std::vector<uint8_t> share(n);
+    std::vector<std::array<size_t, kShares>> at(kShares);   // block by block: how many go to each share, then where
+    ParallelRows(kShares, [&](uint32_t b) {
+        std::array<size_t, kShares> count{};
+        for (size_t i = b * block; i < std::min(n, (b + 1) * block); ++i)
+            ++count[share[i] = static_cast<uint8_t>(std::upper_bound(split.begin(), split.end(), v[i]) - split.begin())];
+        at[b] = count;
+    });
+    std::array<size_t, kShares + 1> starts{};
+    size_t next = 0;
+    for (size_t s = 0; s < kShares; ++s) {
+        starts[s] = next;
+        for (size_t b = 0; b < kShares; ++b) {
+            const size_t count = at[b][s];
+            at[b][s] = next;
+            next += count;
+        }
+    }
+    starts[kShares] = n;
+    std::vector<T> out(n);
+    ParallelRows(kShares, [&](uint32_t b) {
+        std::array<size_t, kShares> to = at[b];
+        for (size_t i = b * block; i < std::min(n, (b + 1) * block); ++i)
+            out[to[share[i]]++] = v[i];
+    });
+    ParallelRows(kShares, [&](uint32_t s) { std::sort(out.begin() + starts[s], out.begin() + starts[s + 1]); });
+    v.swap(out);
 }
 
 } // namespace patina::detail

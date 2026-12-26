@@ -110,11 +110,13 @@ void DrawExposure(const SurfaceMaps& surface, const Occluders* occluders, const 
 }
 
 void DrawFacing(const SurfaceMaps& surface, const Vec3& direction, bool side, std::vector<float>& out) {
-    for (size_t idx = 0; idx < out.size(); ++idx)
-        if (surface.chart[idx] >= 0) {
-            const double d = Dot(FromFloat(surface.normal[idx]), direction);
-            out[idx] = static_cast<float>(side ? 1 - std::abs(d) : d);
-        }
+    ParallelBlocks(out.size(), 65536, [&](size_t from, size_t to) {
+        for (size_t idx = from; idx < to; ++idx)
+            if (surface.chart[idx] >= 0) {
+                const double d = Dot(FromFloat(surface.normal[idx]), direction);
+                out[idx] = static_cast<float>(side ? 1 - std::abs(d) : d);
+            }
+    });
 }
 
 void DrawFlecks(const SurfaceMaps& surface, const Atlas& atlas, double amount, const Expr& density,

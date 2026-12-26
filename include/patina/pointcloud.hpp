@@ -9,11 +9,53 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace patina {
+
+// Which points each cell holds: a run of them, by the cell's hash key. An open table, filled once.
+class CellRuns {
+public:
+    using Run = std::pair<uint32_t, uint32_t>;   // from, to
+    // `sorted`: (key, point) in order. A run is into that order.
+    void build(const std::vector<std::pair<int64_t, uint32_t>>& sorted) {
+        m_runs.clear();
+        for (uint32_t i = 0; i < sorted.size(); ++i)
+            if (i == 0 || sorted[i].first != sorted[i - 1].first)
+                m_runs.push_back({sorted[i].first, {i, i}});
+        for (size_t r = 0; r < m_runs.size(); ++r)
+            m_runs[r].second.second = r + 1 < m_runs.size() ? m_runs[r + 1].second.first : static_cast<uint32_t>(sorted.size());
+        size_t size = 16;
+        while (size < m_runs.size() * 2)
+            size *= 2;
+        m_table.assign(size, 0);
+        for (uint32_t r = 0; r < m_runs.size(); ++r) {
+            size_t s = slot(m_runs[r].first);
+            while (m_table[s])
+                s = (s + 1) & (size - 1);
+            m_table[s] = r + 1;
+        }
+    }
+    // The key's run (empty if it has none).
+    Run find(int64_t key) const {
+        if (m_table.empty())
+            return {0, 0};
+        for (size_t s = slot(key); m_table[s]; s = (s + 1) & (m_table.size() - 1))
+            if (m_runs[m_table[s] - 1].first == key)
+                return m_runs[m_table[s] - 1].second;
+        return {0, 0};
+    }
+    const std::vector<std::pair<int64_t, Run>>& runs() const { return m_runs; }
+
+private:
+    size_t slot(int64_t key) const {
+        const uint64_t h = static_cast<uint64_t>(key) * 0x9e3779b97f4a7c15ULL;
+        return static_cast<size_t>(h ^ (h >> 32)) & (m_table.size() - 1);
+    }
+    std::vector<std::pair<int64_t, Run>> m_runs;
+    std::vector<uint32_t> m_table;   // a run's number and 1; 0: free
+};
 
 class PointCloud {
 public:
@@ -50,7 +92,7 @@ private:
     std::vector<std::array<float, 3>> m_pos, m_nrm;
     std::vector<uint32_t> m_order;
     std::vector<std::array<float, 3>> m_cellPos, m_cellNrm; // m_pos, m_nrm in m_order (gather reads them in order)
-    std::unordered_map<int64_t, std::pair<uint32_t, uint32_t>> m_cells; // into m_order
+    CellRuns m_cells; // into m_order
     bool m_shared = false; // two cells share a hash key (their points then checked for their own cell)
 };
 
@@ -64,10 +106,8 @@ void PointCloud::near(const Vec3& p, F&& visit) const {
     for (int64_t z = cz - 1; z <= cz + 1; ++z)
         for (int64_t y = cy - 1; y <= cy + 1; ++y)
             for (int64_t x = cx - 1; x <= cx + 1; ++x) {
-                const auto it = m_cells.find(key(x, y, z));
-                if (it == m_cells.end())
-                    continue;
-                for (uint32_t i = it->second.first; i < it->second.second; ++i) {
+                const auto [from, to] = m_cells.find(key(x, y, z));
+                for (uint32_t i = from; i < to; ++i) {
                     const uint32_t k = m_order[i];
                     visit(m_pos[k], m_nrm[k]);
                 }

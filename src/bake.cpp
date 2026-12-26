@@ -24,7 +24,9 @@ void Fill(std::vector<std::array<float, 4>>& img, const std::vector<uint8_t>& va
     const uint32_t cw = std::max(1u, (w + 1) / 2), ch = std::max(1u, (h + 1) / 2);
     std::vector<std::array<float, 4>> coarse(size_t(cw) * ch, {0, 0, 0, 0});
     std::vector<uint8_t> cvalid(size_t(cw) * ch, 0);
-    for (uint32_t y = 0; y < ch; ++y)
+    const size_t rowsAtOnce = 65536 / w + 1;   // (small ones: on this thread)
+    ParallelBlocks(ch, rowsAtOnce, [&](size_t from, size_t to) {
+    for (uint32_t y = static_cast<uint32_t>(from); y < to; ++y)
         for (uint32_t x = 0; x < cw; ++x) {
             std::array<float, 4> sum{0, 0, 0, 0};
             int n = 0;
@@ -43,12 +45,15 @@ void Fill(std::vector<std::array<float, 4>>& img, const std::vector<uint8_t>& va
                 cvalid[size_t(y) * cw + x] = 1;
             }
         }
+    });
     if (std::find(cvalid.begin(), cvalid.end(), 0) != cvalid.end())
         Fill(coarse, cvalid, cw, ch);
-    for (uint32_t y = 0; y < h; ++y)
-        for (uint32_t x = 0; x < w; ++x)
-            if (!valid[size_t(y) * w + x])
-                img[size_t(y) * w + x] = coarse[size_t(y / 2) * cw + x / 2];
+    ParallelBlocks(h, rowsAtOnce, [&](size_t from, size_t to) {
+        for (uint32_t y = static_cast<uint32_t>(from); y < to; ++y)
+            for (uint32_t x = 0; x < w; ++x)
+                if (!valid[size_t(y) * w + x])
+                    img[size_t(y) * w + x] = coarse[size_t(y / 2) * cw + x / 2];
+    });
 }
 
 // The material's parameters with the part's overrides.
@@ -645,16 +650,20 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
 
     auto toAlbedo = [&](const std::vector<std::array<float, 4>>& a) {
         Image img{W, H, std::vector<uint8_t>(N * 4)};
-        for (size_t i = 0; i < N; ++i)
-            for (int k = 0; k < 4; ++k)
-                img.rgba[i * 4 + k] = static_cast<uint8_t>(std::lround((k < 3 ? ToSrgb(a[i][k]) : Clamp01(a[i][k])) * 255));
+        ParallelBlocks(N, 16384, [&](size_t from, size_t to) {
+            for (size_t i = from; i < to; ++i)
+                for (int k = 0; k < 4; ++k)
+                    img.rgba[i * 4 + k] = static_cast<uint8_t>(std::lround((k < 3 ? ToSrgb(a[i][k]) : Clamp01(a[i][k])) * 255));
+        });
         return img;
     };
     auto toLinear = [&](const std::vector<std::array<float, 4>>& a) {
         Image img{W, H, std::vector<uint8_t>(N * 4)};
-        for (size_t i = 0; i < N; ++i)
-            for (int k = 0; k < 4; ++k)
-                img.rgba[i * 4 + k] = static_cast<uint8_t>(std::lround(Clamp01(a[i][k]) * 255));
+        ParallelBlocks(N, 65536, [&](size_t from, size_t to) {
+            for (size_t i = from; i < to; ++i)
+                for (int k = 0; k < 4; ++k)
+                    img.rgba[i * 4 + k] = static_cast<uint8_t>(std::lround(Clamp01(a[i][k]) * 255));
+        });
         return img;
     };
     Textures out;
@@ -693,7 +702,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
             std::vector<float> half(N2, 0.0f);
             std::vector<int32_t> halfChart(N2, -1);
             std::vector<uint8_t> have(N2, 0);
-            for (uint32_t y = 0; y < H2; ++y)
+            ParallelRows(H2, [&](uint32_t y) {
                 for (uint32_t x = 0; x < W2; ++x) {
                     int32_t ids[4];
                     int n = 0;
@@ -728,10 +737,11 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
                         have[h] = 1;
                     }
                 }
+            });
             for (int round = 0; round < 8; ++round) {
                 std::vector<uint8_t> next = have;
-                bool grew = false;
-                for (uint32_t y = 0; y < H2; ++y)
+                std::atomic<bool> grew{false};
+                ParallelRows(H2, [&](uint32_t y) {
                     for (uint32_t x = 0; x < W2; ++x) {
                         const size_t h = size_t(y) * W2 + x;
                         if (have[h] || halfChart[h] < 0)
@@ -753,6 +763,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
                             grew = true;
                         }
                     }
+                });
                 have = std::move(next);
                 if (!grew)
                     break;

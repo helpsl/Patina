@@ -334,19 +334,35 @@ Atlas LayOut(Mesh& mesh, const Pose& pose, double texelsPerUnit, const LayOutOpt
             const int bx1 = std::min<int>(mask.w - 1, static_cast<int>(std::ceil(std::max({tp[0][0], tp[1][0], tp[2][0]}) + reach)));
             const int by0 = std::max(0, static_cast<int>(std::floor(std::min({tp[0][1], tp[1][1], tp[2][1]}) - reach)));
             const int by1 = std::min<int>(mask.h - 1, static_cast<int>(std::ceil(std::max({tp[0][1], tp[1][1], tp[2][1]}) + reach)));
-            for (int y = by0; y <= by1; ++y)
-                for (int x = bx0; x <= bx1; ++x) {
-                    uint8_t& m = cover[size_t(y) * mask.w + x];
-                    if (m)
-                        continue;
+            const RowSpan span(tp[0], tp[1], tp[2], reach);
+            for (int y = by0; y <= by1; ++y) {
+                uint8_t* row = &cover[size_t(y) * mask.w];
+                // Marks the texel if it is in reach; whether it is well inside that (no rounding decides it).
+                auto deep = [&](int x) {
                     const double p[2] = {x + 0.5, y + 0.5};
                     double w[3];
                     ClosestBarycentric(p, tp[0], tp[1], tp[2], w);
                     const double qx = w[0] * tp[0][0] + w[1] * tp[1][0] + w[2] * tp[2][0];
                     const double qy = w[0] * tp[0][1] + w[1] * tp[1][1] + w[2] * tp[2][1];
-                    if (std::hypot(qx - p[0], qy - p[1]) <= reach)
-                        m = 1;
-                }
+                    const double d = std::hypot(qx - p[0], qy - p[1]);
+                    if (d <= reach)
+                        row[x] = 1;
+                    return d <= reach - 1e-6;
+                };
+                // What is in reach of a triangle is convex: between two texels well inside, all are.
+                int from = bx0, to = bx1;
+                span.clip(y + 0.5, from, to);
+                while (from <= to && row[from])   // (marked by a triangle before)
+                    ++from;
+                while (from <= to && row[to])
+                    --to;
+                while (from <= to && !deep(from))
+                    ++from;
+                while (to > from && !deep(to))
+                    --to;
+                for (int x = from + 1; x < to; ++x)
+                    row[x] = 1;
+            }
         }
         mask.rows.resize(mask.h);
         for (uint32_t y = 0; y < mask.h; ++y)
@@ -384,10 +400,12 @@ Atlas LayOut(Mesh& mesh, const Pose& pose, double texelsPerUnit, const LayOutOpt
         std::vector<Candidate> cand(groups.size());
         double area = 0;
         uint32_t widest = 0;
-        for (size_t g = 0; g < groups.size(); ++g) {
+        ParallelRows(static_cast<uint32_t>(2 * groups.size()), [&](uint32_t gq) {
+            const size_t g = gq / 2, q = gq % 2;
             const double k = texelsPerUnit * std::ldexp(1.0, -groups[g].band);
-            for (int q = 0; q < 2; ++q)
-                rasterise(g, k, turned[g].turn + q * 1.5707963267948966, cand[g].mask[q], cand[g].u0[q], cand[g].v0[q]);
+            rasterise(g, k, turned[g].turn + q * 1.5707963267948966, cand[g].mask[q], cand[g].u0[q], cand[g].v0[q]);
+        });
+        for (size_t g = 0; g < groups.size(); ++g) {
             area += double(cand[g].mask[0].area);
             widest = std::max(widest, std::min(cand[g].mask[0].w, cand[g].mask[1].w));
         }
