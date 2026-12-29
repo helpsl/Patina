@@ -31,14 +31,14 @@ struct Material::Impl {
         bool partFrame = false;
         // facing: "side": 1 - |n . direction| (upright faces 1; 0 with no placement, as every placed map)
         bool side = false;
-        double cone = 30;   // exposure: half angle, degrees
-        double reach = 1;   // exposure: metres
+        float cone = 30;   // exposure: half angle, degrees
+        float reach = 1;   // exposure: metres
         int rays = 32;      // exposure: per texel
         // flow: drops per cm2 at source 1, how far they run (m), their trail's width (m), wandering,
         // and how far a pool spreads where one stops (m)
-        double seeds = 4, length = 0.1, width = 0, meander = 0.3, spread = 0.004;
+        float seeds = 4, length = 0.1f, width = 0, meander = 0.3f, spread = 0.004f;
         // flecks: their sizes (m) and smear; blur: its radius (m)
-        double sizeMin = 0.0005, sizeMax = 0.004, smear = 0, radius = 0.005;
+        float sizeMin = 0.0005f, sizeMax = 0.004f, smear = 0, radius = 0.005f;
     };
     std::vector<Generator> generators;
     // A generator that reads the part's placement (the weather's up, rain or sun; a body-frame vector;

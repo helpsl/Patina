@@ -1,0 +1,16 @@
+{
+  "name": "test runs",
+  "description": "For the tests: a flow that keeps to the part, from sources that read other generators' maps.",
+  "params": {"colour": [0.5, 0.5, 0.5]},
+  "generators": [
+    {"type": "exposure", "name": "sky", "direction": "up", "reach": 0.2},
+    {"type": "facing", "name": "upward", "direction": "up"},
+    {"type": "flow", "name": "run", "direction": [1, 0, 0], "frame": "part", "source": "sky * (1 - convex)"}
+  ],
+  "let": {"w": "clamp01(run + runDeposit)", "p": "pow(0.2 + upward, 1.7) * 0.3", "s": "sky + 0"},
+  "layers": [
+    {"albedo": "$colour + p", "roughness": 0.5, "metalness": 0},
+    {"albedo": {"to": 0.1, "mask": "w"}}
+  ],
+  "debug": ["w", "p", "s"]
+}

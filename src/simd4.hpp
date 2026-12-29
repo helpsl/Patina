@@ -6,6 +6,7 @@
 // give the same bits: a bake on a headset matches the desktop's.
 
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 
 #if defined(__SSE2__) || defined(_M_X64)
@@ -43,6 +44,12 @@ inline M4 operator<(F4 a, F4 b) { return {_mm_cmplt_ps(a.v, b.v)}; }
 inline M4 operator>(F4 a, F4 b) { return {_mm_cmpgt_ps(a.v, b.v)}; }
 // a where m, else +0
 inline F4 Keep(M4 m, F4 a) { return {_mm_and_ps(m.v, a.v)}; }
+// Four sums of whole numbers: add() takes off what is past the point.
+struct I4 {
+    __m128i v = _mm_setzero_si128();
+    void add(F4 a) { v = _mm_add_epi32(v, _mm_cvttps_epi32(a.v)); }
+    void store(int32_t* p) const { _mm_storeu_si128(reinterpret_cast<__m128i*>(p), v); }
+};
 #elif PATINA_SIMD4_NEON
 struct F4 {
     float32x4_t v;
@@ -68,6 +75,11 @@ inline M4 operator<=(F4 a, F4 b) { return {vcleq_f32(a.v, b.v)}; }
 inline M4 operator<(F4 a, F4 b) { return {vcltq_f32(a.v, b.v)}; }
 inline M4 operator>(F4 a, F4 b) { return {vcgtq_f32(a.v, b.v)}; }
 inline F4 Keep(M4 m, F4 a) { return {vreinterpretq_f32_u32(vandq_u32(m.v, vreinterpretq_u32_f32(a.v)))}; }
+struct I4 {
+    int32x4_t v = vdupq_n_s32(0);
+    void add(F4 a) { v = vaddq_s32(v, vcvtq_s32_f32(a.v)); }
+    void store(int32_t* p) const { vst1q_s32(p, v); }
+};
 #else
 struct F4 {
     float v[4];
@@ -90,6 +102,11 @@ struct M4 {
 PATINA_M4_CMP(>=) PATINA_M4_CMP(<=) PATINA_M4_CMP(<) PATINA_M4_CMP(>)
 #undef PATINA_M4_CMP
 inline F4 Keep(M4 m, F4 a) { F4 r; for (int i = 0; i < 4; ++i) r.v[i] = m.v[i] ? a.v[i] : 0.0f; return r; }
+struct I4 {
+    int32_t v[4] = {0, 0, 0, 0};
+    void add(F4 a) { for (int i = 0; i < 4; ++i) v[i] += static_cast<int32_t>(a.v[i]); }
+    void store(int32_t* p) const { std::memcpy(p, v, sizeof v); }
+};
 #endif
 
 } // namespace patina::detail

@@ -1,6 +1,7 @@
 #include "material_impl.hpp"
 
 #include "json.hpp"
+#include "stages_impl.hpp"
 #include "surface.hpp"
 
 #include <algorithm>
@@ -53,7 +54,8 @@ std::string Trim(const std::string& s) {
     return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
 }
 
-Material::Impl Build(const json::Value& root) {
+Material::Impl Build(const json::Value& given) {
+    const json::Value root = given.get("stages") ? detail::ByKind(given) : given;
     Material::Impl m;
     if (root.type != json::Value::Object)
         Fail("material", "an object expected");
@@ -131,120 +133,42 @@ Material::Impl Build(const json::Value& root) {
 
     if (const json::Value* generators = root.get("generators")) {
         for (size_t i = 0; i < generators->a.size(); ++i) {
-            const json::Value& g = generators->a[i];
             const std::string at = where + ": generators[" + std::to_string(i) + "]";
-            const json::Value* type = g.get("type");
-            const json::Value* name = g.get("name");
-            static const char* const kTypes[] = {"scratches", "exposure", "facing", "flow", "flecks", "blur"};
-            if (!type || std::none_of(std::begin(kTypes), std::end(kTypes), [&](const char* t) { return type->s == t; }))
-                Fail(at, "a type expected: \"scratches\", \"exposure\", \"facing\", \"flow\", \"flecks\" or \"blur\"");
-            if (!name || name->type != json::Value::String || name->s.empty())
-                Fail(at, "a name expected (the map it draws)");
+            const json::Value* type = generators->a[i].get("type");
+            // (its properties, limits and defaults: stages.cpp)
+            const Stage s = detail::ReadStage(type ? type->s : "", generators->a[i], at);
             Material::Impl::Generator gen;
-            gen.type = type->s;
-            gen.name = name->s;
-            auto number = [&](const char* key, double& out, double lo, double hi) {
-                if (const json::Value* v = g.get(key)) {
-                    if (v->type != json::Value::Number || v->n < lo || v->n > hi)
-                        Fail(at + "." + key, "a number from " + json::number(lo) + " to " + json::number(hi) + " expected");
-                    out = v->n;
-                }
-            };
-            // A per-texel expression (a number), 1 if absent and `optional`.
-            auto perTexel = [&](const char* key, bool optional) {
-                const json::Value* v = g.get(key);
-                if (!v && !optional)
-                    Fail(at, std::string("a ") + key + " expected");
-                const json::Value one(1.0);
-                Expr e = Compile(v ? *v : one, names, at + "." + key);
+            gen.type = s.type();
+            gen.name = s.name;
+            const auto toward = [&](const stage::Direction& d) { gen.direction = d.toward, gen.vector = d.vector, gen.partFrame = d.ofPart; };
+            const auto expression = [&](const char* key, const std::string& text, bool texel) {
+                ExprNames own = names;
+                own.texel = own.texel && texel;
+                Expr e = Compile(json::Value(text), own, at + "." + key);
                 if (e.size() != 1)
                     Fail(at + "." + key, "a number expected");
                 return e;
             };
-            // The weather's up, rain or sun, or a vector; with `normal`, also "normal".
-            auto direction = [&](bool normal) {
-                const json::Value* d = g.get("direction");
-                if (!d)
-                    Fail(at, "a direction expected");
-                if (d->type == json::Value::String &&
-                    (d->s == "up" || d->s == "rain" || d->s == "sun" || (d->s == "normal" && normal)))
-                    gen.direction = d->s;
-                else if (d->type == json::Value::Array && d->a.size() == 3 && d->a[0].type == json::Value::Number &&
-                         d->a[1].type == json::Value::Number && d->a[2].type == json::Value::Number) {
-                    gen.direction = "vector";
-                    gen.vector = {d->a[0].n, d->a[1].n, d->a[2].n};
-                    if (const json::Value* f = g.get("frame")) {
-                        if (f->type != json::Value::String || (f->s != "body" && f->s != "part"))
-                            Fail(at + ".frame", "\"body\" or \"part\" expected");
-                        gen.partFrame = f->s == "part";
-                    }
-                } else
-                    Fail(at + ".direction", normal ? "\"up\", \"rain\", \"sun\", \"normal\" or [x, y, z] expected"
-                                                   : "\"up\", \"rain\", \"sun\" or [x, y, z] expected");
-                if (g.get("frame") && gen.direction != "vector")
-                    Fail(at + ".frame", "only with a [x, y, z] direction");
-            };
-            if (gen.type == "scratches" || gen.type == "flecks") {
-                if (gen.type == "scratches")
-                    OnlyKeys(g, {"type", "name", "description", "amount", "density"}, at);
-                else
-                    OnlyKeys(g, {"type", "name", "description", "amount", "density", "size", "smear", "direction", "frame"}, at);
-                ExprNames once = names;
-                once.texel = false;
-                const json::Value one(1.0);
-                const json::Value* amount = g.get("amount");
-                gen.amount = Compile(amount ? *amount : one, once, at + ".amount");
-                if (gen.amount.size() != 1)
-                    Fail(at + ".amount", "a number expected");
-                gen.density = perTexel("density", true);
-                if (gen.type == "flecks") {
-                    if (const json::Value* size = g.get("size")) {
-                        if (size->type != json::Value::Array || size->a.size() != 2 ||
-                            size->a[0].type != json::Value::Number || size->a[1].type != json::Value::Number ||
-                            !(size->a[0].n > 0) || size->a[1].n < size->a[0].n || size->a[1].n > 0.1)
-                            Fail(at + ".size", "[smallest, largest] metres across expected");
-                        gen.sizeMin = size->a[0].n;
-                        gen.sizeMax = size->a[1].n;
-                    }
-                    number("smear", gen.smear, 0, 4);
-                    if (gen.smear > 0)
-                        direction(false);
-                    else if (g.get("direction"))
-                        Fail(at + ".direction", "only with a smear");
-                }
-            } else if (gen.type == "flow") {
-                OnlyKeys(g, {"type", "name", "description", "source", "seeds", "length", "width", "meander", "spread",
-                             "direction", "frame"},
-                         at);
-                if (g.get("direction"))
-                    direction(false); // the way the drops run; default down
-                gen.density = perTexel("source", true);
-                number("seeds", gen.seeds, 0, 1000);
-                number("length", gen.length, 0.001, 10);
-                number("width", gen.width, 0, 0.1);
-                number("meander", gen.meander, 0, 2);
-                number("spread", gen.spread, 0, 0.1);
-            } else if (gen.type == "blur") {
-                OnlyKeys(g, {"type", "name", "description", "source", "radius"}, at);
-                gen.density = perTexel("source", false);
-                number("radius", gen.radius, 0, 0.05);
-            } else {
-                if (gen.type == "exposure")
-                    OnlyKeys(g, {"type", "name", "description", "direction", "frame", "cone", "reach", "rays"}, at);
-                else
-                    OnlyKeys(g, {"type", "name", "description", "direction", "frame", "side"}, at);
-                direction(gen.type == "exposure");
-                if (const json::Value* side = g.get("side")) {
-                    if (side->type != json::Value::Bool)
-                        Fail(at + ".side", "true or false expected");
-                    gen.side = side->b;
-                }
-                double rays = gen.rays;
-                number("cone", gen.cone, 0, 90);
-                number("reach", gen.reach, 0.001, 100);
-                number("rays", rays, 1, 1024);
-                gen.rays = static_cast<int>(rays);
-            }
+            if (const auto* d = std::get_if<stage::Scratches>(&s.does)) {
+                gen.amount = expression("amount", d->amount, false), gen.density = expression("density", d->density, true);
+            } else if (const auto* d = std::get_if<stage::Flecks>(&s.does)) {
+                gen.amount = expression("amount", d->amount, false), gen.density = expression("density", d->density, true);
+                gen.sizeMin = d->smallest, gen.sizeMax = d->largest, gen.smear = d->smear;
+                toward(d->direction);
+            } else if (const auto* d = std::get_if<stage::Flow>(&s.does)) {
+                gen.density = expression("source", d->source, true);
+                gen.seeds = d->seeds, gen.length = d->length, gen.width = d->width, gen.meander = d->meander, gen.spread = d->spread;
+                toward(d->direction);
+            } else if (const auto* d = std::get_if<stage::Blur>(&s.does)) {
+                gen.density = expression("source", d->source, true), gen.radius = d->radius;
+            } else if (const auto* d = std::get_if<stage::Exposure>(&s.does)) {
+                gen.cone = d->cone, gen.reach = d->reach, gen.rays = d->rays;
+                toward(d->direction);
+            } else if (const auto* d = std::get_if<stage::Facing>(&s.does)) {
+                gen.side = d->side;
+                toward(d->direction);
+            } else
+                Fail(at, "a stage that draws a map expected");
             names.maps.push_back(gen.name);
             if (gen.type == "flow")
                 names.maps.push_back(gen.name + "Deposit"); // the bake adds it next
@@ -596,8 +520,8 @@ std::vector<std::string> Material::Builtins() {
 
 const std::string& Material::name() const { return m_impl->name; }
 const std::vector<Material::Param>& Material::params() const { return m_impl->params; }
-double Material::reach() const {
-    double r = 0;
+float Material::reach() const {
+    float r = 0;
     for (const Impl::Generator& g : m_impl->generators)
         if (g.type == "exposure")
             r = std::max(r, g.reach);

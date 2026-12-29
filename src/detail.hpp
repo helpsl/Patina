@@ -3,7 +3,7 @@
 // Helpers shared by Patina's sources: vector arithmetic, smoothing, the hash
 // under the noise and the samplers, and rows spread over threads.
 
-#include <patina/mesh.hpp>
+#include "shared_shaders.hpp"
 
 #include <algorithm>
 #include <array>
@@ -19,108 +19,46 @@
 
 namespace patina::detail {
 
-inline Vec3 operator+(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
-inline Vec3 operator-(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-inline Vec3 operator*(Vec3 a, double s) { return {a.x * s, a.y * s, a.z * s}; }
-inline double Dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-inline Vec3 Cross(Vec3 a, Vec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
-inline double Length(Vec3 a) { return std::sqrt(Dot(a, a)); }
-inline Vec3 Normalised(Vec3 a) {
-    const double l = Length(a);
-    return l > 0 ? a * (1 / l) : Vec3{0, 0, 1};
-}
+using shared::Clamp01, shared::Cross, shared::Dot, shared::Length, shared::Mix, shared::Mix64, shared::Normalised, shared::Smooth;
 inline Vec3 FromFloat(const std::array<float, 3>& a) { return {a[0], a[1], a[2]}; }
 
-inline double Clamp01(double x) { return std::min(1.0, std::max(0.0, x)); }
-inline double Smooth(double e0, double e1, double x) {
-    const double t = Clamp01((x - e0) / (e1 - e0));
-    return t * t * (3 - 2 * t);
-}
-inline double Mix(double a, double b, double t) { return a + (b - a) * t; }
-
-// splitmix64: the hash under the noise and the samplers.
-inline uint64_t Mix64(uint64_t z) {
-    z += 0x9e3779b97f4a7c15ULL;
-    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
-    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
-    return z ^ (z >> 31);
-}
+// A stream of draws, 0..1.
 struct Rng {
     uint64_t state;
-    double next() { return (Mix64(state++) >> 11) * (1.0 / 9007199254740992.0); }
-    double gauss() {
-        const double u = std::max(1e-12, next()), v = next();
-        return std::sqrt(-2 * std::log(u)) * std::cos(6.283185307179586 * v);
-    }
+    float next() { return shared::Unit(Mix64(state++)); }
 };
-
-// Closest point to c on the triangle (a, b, c2) in 2D, as barycentric weights.
-inline void ClosestBarycentric(const double p[2], const double a[2], const double b[2], const double c[2], double w[3]) {
-    // Real-Time Collision Detection, 5.1.5, in 2D.
-    const double ab[2] = {b[0] - a[0], b[1] - a[1]}, ac[2] = {c[0] - a[0], c[1] - a[1]};
-    const double ap[2] = {p[0] - a[0], p[1] - a[1]};
-    const double d1 = ab[0] * ap[0] + ab[1] * ap[1], d2 = ac[0] * ap[0] + ac[1] * ap[1];
-    if (d1 <= 0 && d2 <= 0) { w[0] = 1; w[1] = 0; w[2] = 0; return; }
-    const double bp[2] = {p[0] - b[0], p[1] - b[1]};
-    const double d3 = ab[0] * bp[0] + ab[1] * bp[1], d4 = ac[0] * bp[0] + ac[1] * bp[1];
-    if (d3 >= 0 && d4 <= d3) { w[0] = 0; w[1] = 1; w[2] = 0; return; }
-    const double vc = d1 * d4 - d3 * d2;
-    if (vc <= 0 && d1 >= 0 && d3 <= 0) {
-        const double v = d1 / (d1 - d3);
-        w[0] = 1 - v; w[1] = v; w[2] = 0;
-        return;
-    }
-    const double cp[2] = {p[0] - c[0], p[1] - c[1]};
-    const double d5 = ab[0] * cp[0] + ab[1] * cp[1], d6 = ac[0] * cp[0] + ac[1] * cp[1];
-    if (d6 >= 0 && d5 <= d6) { w[0] = 0; w[1] = 0; w[2] = 1; return; }
-    const double vb = d5 * d2 - d1 * d6;
-    if (vb <= 0 && d2 >= 0 && d6 <= 0) {
-        const double t = d2 / (d2 - d6);
-        w[0] = 1 - t; w[1] = 0; w[2] = t;
-        return;
-    }
-    const double va = d3 * d6 - d5 * d4;
-    if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
-        const double t = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-        w[0] = 0; w[1] = 1 - t; w[2] = t;
-        return;
-    }
-    const double denom = 1 / (va + vb + vc);
-    w[1] = vb * denom;
-    w[2] = vc * denom;
-    w[0] = 1 - w[1] - w[2];
-}
 
 // The part of a row of texels a triangle can be within `reach` of: what is farther than that outside one of
 // its edges' lines is no nearer to the triangle. A little wide, so what it leaves out is out for certain.
 struct RowSpan {
-    double a[3] = {0, 0, 0}, b[3] = {0, 0, 0}, c[3] = {0, 0, 0};   // each line's inside: a x + b y + c >= 0
-    RowSpan(const double p[2], const double q[2], const double r[2], double reach) {
-        const double* v[3] = {p, q, r};
-        const double turn = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) < 0 ? -1 : 1;
+    static constexpr float kWide = 0.03f;   // texels: more than thousands of them in a float are out by
+    float a[3] = {0, 0, 0}, b[3] = {0, 0, 0}, c[3] = {0, 0, 0};   // each line's inside: a x + b y + c >= 0
+    RowSpan(shared::vec2 p, shared::vec2 q, shared::vec2 r, float reach) {
+        const shared::vec2 v[3] = {p, q, r};
+        const float turn = shared::Cross2(q - p, r - p) < 0 ? -1.0f : 1.0f;
         for (int k = 0; k < 3; ++k) {
-            const double *s = v[k], *e = v[(k + 1) % 3];
-            const double dx = e[0] - s[0], dy = e[1] - s[1], l = std::sqrt(dx * dx + dy * dy);
-            if (!(l > 1e-5))
+            const shared::vec2 s = v[k], d = v[(k + 1) % 3] - s;
+            const float l = std::sqrt(d.x * d.x + d.y * d.y);
+            if (!(l > 0.01f))
                 continue;   // (no line: nothing left out by it)
-            a[k] = -dy * turn / l, b[k] = dx * turn / l;
-            c[k] = -(a[k] * s[0] + b[k] * s[1]) + reach + 1e-3;
+            a[k] = -d.y * turn / l, b[k] = d.x * turn / l;
+            c[k] = -(a[k] * s.x + b[k] * s.y) + reach + kWide;
         }
     }
     // Texels x0 to x1 (centres at x + 0.5) of the row whose centres are at y, cut to what is in reach.
-    void clip(double y, int& x0, int& x1) const {
+    void clip(float y, int& x0, int& x1) const {
         for (int k = 0; k < 3; ++k) {
-            const double rest = b[k] * y + c[k];
-            if (std::abs(a[k]) < 1e-9) {
-                if (rest < -1e-3)
+            const float rest = b[k] * y + c[k];
+            if (std::abs(a[k]) < 1e-6f) {
+                if (rest < -kWide)
                     x1 = x0 - 1;
                 continue;
             }
-            const double x = -rest / a[k] - 0.5;
+            const float x = -rest / a[k] - 0.5f;
             if (a[k] > 0)
-                x0 = x > x0 ? static_cast<int>(std::min(std::floor(x), x1 + 1.0)) : x0;
+                x0 = x - kWide > x0 ? static_cast<int>(std::min(std::floor(x - kWide), x1 + 1.0f)) : x0;
             else
-                x1 = x < x1 ? static_cast<int>(std::max(std::ceil(x), x0 - 1.0)) : x1;
+                x1 = x + kWide < x1 ? static_cast<int>(std::max(std::ceil(x + kWide), x0 - 1.0f)) : x1;
         }
     }
 };

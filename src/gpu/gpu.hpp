@@ -18,7 +18,7 @@ struct PartInput {
     const PointCloud::Box& clip;      // where its own surface is sampled
     const PointCloud::Box& near;      // and what is round it (itself), for the enclosure
     uint64_t nearSeed;
-    double reach;                     // the exposure rays': 0: none
+    float reach;                      // the exposure rays': 0: none
     bool normals;                     // the normal maps are wanted
     const std::vector<Contact>& contacts;
     const BakeOptions& options;
@@ -42,5 +42,7 @@ enum class Failure { None, NoDevice, Lost, LostTogether, Slow, Memory };
 void FailNext(Failure what, bool forget = true);
 // For the tests: every stage in dispatches of so many groups (or rows of them), whatever its pace (0: by its pace).
 void DispatchGroups(uint32_t groups);
+// For the tests: how many bakes the device has done (their bytes don't tell: the CPU's are the same).
+uint64_t BakesDone();
 
 } // namespace patina::gpu

@@ -23,11 +23,9 @@ void Occluders::add(const Mesh& mesh, const Pose& pose, const std::vector<PointC
                 continue;
         }
         const Vec3 e1 = b - a, e2 = c - a;
-        if (Length(Cross(e1, e2)) < 1e-14)
+        if (Length(Cross(e1, e2)) < 1e-14f)
             continue;
-        m_tris.push_back({{float(a.x), float(a.y), float(a.z)},
-                          {float(e1.x), float(e1.y), float(e1.z)},
-                          {float(e2.x), float(e2.y), float(e2.z)}});
+        m_tris.push_back({{a.x, a.y, a.z}, {e1.x, e1.y, e1.z}, {e2.x, e2.y, e2.z}});
     }
 }
 
@@ -104,26 +102,25 @@ void Occluders::build() {
     m_tris = std::move(sorted);
 }
 
-bool Occluders::hit(const Vec3& origin, const Vec3& direction, double near, double far) const {
+bool Occluders::hit(const Vec3& origin, const Vec3& direction, float near, float far) const {
     return trace<true>(origin, direction, near, far) >= 0;
 }
 
-double Occluders::nearest(const Vec3& origin, const Vec3& direction, double near, double far) const {
+float Occluders::nearest(const Vec3& origin, const Vec3& direction, float near, float far) const {
     return trace<false>(origin, direction, near, far);
 }
 
 // kAny: the first triangle found; else the nearest. Its distance, or -1.
 template <bool kAny>
-float Occluders::trace(const Vec3& origin, const Vec3& direction, double near, double far) const {
+float Occluders::trace(const Vec3& origin, const Vec3& direction, float near, float far) const {
     if (m_nodes.empty())
         return -1;
-    const float o[3] = {float(origin.x), float(origin.y), float(origin.z)};
-    const float d[3] = {float(direction.x), float(direction.y), float(direction.z)};
+    const float o[3] = {origin.x, origin.y, origin.z}, d[3] = {direction.x, direction.y, direction.z};
     float inv[3];
     for (int k = 0; k < 3; ++k)
-        inv[k] = d[k] != 0 ? 1 / d[k] : (std::signbit(d[k]) ? -1e30f : 1e30f);
-    const float tNear = float(near);
-    float tFar = float(far), found = -1;
+        inv[k] = d[k] != 0 ? 1 / d[k] : 1e30f;
+    const float tNear = near;
+    float tFar = far, found = -1;
     auto box = [&](const Node& nd) {
         float t0 = tNear, t1 = tFar;
         for (int k = 0; k < 3; ++k) {
@@ -150,28 +147,13 @@ float Occluders::trace(const Vec3& origin, const Vec3& direction, double near, d
             continue;
         }
         for (uint32_t i = nd.first; i < nd.first + nd.count; ++i) {
-            // Moller-Trumbore
             const Tri& t = m_tris[i];
-            const float p[3] = {d[1] * t.e2[2] - d[2] * t.e2[1], d[2] * t.e2[0] - d[0] * t.e2[2],
-                                d[0] * t.e2[1] - d[1] * t.e2[0]};
-            const float det = t.e1[0] * p[0] + t.e1[1] * p[1] + t.e1[2] * p[2];
-            if (std::abs(det) < 1e-20f)
-                continue;
-            const float invDet = 1 / det;
-            const float s[3] = {o[0] - t.a[0], o[1] - t.a[1], o[2] - t.a[2]};
-            const float u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) * invDet;
-            if (u < 0 || u > 1)
-                continue;
-            const float q[3] = {s[1] * t.e1[2] - s[2] * t.e1[1], s[2] * t.e1[0] - s[0] * t.e1[2],
-                                s[0] * t.e1[1] - s[1] * t.e1[0]};
-            const float v = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) * invDet;
-            if (v < 0 || u + v > 1)
-                continue;
-            const float tt = (t.e2[0] * q[0] + t.e2[1] * q[1] + t.e2[2] * q[2]) * invDet;
-            if (tt > tNear && tt < tFar) {
+            const float at = shared::RayTriangle(origin, direction, {t.a[0], t.a[1], t.a[2]}, {t.e1[0], t.e1[1], t.e1[2]},
+                                                 {t.e2[0], t.e2[1], t.e2[2]}, tNear, tFar);
+            if (at >= 0) {
                 if (kAny)
-                    return tt;
-                found = tFar = tt;
+                    return at;
+                found = tFar = at;
             }
         }
     }

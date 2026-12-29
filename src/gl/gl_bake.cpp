@@ -1,0 +1,700 @@
+#include "gl_bake.hpp"
+
+#include "../bake_inputs.hpp"
+#include "../generators.hpp"
+#include "../gpu/spirv_graph.hpp"
+#include "../texelgrid.hpp"
+#include "context.hpp"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <format>
+#include <set>
+
+namespace patina::gl {
+
+using namespace detail;
+
+namespace {
+
+using Four = std::array<float, 4>;
+constexpr int kListWidth = 2048;   // read.glsl's ListAt
+std::atomic<uint64_t> s_bakes{0}, s_reads{0};
+
+struct Texture {
+    unsigned id = 0, target = TEXTURE_2D;
+    int w = 0, h = 0;
+};
+
+// Points by the cell they lie in, as cells.glsl looks them up.
+struct Buckets {
+    std::vector<uint32_t> ends;
+    std::vector<Four> points, normals;
+    float perCell = 0;
+};
+// n of them: at(i) gives a point's place, its number and its normal, or false.
+template <class F>
+Buckets Hash(size_t n, float radius, F&& at) {
+    Buckets out;
+    out.perCell = shared::PerCell(radius);
+    size_t buckets = 16;
+    while (buckets < n)
+        buckets *= 2;
+    std::vector<uint32_t> of(n, 0xffffffffu);
+    ParallelBlocks(n, 32768, [&](size_t from, size_t to) {
+        for (size_t i = from; i < to; ++i) {
+            Four p, nrm;
+            if (at(i, p, nrm)) {
+                const Vec3 c = shared::floor(Vec3(p[0], p[1], p[2]) * out.perCell);
+                of[i] = shared::BucketOf(int(c.x), int(c.y), int(c.z), static_cast<uint32_t>(buckets - 1));
+            }
+        }
+    });
+    out.ends.assign(buckets, 0);
+    for (const uint32_t b : of)
+        if (b != 0xffffffffu)
+            ++out.ends[b];
+    uint32_t total = 0;
+    std::vector<uint32_t> next(buckets);
+    for (size_t b = 0; b < buckets; ++b)
+        next[b] = total, out.ends[b] = total += out.ends[b];
+    std::vector<uint32_t> order(total);
+    for (size_t i = 0; i < n; ++i)
+        if (of[i] != 0xffffffffu)
+            order[next[of[i]]++] = static_cast<uint32_t>(i);
+    out.points.resize(total), out.normals.resize(total);
+    ParallelBlocks(total, 32768, [&](size_t from, size_t to) {
+        for (size_t k = from; k < to; ++k)
+            at(order[k], out.points[k], out.normals[k]);
+    });
+    return out;
+}
+
+class Bakery {
+public:
+    Bakery(Context& context, const Input& input)
+      : g(context), in(input), W(static_cast<int>(in.surface.width)), H(static_cast<int>(in.surface.height)) {
+        if (W > g.maxSize || H > g.maxSize)
+            throw Failed(std::format("a texture of {} x {}", W, H));
+        for (const unsigned what : {BLEND, DEPTH_TEST, SCISSOR_TEST, CULL_FACE})
+            g.Disable(what);
+        g.PixelStorei(UNPACK_ALIGNMENT, 4), g.PixelStorei(PACK_ALIGNMENT, 4);
+        g.BindVertexArray(g.vertexArray);
+        g.GenFramebuffers(1, &m_framebuffer);
+    }
+    // All it made goes with it, however the bake ends.
+    ~Bakery() {
+        g.BindFramebuffer(FRAMEBUFFER, 0);
+        g.DeleteFramebuffers(1, &m_framebuffer);
+        for (const unsigned t : m_textures)
+            g.DeleteTextures(1, &t);
+        g.Disable(SCISSOR_TEST), g.Disable(DEPTH_TEST);
+        g.UseProgram(0), g.BindVertexArray(0);
+    }
+
+    Baked bake() {
+        const gpu::ShaderText look = gpu::WriteMaterialText(
+            in.m, {.detailed = in.detailed, .fine = in.fine, .masked = in.masked, .height = in.height}, in.params);
+        placeMaps(look.body);
+        uploadTexels();
+        for (size_t i = 0; i < in.plan.stages.size(); ++i)
+            if (m_drawn[i])
+                draw(in.plan.stages[i]);
+        return finish(look);
+    }
+
+private:
+    // ---- textures
+
+    static std::array<unsigned, 2> formatOf(unsigned internal) {   // what is uploaded to it: format, type
+        switch (internal) {
+        case RG32F: return {RG, FLOAT};
+        case R32F: return {RED, FLOAT};
+        case R32UI: return {RED_INTEGER, UNSIGNED_INT};
+        case RGBA8: return {RGBA, UNSIGNED_BYTE};
+        case RGBA16F: return {RGBA, HALF_FLOAT};
+        case DEPTH_COMPONENT32F: return {DEPTH_COMPONENT, FLOAT};
+        default: return {RGBA, FLOAT};
+        }
+    }
+    unsigned name(unsigned target) {
+        unsigned t = 0;
+        g.GenTextures(1, &t);
+        m_textures.insert(t);
+        g.ActiveTexture(TEXTURE0 + kSpare);
+        g.BindTexture(target, t);
+        for (const auto& [what, value] : {std::pair{TEXTURE_MIN_FILTER, NEAREST}, {TEXTURE_MAG_FILTER, NEAREST},
+                                          {TEXTURE_WRAP_S, CLAMP_TO_EDGE}, {TEXTURE_WRAP_T, CLAMP_TO_EDGE}})
+            g.TexParameteri(target, what, static_cast<int>(value));
+        return t;
+    }
+    Texture image(unsigned internal, int w, int h, const void* data = nullptr) {
+        const Texture t{name(TEXTURE_2D), TEXTURE_2D, w, h};
+        const auto [format, type] = formatOf(internal);
+        g.TexImage2D(TEXTURE_2D, 0, static_cast<int>(internal), w, h, 0, format, type, data);
+        g.BindTexture(TEXTURE_2D, 0);
+        return t;
+    }
+    template <class T>
+    Texture list(unsigned internal, std::vector<T> values) {
+        const size_t rows = std::max<size_t>(1, (values.size() + kListWidth - 1) / kListWidth);
+        if (rows > size_t(g.maxSize))
+            throw Failed(std::format("a list of {}", values.size()));
+        values.resize(rows * kListWidth);
+        return image(internal, kListWidth, static_cast<int>(rows), values.data());
+    }
+    void drop(Texture& t) {
+        if (t.id) {
+            g.DeleteTextures(1, &t.id);
+            m_textures.erase(t.id);
+        }
+        t = {};
+    }
+
+    // ---- drawing
+
+    using Part = Context::Part;
+    // The texts every stage starts with, then its own.
+    static std::vector<Part> texts(std::vector<Part> own) {
+        std::vector<Part> all = {{"gl/numbers.glsl"}, {"arithmetic.glsl"}, {"geometry.glsl"}, {"cells.glsl"}, {"gl/read.glsl"}};
+        all.insert(all.end(), std::make_move_iterator(own.begin()), std::make_move_iterator(own.end()));
+        return all;
+    }
+    int at(const char* name) const { return g.GetUniformLocation(m_program, name); }
+    void set(const char* name, float v) { g.Uniform1fv(at(name), 1, &v); }
+    void set(const char* name, int v) { g.Uniform1i(at(name), v); }
+    void set(const char* name, bool v) { g.Uniform1i(at(name), v); }
+    void set(const char* name, uint32_t v) { g.Uniform1ui(at(name), v); }
+    void set(const char* name, uint64_t v) {
+        const unsigned w[2] = {static_cast<unsigned>(v), static_cast<unsigned>(v >> 32)};
+        g.Uniform2uiv(at(name), 1, w);
+    }
+    void set(const char* name, int x, int y) {
+        const int v[2] = {x, y};
+        g.Uniform2iv(at(name), 1, v);
+    }
+    void set(const char* name, const Texture& t) {
+        const int unit = m_unit++;
+        g.ActiveTexture(TEXTURE0 + unit);
+        g.BindTexture(t.target, t.id);
+        g.Uniform1i(at(name), unit);
+    }
+    // A program to draw with, with what they all read.
+    void use(unsigned program) {
+        m_program = program;
+        g.UseProgram(program);
+        m_unit = 0;
+        set("tPosition", m_position), set("tNormal", m_normal), set("tUv", m_uv), set("tMaps", m_maps), set("tCharts", m_charts);
+        set("P.width", in.surface.width), set("P.height2", in.surface.height);
+        set("P.split", uint32_t(in.options.split)), set("P.samples", uint32_t(in.m.samples)), set("P.maskOn", uint32_t(in.m.mask.on));
+        set("P.seed", in.seed), set("P.texel", in.surface.texel);
+    }
+    void use(const std::string& defines, std::vector<Part> own) { use(g.program(defines, {}, texts(std::move(own)))); }
+    // One with a material's text in it, written by spirv_graph.cpp.
+    void use(const gpu::ShaderText& text, std::vector<Part> own) {
+        std::vector<float> uniforms = text.uniforms;
+        uniforms.resize(std::max<size_t>(4, (uniforms.size() + 3) / 4 * 4));
+        const std::string defines = std::format("#define kMapCount {}\n#define kUniformCount {}\n#define kNoiseCount {}\n", in.plan.maps.size(),
+                                                uniforms.size() / 4, std::max<size_t>(1, text.noises.size()));
+        own.insert(own.begin(), {{"noise.glsl"}, {"gl/read_material.glsl"}, {"nodes.glsl"}});
+        use(defines, std::move(own));
+        g.Uniform2iv(at("uLayers[0]"), static_cast<int>(m_layers.size() / 2), m_layers.data());
+        g.Uniform4fv(at("uUniforms[0]"), static_cast<int>(uniforms.size() / 4), uniforms.data());
+        set("P.noiseCount", uint32_t(text.noises.size()));
+        if (in.stock) {
+            const float from[3] = {in.stock->from.x, in.stock->from.y, in.stock->from.z}, to[3] = {in.stock->at.x, in.stock->at.y, in.stock->at.z};
+            g.Uniform1fv(at("P.stockTurn[0]"), 9, in.stock->turn), g.Uniform1fv(at("P.stockFrom[0]"), 3, from);
+            g.Uniform1fv(at("P.stockAt[0]"), 3, to), set("P.stockScale", in.stock->scale);
+        }
+        if (text.noises.empty())
+            return;
+        std::vector<float> n;
+        std::vector<unsigned> salts;
+        for (const gpu::Noise& c : text.noises) {
+            n.insert(n.end(), {c.frequency, c.scale[0], c.scale[1], c.scale[2], c.octaves, c.stretch, 0, 0});
+            salts.insert(salts.end(), {static_cast<unsigned>(c.salt), static_cast<unsigned>(c.salt >> 32)});
+        }
+        g.Uniform4fv(at("uNoises[0]"), static_cast<int>(n.size() / 4), n.data());
+        g.Uniform2uiv(at("uSalts[0]"), static_cast<int>(salts.size() / 2), salts.data());
+    }
+    // What the next drawing goes into.
+    void into(const std::vector<Texture>& targets, const Texture* depth = nullptr) {
+        g.BindFramebuffer(FRAMEBUFFER, m_framebuffer);
+        std::vector<unsigned> buffers;
+        for (unsigned k = 0; k < 4; ++k) {
+            const bool used = k < targets.size();
+            if (used || k < m_attached)
+                g.FramebufferTexture2D(FRAMEBUFFER, COLOR_ATTACHMENT0 + k, TEXTURE_2D, used ? targets[k].id : 0, 0);
+            if (used)
+                buffers.push_back(COLOR_ATTACHMENT0 + k);
+        }
+        m_attached = static_cast<unsigned>(targets.size());
+        g.FramebufferTexture2D(FRAMEBUFFER, DEPTH_ATTACHMENT, TEXTURE_2D, depth ? depth->id : 0, 0);
+        g.DrawBuffers(static_cast<int>(buffers.size()), buffers.data());
+        if (g.CheckFramebufferStatus(FRAMEBUFFER) != FRAMEBUFFER_COMPLETE)
+            throw Failed("no such images to draw to");
+        g.Viewport(0, 0, targets[0].w, targets[0].h);
+    }
+    // Over a rectangle of it, so many rows at a time: no draw so long that a browser gives the context up.
+    void cover(int x, int y, int w, int h, int rows) {
+        g.Enable(SCISSOR_TEST);
+        for (int from = y; from < y + h; from += rows) {
+            g.Scissor(x, from, w, std::min(rows, y + h - from));
+            g.DrawArrays(TRIANGLES, 0, 3);
+            if (h > rows)
+                g.Flush();
+        }
+        g.Disable(SCISSOR_TEST);
+    }
+    void coverAll(const Texture& t, int rows = 1 << 20) { cover(0, 0, t.w, t.h, rows); }
+
+    // ---- the maps, a layer each of those that are read
+
+    void placeMaps(const std::string& body) {
+        const size_t count = in.plan.maps.size();
+        std::vector<char> wanted(count, 0);
+        for (size_t i = 0; i < count; ++i)
+            wanted[i] = body.find("map_(" + std::to_string(i) + ")") != std::string::npos;
+        const std::vector<char> read = in.plan.read(wanted);
+        m_drawn.assign(in.plan.stages.size(), 0);
+        for (size_t s = 0; s < in.plan.stages.size(); ++s) {
+            m_drawn[s] = read[s] && !in.here[s] && !in.plan.stages[s].left;
+            if (m_drawn[s])
+                for (const int r : in.plan.stages[s].reads)
+                    wanted[r] = 1;
+        }
+        m_layers.assign(2 * count, -1);
+        int layers = 0;
+        std::vector<std::pair<int, const std::vector<float>*>> made;   // on the CPU
+        for (size_t s = 0; s < in.plan.stages.size(); ++s) {
+            const PlannedStage& stage = in.plan.stages[s];
+            for (int i = stage.map; i < stage.map + stage.maps; ++i) {
+                if (!wanted[i] || stage.left)
+                    continue;
+                m_layers[2 * i] = layers++;
+                m_layers[2 * i + 1] = stage.neutral == PlannedStage::Same ? m_layers[2 * i] : stage.neutral == PlannedStage::Again ? layers++ : -1;
+                if (in.here[s]) {
+                    made.push_back({m_layers[2 * i], &in.surface.maps[i].values});
+                    if (stage.neutral == PlannedStage::Again)
+                        made.push_back({m_layers[2 * i + 1], &in.neutralValues[i]});
+                }
+            }
+        }
+        if (layers > g.maxLayers)
+            throw Failed("too many maps");
+        m_maps = {name(TEXTURE_2D_ARRAY), TEXTURE_2D_ARRAY, W, H};
+        g.TexImage3D(TEXTURE_2D_ARRAY, 0, R32F, layers ? W : 1, layers ? H : 1, std::max(1, layers), 0, RED, FLOAT, nullptr);
+        for (const auto& [layer, values] : made)
+            g.TexSubImage3D(TEXTURE_2D_ARRAY, 0, 0, 0, layer, W, H, 1, RED, FLOAT, values->data());
+    }
+    // What was just drawn (its image `from`), as a map.
+    void keep(int map, bool neutral, unsigned from = 0) {
+        const int layer = m_layers[2 * map + neutral];
+        if (layer < 0)
+            return;
+        g.ReadBuffer(COLOR_ATTACHMENT0 + from);
+        g.ActiveTexture(TEXTURE0 + kSpare);
+        g.BindTexture(TEXTURE_2D_ARRAY, m_maps.id);
+        g.CopyTexSubImage3D(TEXTURE_2D_ARRAY, 0, 0, 0, layer, 0, 0, W, H);
+    }
+
+    void uploadTexels() {
+        const SurfaceMaps& s = in.surface;
+        const size_t N = size_t(W) * H;
+        std::vector<Four> texels(N);
+        const auto fill = [&](auto&& of) {
+            ParallelBlocks(N, 65536, [&](size_t from, size_t to) {
+                for (size_t i = from; i < to; ++i)
+                    texels[i] = of(i);
+            });
+            return image(RGBA32F, W, H, texels.data());
+        };
+        m_position = fill([&](size_t i) { return Four{s.position[i][0], s.position[i][1], s.position[i][2], float(s.chart[i])}; });
+        m_normal = fill([&](size_t i) { return Four{s.normal[i][0], s.normal[i][1], s.normal[i][2], s.chart[i] < 0 ? 0.0f : s.chartTexel[s.chart[i]]}; });
+        m_uv = fill([&](size_t i) { return Four{s.uv[i][0], s.uv[i][1], std::min(s.dist[i], 1e9f), 0}; });
+        std::vector<Four> charts;
+        for (const Atlas::Chart& c : in.atlas.charts)
+            charts.push_back({c.scale, c.angle, 0, 0});
+        m_charts = list(RGBA32F, std::move(charts));
+    }
+
+    // ---- the stages
+
+    void draw(const PlannedStage& s) {
+        if (s.kind == PlannedStage::Round)
+            return round();
+        if (s.kind == PlannedStage::Contact) {
+            std::vector<Four> marks;
+            for (const Contact& c : in.contacts)
+                marks.push_back({c.centre.x, c.centre.y, c.centre.z, c.radius}), marks.push_back({c.strength, 0, 0, 0});
+            Texture contacts = list(RGBA32F, marks), map = image(R32F, W, H);
+            use("", {{"gl/texelwise.frag"}});
+            set("uContacts", static_cast<int>(in.contacts.size())), set("tContacts", contacts);
+            into({map});
+            coverAll(map);
+            keep(s.map, false);
+            drop(contacts), drop(map);
+            return;
+        }
+        const Material::Impl::Generator& gen = *s.generator;
+        const Vec3 toward = Normalised(DirectionOf(gen, in.options));
+        if (gen.type == "facing") {
+            Texture map = image(R32F, W, H);
+            use("", {{"gl/texelwise.frag"}});
+            const float way[3] = {toward.x, toward.y, toward.z};
+            g.Uniform3fv(at("uWay"), 1, way);
+            set("uContacts", -1), set("uSide", gen.side);
+            into({map});
+            coverAll(map);
+            keep(s.map, false);
+            drop(map);
+        } else if (gen.type == "exposure")
+            exposure(s, toward);
+        else
+            for (const bool neutral : {false, true})
+                if (!neutral || s.neutral == PlannedStage::Again)
+                    gen.type == "scratches" ? scratches(s, neutral) : blur(s, neutral);
+    }
+
+    // The buckets as the shaders have them (gl/buckets.glsl).
+    struct Cells {
+        Texture ends, points, normals;
+        float perCell, radius;
+        uint32_t mask;
+    };
+    Cells cells(Buckets&& b, float radius) {
+        const uint32_t mask = static_cast<uint32_t>(b.ends.size() - 1);
+        return {list(R32UI, std::move(b.ends)), list(RGBA32F, std::move(b.points)), list(RGBA32F, std::move(b.normals)), b.perCell, radius, mask};
+    }
+    void setCells(const Cells& c) {
+        set("tEnds", c.ends), set("tPoints", c.points), set("tPointNormals", c.normals);
+        set("uPerCell", c.perCell), set("uRadius", c.radius), set("uMask", c.mask);
+    }
+    void dropCells(Cells& c) { drop(c.ends), drop(c.points), drop(c.normals); }
+
+    void round() {
+        const auto one = [&](const PointCloud& cloud, float radius, const char* defines, int map, int second) {
+            if (m_layers[2 * map] < 0 && (second < 0 || m_layers[2 * second] < 0))
+                return;
+            const auto &p = cloud.positions(), &n = cloud.normals();
+            Cells c = cells(Hash(p.size(), radius, [&](size_t i, Four& at, Four& normal) {
+                at = {p[i][0], p[i][1], p[i][2], 0}, normal = {n[i][0], n[i][1], n[i][2], 0};
+                return true;
+            }), radius);
+            Texture a = image(R32F, W, H), b = image(R32F, W, H);
+            use(defines, {{"gl/buckets.glsl"}, {"neighbours.glsl"}, {"gl/round.frag"}});
+            setCells(c);
+            into({a, b});
+            coverAll(a, kLongRows);
+            keep(map, false, 0);
+            if (second >= 0)
+                keep(second, false, 1);
+            drop(a), drop(b), dropCells(c);
+        };
+        one(in.points.fine, kEdgeRadius, "", 0, 1);
+        one(in.points.broad, kBroadRadius, "", 2, -1);
+        one(in.scene, kEnclosureRadius, "#define ENCLOSURE\n", 3, -1);
+    }
+
+    void exposure(const PlannedStage& s, const Vec3& toward) {
+        const Material::Impl::Generator& gen = *s.generator;
+        const bool around = gen.direction == "normal";
+        const std::vector<Vec3> ways = RaysOf(toward, around, gen.cone, gen.rays);
+        std::vector<Four> way;
+        for (const Vec3& w : ways)
+            way.push_back({w.x, w.y, w.z, 0});
+        if (!m_nodes.id) {   // (they stay for all the generators)
+            std::vector<Four> nodes, tris;
+            if (in.options.occluders) {
+                for (const Occluders::Node& n : in.options.occluders->nodes()) {
+                    if (n.first >= 1u << 24)
+                        throw Failed("too many triangles");
+                    nodes.push_back({n.lo[0], n.lo[1], n.lo[2], float(n.first)}), nodes.push_back({n.hi[0], n.hi[1], n.hi[2], float(n.count)});
+                }
+                for (const Occluders::Tri& t : in.options.occluders->triangles())
+                    for (const float* v : {t.a, t.e1, t.e2})
+                        tris.push_back({v[0], v[1], v[2], 0});
+            }
+            m_anything = !nodes.empty();
+            m_nodes = list(RGBA32F, std::move(nodes)), m_tris = list(RGBA32F, std::move(tris));
+        }
+        Texture rays = list(RGBA32F, std::move(way)), map = image(R32F, W, H);
+        use("", {{"tree.glsl"}, {"gl/tree_read.glsl"}, {"exposure.glsl"}, {"gl/exposure.frag"}});
+        set("tNodes", m_nodes), set("tTris", m_tris), set("tWays", rays), set("uAnything", m_anything);
+        set("uRays", uint32_t(ways.size())), set("uAround", around);
+        set("uLift", std::max(0.0003f, in.surface.texel * 0.5f)), set("uReach", gen.reach);
+        into({map});
+        coverAll(map, kLongRows);
+        keep(s.map, false);
+        drop(rays), drop(map);
+    }
+
+    // One of the generator's own expression.
+    void useDensity(const PlannedStage& s, bool neutral, std::vector<Part> own) {
+        const gpu::ShaderText text = gpu::WriteExpressionText(s.generator->density, in.params);
+        own.insert(own.begin(), Part{"gl/density.glsl", "float expression_() {\n" + text.body + "}\n"});
+        use(text, std::move(own));
+        set("uNeutral", neutral);
+    }
+
+    void scratches(const PlannedStage& s, bool neutral) {
+        ExprContext once;
+        once.params = in.params.data();
+        const SurfaceMaps& texels = in.surface;
+        const ScratchSet set_ = ScratchesOf(in.seed, s.generator->amount.eval(once).v[0], size_t(W) * H, texels.texel);
+        const size_t rows = (size_t(set_.candidates) + kListWidth - 1) / kListWidth;
+        if (rows > size_t(g.maxSize) || set_.candidates > 1u << 24)
+            throw Failed(std::format("{} scratches", set_.candidates));
+        Texture map = image(R32F, W, H), depth = image(DEPTH_COMPONENT32F, W, H), from, rest;
+        const float none[4] = {0, 0, 0, 0};
+        if (set_.candidates) {
+            from = image(RGBA32F, kListWidth, static_cast<int>(rows)), rest = image(RGBA32F, kListWidth, static_cast<int>(rows));
+            useDensity(s, neutral, {{"scratches.glsl"}, {"gl/strokes.frag"}});
+            set("uStrokes", set_.candidates), set("uStream", set_.stream), set("uSweep", set_.sweep);
+            into({from, rest});
+            coverAll(from, 64);
+        }
+        into({map}, &depth);
+        g.DepthMask(1);
+        g.ClearBufferfv(COLOR, 0, none), g.ClearBufferfv(DEPTH, 0, none);
+        if (set_.candidates) {
+            float scale = 0;
+            for (const Atlas::Chart& c : in.atlas.charts)
+                scale = std::max(scale, c.scale);
+            const int steps = static_cast<int>(0.0391f / texels.texel * scale * 2) + 3;   // (the longest, and the ends)
+            use(g.program("", texts({{"gl/scratches.vert"}}), {{"gl/scratches.frag"}}));
+            set("tFrom", from), set("tRest", rest);
+            g.Enable(DEPTH_TEST), g.DepthFunc(GREATER);
+            g.DrawArraysInstanced(POINTS, 0, steps, static_cast<int>(set_.candidates));
+            g.Disable(DEPTH_TEST);
+        }
+        keep(s.map, neutral);
+        drop(map), drop(depth), drop(from), drop(rest);
+    }
+
+    void blur(const PlannedStage& s, bool neutral) {
+        const SurfaceMaps& t = in.surface;
+        const float radius = std::max(s.generator->radius, t.texel * 0.75f);
+        Cells c = cells(Hash(size_t(W) * H, radius, [&](size_t i, Four& at, Four& normal) {
+            if (t.chart[i] < 0 || t.dist[i] >= kInside)
+                return false;
+            at = {t.position[i][0], t.position[i][1], t.position[i][2], float(i)}, normal = {t.normal[i][0], t.normal[i][1], t.normal[i][2], 0};
+            return true;
+        }), radius);
+        if (size_t(W) * H > 1u << 24)
+            throw Failed("a blur of so many texels");   // (their numbers as floats)
+        Texture values = image(R32F, W, H), a = image(RG32F, W, H), b = image(RG32F, W, H);
+        useDensity(s, neutral, {{"gl/source.frag"}});
+        into({values});
+        coverAll(values, 256);
+        use("", {{"gl/buckets.glsl"}, {"blur.glsl"}, {"gl/blur.frag"}});
+        setCells(c), set("tValues", values);
+        into({a});
+        coverAll(a, kLongRows);
+        for (int ring = 1; ring <= kGutter + 1; ++ring) {
+            use("", {{"gl/gutter.frag"}});
+            set("tValues", a), set("uRing", uint32_t(ring));
+            into({b});
+            coverAll(b);
+            std::swap(a, b);
+        }
+        into({a});
+        keep(s.map, neutral);
+        drop(values), drop(a), drop(b), dropCells(c);
+    }
+
+    // ---- the material, and all to 8 bits
+
+    // Where each image is in the one that is read back.
+    struct Slot {
+        int x = 0, y = 0;
+    };
+    Slot slot(size_t i) const { return {int(i % m_across) * W, int(i / m_across) * H}; }
+
+    // Image `from` (halves, covered where there is a chart): what no chart covers, coarser and coarser (bake.cpp's Fill).
+    void fill(const Texture& from, size_t to, bool srgb) {
+        struct Level {
+            Texture image, covered;
+        };
+        std::vector<Level> levels;
+        for (Texture source = from, covered; source.w > 1 || source.h > 1;) {
+            const int w = (source.w + 1) / 2, h = (source.h + 1) / 2;
+            const Level l{image(RGBA32F, w, h), image(R32F, w, h)};
+            use(levels.empty() ? "#define FIRST\n" : "", {{"gl/smaller.frag"}});
+            set("tSource", source), set("uSize", source.w, source.h);
+            if (!levels.empty())
+                set("tCovered", covered);
+            into({l.image, l.covered});
+            coverAll(l.image);
+            levels.push_back(l);
+            source = l.image, covered = l.covered;
+        }
+        if (levels.empty())
+            return;
+        Texture smaller = levels.back().image;
+        for (size_t i = levels.size() - 1; i-- > 0;) {
+            const Texture filled = image(RGBA32F, levels[i].image.w, levels[i].image.h);
+            use("", {{"gl/fill.frag"}});
+            set("tSmaller", smaller), set("tSource", levels[i].image), set("tCovered", levels[i].covered);
+            into({filled});
+            coverAll(filled);
+            drop(smaller);
+            smaller = filled;
+        }
+        use("#define LAST\n", {{"gl/bytes.glsl"}, {"gl/fill.frag"}});
+        set("tSmaller", smaller), set("uOrigin", slot(to).x, slot(to).y), set("uSrgb", srgb);
+        into({m_out});
+        cover(slot(to).x, slot(to).y, W, H, H);
+        drop(smaller);
+        for (Level& l : levels) {
+            if (m_textures.contains(l.image.id))
+                drop(l.image);
+            drop(l.covered);
+        }
+    }
+
+    Baked finish(const gpu::ShaderText& look) {
+        const bool split = in.options.split, placed = split && in.m.mask.on;
+        enum { Albedo, Rough, Masks, Normal, kOwn };   // then the variant's (of each but Masks), and the placement
+        const size_t images = kOwn + (split ? 4 : 0);
+        m_across = std::min<size_t>(images, size_t(g.maxSize) / W);
+        const size_t down = (images + m_across - 1) / m_across;
+        if (down * H > size_t(g.maxSize))
+            throw Failed(std::format("{} images of {} x {}", images, W, H));
+        m_out = image(RGBA8, int(m_across) * W, int(down) * H);
+        into({m_out});
+        const float none[4] = {0, 0, 0, 0};
+        g.ClearBufferfv(COLOR, 0, none);
+
+        const int band = std::min(H, 256);
+        Texture drawn[4];
+        for (Texture& t : drawn)
+            t = image(RGBA32F, W, band);
+        Texture albedo = image(RGBA16F, W, H), rough = image(RGBA16F, W, H), height = image(R32F, W, H), normal = image(RGBA16F, W, H);
+        const std::vector<Part> body = {{"material.glsl", "void material_() {\n" + look.body + "}\n"}, {"gl/material.frag"}};
+        for (int pass = 0; pass < (split ? 2 : 1); ++pass) {
+            const size_t first = pass ? size_t(kOwn) : 0;
+            for (int y = 0; y < H; y += band) {
+                const int rows = std::min(band, H - y);
+                use(look, body);
+                set("uPass", pass), set("uFirstRow", y);
+                into({drawn[0], drawn[1], drawn[2], drawn[3]});
+                cover(0, 0, W, rows, rows);
+                use("", {{"gl/keep.frag"}});
+                set("tAlbedo", drawn[0]), set("tRough", drawn[1]), set("tMaskHeight", drawn[2]), set("uFirstRow", y);
+                into({albedo, rough, height});
+                cover(0, y, W, rows, rows);
+                use("", {{"gl/bytes.glsl"}, {"gl/bytes.frag"}});
+                into({m_out});
+                const auto bytes = [&](const Texture& from, size_t to, int what, bool srgb) {
+                    const int unit = m_unit;
+                    set("tSource", from), set("uOrigin", slot(to).x, slot(to).y), set("uWhat", what), set("uFirstRow", y), set("uSrgb", srgb);
+                    m_unit = unit;
+                    cover(slot(to).x, slot(to).y + y, W, rows, rows);
+                };
+                bytes(drawn[0], first + Albedo, 0, true);
+                bytes(drawn[1], first + Rough, 0, false);
+                if (!pass)
+                    bytes(drawn[2], Masks, 1, false);
+                else if (placed)
+                    bytes(drawn[3], first + Masks, 2, false);   // (the variant's has no masks: the placement there)
+            }
+            fill(albedo, first + Albedo, true);
+            fill(rough, first + Rough, false);
+            if (in.height) {
+                use("#define HALVES\n", {{"gl/normal.frag"}});
+                set("tHeight", height);
+                into({normal});
+                coverAll(normal);
+                use("", {{"gl/bytes.glsl"}, {"gl/normal.frag"}});
+                const Slot at = slot(first + Normal);
+                set("tHeight", height), set("uOrigin", at.x, at.y), set("uSrgb", false);
+                into({m_out});
+                cover(at.x, at.y, W, H, H);
+                fill(normal, first + Normal, false);
+            }
+        }
+
+        into({m_out});
+        g.ReadBuffer(COLOR_ATTACHMENT0);
+        const size_t N = size_t(W) * H, stride = size_t(m_out.w) * 4;
+        std::vector<uint8_t> bytes(stride * m_out.h);
+        ++s_reads;   // (the only one: all before it stays on the card)
+        g.ReadPixels(0, 0, m_out.w, m_out.h, RGBA, UNSIGNED_BYTE, bytes.data());
+        if (const unsigned e = g.GetError())
+            throw Failed(std::format("GL error {:#x}", e));
+        const auto copy = [&](size_t i, uint8_t* to) {
+            for (int y = 0; y < H; ++y)
+                std::memcpy(to + size_t(y) * W * 4, &bytes[(size_t(slot(i).y) + y) * stride + size_t(slot(i).x) * 4], size_t(W) * 4);
+        };
+        const auto image8 = [&](size_t i) {
+            Image out{in.surface.width, in.surface.height, std::vector<uint8_t>(N * 4)};
+            copy(i, out.rgba.data());
+            return out;
+        };
+        Baked out;
+        out.albedo = image8(Albedo), out.pbr = image8(Rough), out.masks = image8(Masks);
+        if (in.height)
+            out.normal = image8(Normal);
+        if (split) {
+            out.variantAlbedo = image8(kOwn + Albedo), out.variantPbr = image8(kOwn + Rough);
+            if (in.height)
+                out.variantNormal = image8(kOwn + Normal);
+        }
+        if (placed) {
+            out.placement.resize(N);
+            copy(kOwn + Masks, reinterpret_cast<uint8_t*>(out.placement.data()));
+        }
+        return out;
+    }
+
+    static constexpr int kSpare = 15;       // the texture unit nothing is drawn from
+    static constexpr int kLongRows = 64;    // of a stage that looks at a lot round each texel
+
+    Context& g;
+    const Input& in;
+    const int W, H;
+    unsigned m_framebuffer = 0, m_attached = 0, m_program = 0;
+    int m_unit = 0;
+    std::set<unsigned> m_textures;
+    Texture m_position, m_normal, m_uv, m_charts, m_maps, m_nodes, m_tris, m_out;
+    bool m_anything = false;
+    std::vector<int> m_layers;      // each map's layer, and its layer with the placement neutral (-1: 0 everywhere)
+    std::vector<char> m_drawn;      // stages
+    size_t m_across = 1;            // images in a row of m_out
+};
+
+} // namespace
+
+bool Ready() { return bool(Lease()); }
+
+bool Can(const PlannedStage& stage) {
+    return stage.kind != PlannedStage::Drawn || (stage.generator->type != "flow" && stage.generator->type != "flecks");
+}
+
+std::optional<Baked> Bake(const Input& in) {
+    const Lease context;
+    if (!context)
+        return std::nullopt;
+    for (int i = 0; i < 100 && (*context).GetError(); ++i) {
+        // (what the host left; a lost context gives an error once)
+    }
+    try {
+        Baked out = Bakery(*context, in).bake();
+        ++s_bakes;
+        return out;
+    } catch (const std::runtime_error& e) {
+        static std::set<std::string> said;   // (once a material and reason)
+        if (said.insert(in.m.name + e.what()).second)
+            std::fprintf(stderr, "patina: %s baked on the CPU: %s\n", in.m.name.c_str(), e.what());
+        return std::nullopt;
+    }
+}
+
+uint64_t Bakes() { return s_bakes; }
+uint64_t Reads() { return s_reads; }
+
+} // namespace patina::gl

@@ -138,7 +138,7 @@ int main(int argc, char** argv) {
         if (!(ls >> name >> path >> texel >> uvScale >> follows >> texture))
             continue;
         for (auto& row : pose.r)
-            for (double& v : row)
+            for (float& v : row)
                 ls >> v;
         ls >> pose.scale >> pose.t.x >> pose.t.y >> pose.t.z;
         patina::Mesh mesh;

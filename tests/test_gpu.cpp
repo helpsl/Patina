@@ -2,9 +2,8 @@
 // or several at once; and each way it can fail leaves the part to the CPU. 77: no device to test.
 //   patina_gpu_tests [gpu-bvh] [folder of materials]
 
+#include "baked_part.hpp"
 #include "gpu/gpu.hpp"
-
-#include <patina/patina.h>
 
 #include <algorithm>
 #include <array>
@@ -14,119 +13,11 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <cmath>
 #include <thread>
 #include <vector>
 
 namespace {
-
-int g_failures = 0;
-
-#define CHECK(cond)                                                                 \
-    do {                                                                            \
-        if (!(cond)) {                                                              \
-            std::fprintf(stderr, "CHECK FAILED: %s (%s:%d)\n", #cond, __FILE__, __LINE__); \
-            ++g_failures;                                                           \
-        }                                                                           \
-    } while (0)
-
-void Use(const char* device) {
-#ifdef _WIN32
-    _putenv_s("PATINA_DEVICE", device);
-#else
-    setenv("PATINA_DEVICE", device, 1);
-#endif
-}
-
-// A block with a smaller one standing on it (edges, a crease, one face near another), 0.2 m across.
-struct Part {
-    std::vector<float> positions, normals, uvs;
-    std::vector<uint32_t> indices, faces;
-    void box(std::array<float, 3> lo, std::array<float, 3> hi) {
-        for (int axis = 0; axis < 3; ++axis)
-            for (int sign = 0; sign < 2; ++sign) {
-                const int u = (axis + 1) % 3, v = (axis + 2) % 3;
-                const uint32_t base = uint32_t(positions.size() / 3);
-                for (int k = 0; k < 4; ++k) {
-                    float p[3], n[3] = {0, 0, 0};
-                    p[axis] = sign ? hi[axis] : lo[axis];
-                    p[u] = k == 1 || k == 2 ? hi[u] : lo[u];
-                    p[v] = k >= 2 ? hi[v] : lo[v];
-                    n[axis] = sign ? 1.f : -1.f;
-                    positions.insert(positions.end(), p, p + 3);
-                    normals.insert(normals.end(), n, n + 3);
-                    uvs.insert(uvs.end(), {p[u] - lo[u], p[v] - lo[v]});
-                }
-                faces.insert(faces.end(), {uint32_t(indices.size()), 6});
-                const uint32_t b = sign ? 1 : 2, c = sign ? 2 : 1;
-                indices.insert(indices.end(), {base, base + b, base + c, base, base + (sign ? 2 : 3), base + (sign ? 3 : 2)});
-            }
-    }
-    Part() {
-        box({0, 0, 0}, {0.2f, 0.12f, 0.06f});
-        box({0.05f, 0.03f, 0.06f}, {0.11f, 0.08f, 0.1f});
-    }
-};
-
-struct Baked {
-    std::unique_ptr<PatinaBaked, void (*)(PatinaBaked*)> baked{nullptr, patina_baked_free};
-    std::string error;
-    PatinaImage image(int kind) const { return patina_baked_image(baked.get(), kind); }
-};
-Baked Bake(const std::string& smart, const std::string& dir, int mode, const char* name = "gpu_test") {
-    static const Part part;
-    static const PatinaContact contact{{0.15, 0.1, 0.05}, 0.05, 0.9};
-    PatinaPartDesc d{};
-    d.name = name;
-    d.mesh = {part.positions.data(), part.normals.data(), part.uvs.data(), uint32_t(part.positions.size() / 3),
-              part.indices.data(), uint32_t(part.indices.size()), part.faces.data(), uint32_t(part.faces.size() / 2)};
-    for (int i = 0; i < 9; i += 4)
-        d.pose.rotation[i] = 1;
-    d.pose.scale = 1;
-    d.smart = smart.c_str();
-    d.materialDir = dir.c_str();
-    d.mode = mode;
-    d.contacts = &contact, d.contactCount = 1;
-    char error[512] = "";
-    Baked out;
-    out.baked.reset(patina_bake_part(&d, error, sizeof error));
-    out.error = error;
-    return out;
-}
-
-bool Same(const Baked& a, const Baked& b) {
-    for (int kind = PATINA_ALBEDO; kind <= PATINA_PLACEMENT_MASK; ++kind) {
-        const PatinaImage x = a.image(kind), y = b.image(kind);
-        if (x.width != y.width || x.height != y.height || !x.rgba != !y.rgba ||
-            (x.rgba && !std::equal(x.rgba, x.rgba + size_t(x.width) * x.height * 4, y.rgba)))
-            return false;
-    }
-    return true;
-}
-
-// Nearly every texel within 1 of 255; a few hundredths of a thousandth may fall the other side of a border (a grain's, a layer's).
-void Compare(const std::string& name, int mode, const Baked& cpu, const Baked& gpu) {
-    for (int kind = PATINA_ALBEDO; kind <= PATINA_PLACEMENT_MASK; ++kind) {
-        const PatinaImage a = cpu.image(kind), b = gpu.image(kind);
-        CHECK(a.width == b.width && a.height == b.height && !a.rgba == !b.rgba);
-        if (!a.rgba || !b.rgba || a.width != b.width || a.height != b.height)
-            continue;
-        const size_t n = size_t(a.width) * a.height;
-        size_t over = 0;
-        int worst = 0;
-        for (size_t i = 0; i < n; ++i) {
-            int d = 0;
-            for (int c = 0; c < 4; ++c)
-                d = std::max(d, std::abs(int(a.rgba[4 * i + c]) - int(b.rgba[4 * i + c])));
-            worst = std::max(worst, d);
-            over += d > 1;
-        }
-        if (over * 5000 > n) {
-            std::fprintf(stderr, "%s, mode %d, image %d: %zu of %zu texels differ by more than 1, by up to %d\n", name.c_str(), mode, kind,
-                         over, n, worst);
-            ++g_failures;
-        }
-    }
-}
 
 } // namespace
 
@@ -149,6 +40,8 @@ int main(int argc, char** argv) {
                 if (f.path().extension() == ".json")
                     materials.push_back({f.path().filename().string(), dir});
     const auto smart = [](const std::string& material) { return "{\"material\": \"" + material + "\", \"texel\": 0.001, \"normals\": true}"; };
+    // (the same bytes, but where a ray grazes a side: the device's own say which side it is on)
+    const size_t kOne = device == "gpu-bvh" ? size_t(1) << 40 : 50000;
     size_t compared = 0;
     for (const auto& [name, dir] : materials)
         for (const int mode : {PATINA_POSED, PATINA_INTRINSIC, PATINA_SPLIT}) {
@@ -165,9 +58,29 @@ int main(int argc, char** argv) {
                 ++g_failures;
                 continue;
             }
-            Compare(name, mode, cpu, gpu);
+            Compare(name + ", mode " + std::to_string(mode), cpu, gpu, kOne);
             ++compared;
         }
+    // Turned, scaled and far out, on long thin triangles: every product rounded.
+    const Part pipe(48, 0.03f, 0.25f);
+    for (const double far : {0.0, 40.0, 500.0}) {
+        PatinaPose pose{};
+        const double c = std::cos(0.7), s = std::sin(0.7), c2 = std::cos(1.1), s2 = std::sin(1.1);
+        const double turn[9] = {c, -s * c2, s * s2, s, c * c2, -c * s2, 0, s2, c2};
+        std::copy(turn, turn + 9, pose.rotation);
+        pose.scale = 1.3;
+        pose.translation[0] = far, pose.translation[1] = 0.1, pose.translation[2] = -far / 3;
+        for (const char* material : {"worn_paint", "scorched_tps", "fabric", "runs.json"})
+            for (const int mode : {PATINA_POSED, PATINA_SPLIT}) {
+                Use("cpu");
+                const Baked cpu = Bake(smart(material), PATINA_TEST_DIR, mode, "pipe", &pipe, &pose);
+                Use(device.c_str());
+                const Baked gpu = Bake(smart(material), PATINA_TEST_DIR, mode, "pipe", &pipe, &pose);
+                CHECK(cpu.baked && gpu.baked);
+                if (cpu.baked && gpu.baked)
+                    Compare(std::string("a pipe of ") + material + " " + std::to_string(int(far)) + " m out, mode " + std::to_string(mode), cpu, gpu, kOne);
+            }
+    }
 
     // Several at once, and after the memory was given back: the same bytes.
     const std::string paint = smart("worn_paint");
@@ -201,27 +114,34 @@ int main(int argc, char** argv) {
     using patina::gpu::Failure;
     Use("cpu");
     const Baked cpu = Bake(paint, "", PATINA_SPLIT);
-    CHECK(!Same(first, cpu));   // (or the checks below tell nothing)
-    const Baked otherCpu = Bake(paint, "", PATINA_SPLIT, "another");
+    Compare("worn_paint", cpu, first, kOne);
     Use(device.c_str());
-    const Baked other = Bake(paint, "", PATINA_SPLIT, "another");
-    CHECK(!Same(other, otherCpu));
+    // (who baked it, by the device's own count)
+    const auto byDevice = [&](const char* name = nullptr) {
+        const uint64_t before = patina::gpu::BakesDone();
+        const Baked b = name ? Bake(paint, "", PATINA_SPLIT, name) : Bake(paint, "", PATINA_SPLIT);
+        CHECK(b.baked);
+        const bool device = patina::gpu::BakesDone() == before + 1;
+        CHECK(name || Same(b, device ? first : cpu));
+        return device;
+    };
+    CHECK(byDevice() && byDevice("another"));
     for (const Failure f : {Failure::NoDevice, Failure::Lost, Failure::Slow, Failure::Memory}) {
         patina::gpu::FailNext(f);
         Use(device.c_str());
         CHECK(!Bake(paint, "", PATINA_SPLIT).baked);
         patina::gpu::FailNext(f);
         Use("");
-        CHECK(Same(cpu, Bake(paint, "", PATINA_SPLIT)));
-        const Baked next = Bake(paint, "", PATINA_SPLIT);
+        CHECK(!byDevice());
         // (no device: not looked for again; the part that failed it by itself: the CPU's from then on, and no other)
-        CHECK(Same(f == Failure::Memory ? first : cpu, next));
-        CHECK(Same(f == Failure::NoDevice ? otherCpu : other, Bake(paint, "", PATINA_SPLIT, "another")));
+        CHECK(byDevice() == (f == Failure::Memory));
+        CHECK(byDevice("another") == (f != Failure::NoDevice));
     }
     // Lost with several at work: each is the device's all the same, tried again alone; as often as it happens.
     patina::gpu::FailNext(Failure::None);
     for (int round = 0; round < 8; ++round) {
         patina::gpu::FailNext(Failure::LostTogether, false);
+        const uint64_t before = patina::gpu::BakesDone();
         std::vector<Baked> beside(3);
         std::vector<std::thread> threads;
         for (Baked& b : beside)
@@ -230,31 +150,32 @@ int main(int argc, char** argv) {
             t.join();
         for (const Baked& b : beside)
             CHECK(b.baked && Same(first, b));
+        CHECK(patina::gpu::BakesDone() == before + 3);
     }
     // Parts that each lose it by themselves: the device is given up only where no bake is done between them.
     for (const bool between : {true, false}) {
         patina::gpu::FailNext(Failure::None);
         for (int k = 0; k < 7; ++k) {
             patina::gpu::FailNext(Failure::Lost, false);
-            CHECK(Bake(paint, "", PATINA_SPLIT, ("loses" + std::to_string(k)).c_str()).baked);
+            CHECK(!byDevice(("loses" + std::to_string(k)).c_str()));
             if (between)
-                CHECK(Same(other, Bake(paint, "", PATINA_SPLIT, "another")));
+                CHECK(byDevice("another"));
         }
-        CHECK(Same(between ? other : otherCpu, Bake(paint, "", PATINA_SPLIT, "another")));
+        CHECK(byDevice("another") == between);
     }
     patina::gpu::FailNext(Failure::None);
     patina_shutdown();
     Use(device.c_str());
-    CHECK(Same(first, Bake(paint, "", PATINA_SPLIT)));   // (opened again)
+    CHECK(byDevice());   // (opened again)
     patina_shutdown();
     // Told to keep to the CPU: it does, but for a PATINA_DEVICE that says otherwise.
     patina_use_device(0);
-    CHECK(Same(first, Bake(paint, "", PATINA_SPLIT)));
+    CHECK(byDevice());
     Use("");
     CHECK(patina_bakes_at_once() == 1);
-    CHECK(Same(cpu, Bake(paint, "", PATINA_SPLIT)));
+    CHECK(!byDevice());
     patina_use_device(1);
-    CHECK(Same(first, Bake(paint, "", PATINA_SPLIT)));
+    CHECK(byDevice());
     patina_shutdown();
 
     if (g_failures) {

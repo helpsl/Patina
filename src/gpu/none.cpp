@@ -9,6 +9,8 @@ void UseDevice(bool) { }
 void ReleaseMemory() { }
 void Close() { }
 uint32_t BakesAtOnce() { return 1; }
-void FailNext(Failure) { }
+void FailNext(Failure, bool) { }
+void DispatchGroups(uint32_t) { }
+uint64_t BakesDone() { return 0; }
 
 } // namespace patina::gpu

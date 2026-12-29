@@ -1,0 +1,74 @@
+// A texel's look, from the body written of the material (`material_`): shared by Vulkan (material.comp) and WebGL2
+// (src/gl/material.frag).
+struct Look {
+    vec4 albedo;    // and the mask's noise
+    vec4 rough;     // detail, roughness, metalness, detail
+    vec3 mask;
+    float height;
+};
+Look oLook;
+float oPlacement;
+// What the written body gives, by number.
+void out1_(const int what, const float v) {
+    switch (what) {
+    case 0: oLook.albedo.w = v; break;
+    case 1: oLook.rough.x = v; break;
+    case 2: oLook.rough.y = v; break;
+    case 3: oLook.rough.z = v; break;
+    case 4: oLook.rough.w = v; break;
+    case 5: oLook.height = v; break;
+    case 6: oPlacement = v; break;
+    case 7: oLook.mask.x = v; break;
+    case 8: oLook.mask.y = v; break;
+    case 9: oLook.mask.z = v; break;
+    }
+}
+void out3_(const vec3 v) { oLook.albedo.xyz = v; }
+void material_();
+
+// A step across the texel along one of the atlas's axes, on the solid.
+vec3 Across(uint idx, uint by, bool hasBefore, bool hasAfter) {
+    const int chart = ChartOf(idx);
+    const bool before = hasBefore && ChartOf(idx - by) == chart, after = hasAfter && ChartOf(idx + by) == chart;
+    if (!before && !after)
+        return vec3(0);
+    const vec3 a = vec3(PositionOf(before ? idx - by : idx)), b = vec3(PositionOf(after ? idx + by : idx));
+    return (b - a) * (before && after ? 0.5 : 1.0);
+}
+
+Look cLooks[2];
+float cPlacement;
+// The look of texel `idx` (at `at`) in passes from..to - 1: 0 as the part is by itself (with a split), 1 where it is placed.
+void WorkOut(uint idx, uvec2 at, int from, int to) {
+    Here(idx);
+    const int n = int(P.samples);
+    cTexel = Div(cTexel, float(n));   // (the share one sample covers)
+    const vec3 centre = cPosition;
+    vec3 dx = vec3(0), dy = vec3(0);
+    if (n > 1) {
+        dx = Across(idx, 1u, at.x > 0u, at.x + 1u < P.width);
+        dy = Across(idx, P.width, at.y > 0u, at.y + 1u < P.height2);
+    }
+    cLooks[0] = cLooks[1] = Look(vec4(0), vec4(0), vec3(0), 0.0);
+    cPlacement = 0.0;
+    // (the placement mask's let is the centre's)
+    for (int s = P.maskOn != 0u && n > 1 ? -1 : 0; s < n * n; ++s) {
+        cPosition = s < 0 || n == 1 ? centre : centre + dx * (Div(float(s % n) + 0.5, float(n)) - 0.5) + dy * (Div(float(s / n) + 0.5, float(n)) - 0.5);
+        Noises();
+        for (int pass = from; pass < to; ++pass) {
+            cNeutral = P.split != 0u && pass == 0;
+            oLook = Look(vec4(0, 0, 0, 1), vec4(1, 1, 0, 1), vec3(0), 0.0);
+            oPlacement = 0.0;
+            material_();
+            if (s < 0 || n == 1)
+                cPlacement = oPlacement;
+            if (s < 0)
+                continue;
+            float share = Div(1.0, float(n * n));
+            cLooks[pass].albedo += share * oLook.albedo;
+            cLooks[pass].rough += share * oLook.rough;
+            cLooks[pass].mask += share * oLook.mask;
+            cLooks[pass].height += share * oLook.height;
+        }
+    }
+}

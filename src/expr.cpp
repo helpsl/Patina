@@ -1,6 +1,6 @@
 #include "expr_program.hpp"
 
-#include "noise.hpp"
+#include "shared_shaders.hpp"
 #include "surface.hpp"
 
 #include <cctype>
@@ -41,7 +41,7 @@ constexpr FnInfo kFunctions[] = {
     {"atan2", Node::Atan2, 2, 2},
     // rand(x, salt): a value 0..1 of its own for each whole number (floor(x))
     {"rand", Node::Rand, 2, 2},
-    // layers(z, thickness, vary, salt): layers laid one on another along z (Layers, noise.hpp), as
+    // layers(z, thickness, vary, salt): layers laid one on another along z (LayerAt, noise.glsl), as
     // (index, how far up it 0..1, its thickness)
     {"layers", Node::Layers, 4, 4},
     // noise(p, frequency, octaves, salt): fbm at p
@@ -50,7 +50,7 @@ constexpr FnInfo kFunctions[] = {
     // where the texels can't hold it (as fbm's octaves): what a sine drawn directly turns into moire
     {"wave", Node::Wave, 4, 4},
     // grains(p, size, salt [, start [, sx, sy, sz, facet]]): crystals or cells grown until they meet
-    // (Grains, noise.hpp), as (edge, time, id); grainPoint(the same): p from the nucleus of the grain
+    // (GrainAt, noise.glsl), as (edge, time, id); grainPoint(the same): p from the nucleus of the grain
     // it is in, along the grain's own axes
     {"grains", Node::Grains, 3, 8},
     {"grainPoint", Node::GrainPoint, 3, 8},
@@ -296,29 +296,47 @@ private:
     size_t m_at = 0;
 };
 
-inline double At(const Val& v, int k) { return v.v[v.n == 1 ? 0 : k]; }
+inline float At(const Val& v, int k) { return v.v[v.n == 1 ? 0 : k]; }
 
 } // namespace
 
 namespace {
 
+using shared::vec3;
+
+vec3 At3(const Val& v) { return {v.v[0], v.v[1], v.v[2]}; }
+void Put(Val& out, const vec3& v) { out.v[0] = v.x, out.v[1] = v.y, out.v[2] = v.z; }
+uint64_t Whole(const Val& v) { return static_cast<uint64_t>(v.v[0]); }
+
+// (nodes.glsl's StockTurned)
+vec3 StockTurned(const StockFrame& s, const vec3& v) {
+    const float* t = s.turn;
+    return {t[0] * v.x + t[1] * v.y + t[2] * v.z, t[3] * v.x + t[4] * v.y + t[5] * v.z, t[6] * v.x + t[7] * v.y + t[8] * v.z};
+}
+
+// Metres a texel, the share one sample covers (0: no texel).
+float TexelOf(const ExprContext& c) {
+    const int chart = c.maps && !c.maps->chartTexel.empty() ? c.maps->chart[c.index] : -1;
+    return chart >= 0 ? c.maps->chartTexel[chart] / static_cast<float>(c.samples) : 0.0f;
+}
+
 // grains and grainPoint of the same arguments: one search.
-Grain GrainsOnce(const Vec3& p, double size, uint64_t seed, const GrainShape& s) {
+shared::Grain GrainsOnce(const vec3& p, float size, uint64_t seed, float start, const vec3& speed, float facet) {
     struct Last {
-        double in[9];
-        uint64_t seed;
-        Grain out;
+        float in[9] = {};
+        uint64_t seed = 0;
+        shared::Grain out{vec3(0, 0, 0), vec3(0, 0, 0)};
     };
-    static thread_local Last last[8] = {};
+    static thread_local Last last[8];
     static thread_local unsigned next = 0;
-    const double in[9] = {p.x, p.y, p.z, size, s.start, s.speed.x, s.speed.y, s.speed.z, s.turned ? 2 + s.facet : 0};
+    const float in[9] = {p.x, p.y, p.z, size, start, speed.x, speed.y, speed.z, facet};
     for (const Last& l : last)
         if (l.seed == seed && std::equal(in, in + 9, l.in))
             return l.out;
     Last& l = last[next++ % 8];
     std::copy(in, in + 9, l.in);
     l.seed = seed;
-    return l.out = Grains(p, size, seed, s);
+    return l.out = shared::GrainAt(p, size, seed, start, speed, facet);
 }
 
 constexpr size_t kSlots = 128; // on the stack; a longer expression gets a vector
@@ -331,7 +349,7 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot, size_t first =
         out.n = n.size;
         switch (n.kind) {
         case Node::Const:
-            out.v[0] = n.value;
+            out.v[0] = static_cast<float>(n.value);
             continue;
         case Node::Param:
             out = c.params[n.index];
@@ -340,17 +358,17 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot, size_t first =
             out.v[0] = c.mapValues ? (*c.mapValues[n.index])[c.index] : c.maps->maps[n.index].values[c.index];
             continue;
         case Node::Position:
-            out.v[0] = c.position.x, out.v[1] = c.position.y, out.v[2] = c.position.z;
+            Put(out, c.position);
             continue;
         case Node::Normal:
-            out.v[0] = c.normal.x, out.v[1] = c.normal.y, out.v[2] = c.normal.z;
+            Put(out, c.normal);
             continue;
         case Node::Stock:
-        case Node::StockNormal: {
-            const Vec3 v = n.kind == Node::Stock ? c.stock->point(c.position) : c.stock->direction(c.normal);
-            out.v[0] = v.x, out.v[1] = v.y, out.v[2] = v.z;
+            Put(out, c.stock->at + StockTurned(*c.stock, c.position - c.stock->from) * c.stock->scale);
             continue;
-        }
+        case Node::StockNormal:
+            Put(out, StockTurned(*c.stock, c.normal));
+            continue;
         case Node::Uv:
             out.v[0] = c.maps->uv[c.index][0], out.v[1] = c.maps->uv[c.index][1];
             continue;
@@ -372,7 +390,7 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot, size_t first =
         case Node::Div: {
             const Val &a = slot[arg[0]], &b = slot[arg[1]];
             for (int k = 0; k < out.n; ++k) {
-                const double x = At(a, k), y = At(b, k);
+                const float x = At(a, k), y = At(b, k);
                 out.v[k] = n.kind == Node::Add ? x + y : n.kind == Node::Sub ? x - y : n.kind == Node::Mul ? x * y : x / y;
             }
             continue;
@@ -387,82 +405,60 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot, size_t first =
         auto a = [&](int j) -> const Val& { return slot[arg[j]]; };
         switch (n.fn) {
         case Node::Fbm: {
-            Vec3 p = c.position;
-            double stretch = 1;
+            vec3 p = c.position;
+            float texel = TexelOf(c);
             if (n.argCount == 6) {
-                p = {p.x * a(3).v[0], p.y * a(4).v[0], p.z * a(5).v[0]};
-                stretch = std::max({std::abs(a(3).v[0]), std::abs(a(4).v[0]), std::abs(a(5).v[0])});
+                const vec3 scale(a(3).v[0], a(4).v[0], a(5).v[0]);
+                p = p * scale;
+                texel /= std::max(std::max(std::abs(scale.x), std::abs(scale.y)), std::abs(scale.z));
             }
-            const int chart = c.maps && !c.maps->chartTexel.empty() ? c.maps->chart[c.index] : -1;
-            const double texel = chart >= 0 ? c.maps->chartTexel[chart] * c.sample / stretch : 0;
-            out.v[0] = Fbm(p, a(0).v[0], static_cast<int>(a(1).v[0]), c.seed ^ static_cast<uint64_t>(a(2).v[0]), texel);
+            out.v[0] = shared::Fbm(p, a(0).v[0], static_cast<int>(a(1).v[0]), c.seed ^ Whole(a(2)), texel);
             continue;
         }
-        case Node::Specks:
-            out.v[1] = 0;
-            out.v[0] = Specks(c.position, a(0).v[0], a(1).v[0], c.seed ^ static_cast<uint64_t>(a(2).v[0]), out.v[1]);
+        case Node::Specks: {
+            const shared::vec2 v = shared::Specks(c.position, a(0).v[0], a(1).v[0], c.seed ^ Whole(a(2)));
+            out.v[0] = v.x, out.v[1] = v.y;
             continue;
+        }
         case Node::Vec:
             for (int k = 0; k < 3; ++k)
                 out.v[k] = a(k).v[0];
             continue;
         case Node::Dot:
-            out.v[0] = a(0).v[0] * a(1).v[0] + a(0).v[1] * a(1).v[1] + a(0).v[2] * a(1).v[2];
+            out.v[0] = shared::Dot(At3(a(0)), At3(a(1)));
             continue;
         case Node::Atan2:
-            out.v[0] = std::atan2(a(0).v[0], a(1).v[0]);
+            out.v[0] = shared::Atan2(a(0).v[0], a(1).v[0]);
             continue;
         case Node::Rand:
-            out.v[0] = Lattice(static_cast<int64_t>(std::floor(a(0).v[0])), 0, 0, Mix64(static_cast<uint64_t>(a(1).v[0])));
+            out.v[0] = shared::RandAt(a(0).v[0], Mix64(Whole(a(1))));
             continue;
-        case Node::Layers: {
-            const Layer l = LayerAt(a(0).v[0], a(1).v[0], a(2).v[0], Mix64(static_cast<uint64_t>(a(3).v[0])));
-            out.v[0] = l.index, out.v[1] = l.up, out.v[2] = l.thickness;
+        case Node::Layers:
+            Put(out, shared::LayerAt(a(0).v[0], a(1).v[0], a(2).v[0], Mix64(Whole(a(3)))));
             continue;
-        }
-        case Node::Noise: {
-            const int chart = c.maps && !c.maps->chartTexel.empty() ? c.maps->chart[c.index] : -1;
-            // turned first: the lattice's planes along no face a block is likely cut to
-            const double x = a(0).v[0], y = a(0).v[1], z = a(0).v[2];
-            const Vec3 q = {0.36 * x + 0.48 * y - 0.8 * z, -0.8 * x + 0.6 * y, 0.48 * x + 0.64 * y + 0.6 * z};
-            out.v[0] = Fbm(q, a(1).v[0], static_cast<int>(a(2).v[0]),
-                           Mix64(static_cast<uint64_t>(a(3).v[0])), chart >= 0 ? c.maps->chartTexel[chart] * c.sample : 0);
+        case Node::Noise:
+            out.v[0] = shared::SolidNoise(At3(a(0)), a(1).v[0], static_cast<int>(a(2).v[0]), Whole(a(3)), TexelOf(c));
             continue;
-        }
-        case Node::Wave: {
-            const Vec3 f = {a(1).v[0], a(2).v[0], a(3).v[0]};
-            const int chart = c.maps && !c.maps->chartTexel.empty() ? c.maps->chart[c.index] : -1;
-            const double texel = chart >= 0 ? c.maps->chartTexel[chart] * c.sample : 0;
-            // the cycles met along the surface: straight into it there are none
-            const double into = f.x * c.normal.x + f.y * c.normal.y + f.z * c.normal.z;
-            const double along = std::sqrt(std::max(0.0, f.x * f.x + f.y * f.y + f.z * f.z - into * into));
-            const double keep = texel > 0 && along > 0 ? std::clamp((1 / (along * texel) - 2) / 2, 0.0, 1.0) : 1.0;
-            out.v[0] = keep > 0 ? keep * std::cos(6.283185307179586 * (a(0).v[0] * f.x + a(0).v[1] * f.y + a(0).v[2] * f.z)) : 0.0;
+        case Node::Wave:
+            out.v[0] = shared::WaveAt(At3(a(0)), {a(1).v[0], a(2).v[0], a(3).v[0]}, c.normal, TexelOf(c));
             continue;
-        }
         case Node::Grains:
         case Node::GrainPoint: {
-            GrainShape shape;
-            if (n.argCount > 3)
-                shape.start = a(3).v[0];
-            if (n.argCount > 4)
-                shape.speed = {a(4).v[0], a(5).v[0], a(6).v[0]}, shape.facet = a(7).v[0], shape.turned = true;
-            const Grain g = GrainsOnce({a(0).v[0], a(0).v[1], a(0).v[2]}, a(1).v[0], Mix64(static_cast<uint64_t>(a(2).v[0])), shape);
-            if (n.fn == Node::Grains)
-                out.v[0] = g.edge, out.v[1] = g.time, out.v[2] = g.id;
-            else
-                out.v[0] = g.local.x, out.v[1] = g.local.y, out.v[2] = g.local.z;
+            const bool shape = n.argCount > 4;   // (else facet -1: none)
+            const shared::Grain g = GrainsOnce(At3(a(0)), a(1).v[0], Mix64(Whole(a(2))), n.argCount > 3 ? a(3).v[0] : 0.0f,
+                                               shape ? vec3(a(4).v[0], a(5).v[0], a(6).v[0]) : vec3(1, 1, 1), shape ? a(7).v[0] : -1.0f);
+            Put(out, n.fn == Node::Grains ? g.at : g.local);
             continue;
         }
         default:
             break;
         }
         for (int k = 0; k < out.n; ++k) {
-            double& r = out.v[k];
+            float& r = out.v[k];
             switch (n.fn) {
-            case Node::Smooth: r = detail::Smooth(At(a(0), k), At(a(1), k), At(a(2), k)); break;
-            case Node::Mix: r = detail::Mix(At(a(0), k), At(a(1), k), At(a(2), k)); break;
-            case Node::Clamp01: r = detail::Clamp01(At(a(0), k)); break;
+            case Node::Smooth: r = shared::Smooth(At(a(0), k), At(a(1), k), At(a(2), k)); break;
+            case Node::Mix: r = shared::Mix(At(a(0), k), At(a(1), k), At(a(2), k)); break;
+            case Node::Clamp01: r = shared::Clamp01(At(a(0), k)); break;
             case Node::Min:
             case Node::Max:
                 r = At(a(0), k);
@@ -471,10 +467,10 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot, size_t first =
                 break;
             case Node::Abs: r = std::abs(At(a(0), k)); break;
             case Node::Sqrt: r = std::sqrt(At(a(0), k)); break;
-            case Node::Pow: r = std::pow(At(a(0), k), At(a(1), k)); break;
+            case Node::Pow: r = shared::Pow(At(a(0), k), At(a(1), k)); break;
             case Node::Floor: r = std::floor(At(a(0), k)); break;
-            case Node::Sin: r = std::sin(At(a(0), k)); break;
-            case Node::Cos: r = std::cos(At(a(0), k)); break;
+            case Node::Sin: r = shared::Sin(At(a(0), k)); break;
+            case Node::Cos: r = shared::Cos(At(a(0), k)); break;
             default: break;
             }
         }

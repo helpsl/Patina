@@ -15,7 +15,8 @@ using namespace detail;
 
 namespace {
 
-using Point = std::array<double, 2>;
+using Point = std::array<float, 2>;
+constexpr float kQuarter = 1.57079632679f;   // a quarter turn
 
 // The convex hull of points (Andrew's monotone chain), anticlockwise.
 std::vector<Point> Hull(std::vector<Point> p) {
@@ -45,26 +46,25 @@ std::vector<Point> Hull(std::vector<Point> p) {
 // The turn (radians, within +-45 degrees) that puts the points in their
 // smallest box: one of the hull's edges lies along a side of it. 0 unless a
 // turn makes the box clearly smaller (an upright rectangle stays as it is).
-double SmallestBoxTurn(const std::vector<Point>& points) {
+float SmallestBoxTurn(const std::vector<Point>& points) {
     const std::vector<Point> hull = Hull(points);
-    auto area = [&](double a) {
-        const double c = std::cos(a), s = std::sin(a);
-        double u0 = 1e300, u1 = -1e300, v0 = 1e300, v1 = -1e300;
+    auto area = [&](float a) {
+        const float c = shared::Cos(a), s = shared::Sin(a);
+        float u0 = 1e30f, u1 = -1e30f, v0 = 1e30f, v1 = -1e30f;
         for (const Point& q : hull) {
-            const double u = c * q[0] - s * q[1], v = s * q[0] + c * q[1];
+            const float u = c * q[0] - s * q[1], v = s * q[0] + c * q[1];
             u0 = std::min(u0, u), u1 = std::max(u1, u), v0 = std::min(v0, v), v1 = std::max(v1, v);
         }
         return (u1 - u0) * (v1 - v0);
     };
-    double best = 0, bestArea = area(0);
+    float best = 0, bestArea = area(0);
     for (size_t i = 0; i < hull.size(); ++i) {
         const Point& a = hull[i];
         const Point& b = hull[(i + 1) % hull.size()];
-        double turn = -std::atan2(b[1] - a[1], b[0] - a[0]); // that edge along u
-        const double quarter = 1.5707963267948966;
-        turn -= quarter * std::round(turn / quarter);           // within +-45 degrees: a box turned 90 is the same box
-        const double ar = area(turn);
-        if (ar < bestArea * 0.97)
+        float turn = -shared::Atan2(b[1] - a[1], b[0] - a[0]); // that edge along u
+        turn -= kQuarter * std::round(turn / kQuarter);           // within +-45 degrees: a box turned 90 is the same box
+        const float ar = area(turn);
+        if (ar < bestArea * 0.97f)
             best = turn, bestArea = ar;
     }
     return best;
@@ -194,9 +194,9 @@ struct Occupancy {
 
 } // namespace
 
-Atlas LayOut(Mesh& mesh, const Pose& pose, double texelsPerUnit, const LayOutOptions& options) {
+Atlas LayOut(Mesh& mesh, const Pose& pose, float texelsPerUnit, const LayOutOptions& options) {
     const Vec3* focus = options.focus;
-    const double focusRadius = options.focusRadius;
+    const float focusRadius = options.focusRadius;
     const uint32_t maxSize = options.maxSize;
     Atlas atlas;
     // Group each face's triangles by distance band from the focus.
@@ -205,12 +205,12 @@ Atlas LayOut(Mesh& mesh, const Pose& pose, double texelsPerUnit, const LayOutOpt
         int band;
         std::vector<uint32_t> triangles;
         std::vector<uint32_t> vertices;
-        double u0 = 0, v0 = 0, eu = 0, ev = 0; // its patch's corner and extent, graph units
+        float u0 = 0, v0 = 0, eu = 0, ev = 0; //  its patch's corner and extent, graph units
         uint32_t w = 0, h = 0;                 // texels, gutter included
     };
     // and, for a big face, by tiles of its UVs: a band round a whole
     // cylinder would be a ring as long as its circumference.
-    const double tile = 0.6 / pose.scale; // graph units
+    const float tile = 0.6f / pose.scale; // graph units
     std::vector<Group> groups;
     for (uint32_t f = 0; f < mesh.faces.size(); ++f) {
         const Face& face = mesh.faces[f];
@@ -225,10 +225,10 @@ Atlas LayOut(Mesh& mesh, const Pose& pose, double texelsPerUnit, const LayOutOpt
                 const Vec3 c = (pose.point(mesh.vertices[mesh.indices[i]].position) +
                                 pose.point(mesh.vertices[mesh.indices[i + 1]].position) +
                                 pose.point(mesh.vertices[mesh.indices[i + 2]].position)) *
-                               (1.0 / 3);
-                const double d = Length(c - *focus);
-                if (d > focusRadius)
-                    band = static_cast<int>(std::ceil(std::log2(d / focusRadius)));
+                               (1.0f / 3);
+                const float d = Length(c - *focus);
+                for (float r = focusRadius; d > r && band < 5; r *= 2)
+                    ++band;
                 // turned away from the focus: seen, if at all, from somewhere else (the
                 // walk-round camera), or never (a liner's back, against the hull)
                 const Vec3 n = pose.direction(tv[0]->normal) + pose.direction(tv[1]->normal) + pose.direction(tv[2]->normal);
@@ -268,12 +268,12 @@ Atlas LayOut(Mesh& mesh, const Pose& pose, double texelsPerUnit, const LayOutOpt
             }
         std::sort(verts.begin(), verts.end());
         verts.erase(std::unique(verts.begin(), verts.end()), verts.end());
-        double u0 = std::numeric_limits<double>::max(), v0 = u0, u1 = -u0, v1 = -u0;
+        float u0 = std::numeric_limits<float>::max(), v0 = u0, u1 = -u0, v1 = -u0;
         for (uint32_t i : verts) {
-            u0 = std::min<double>(u0, mesh.vertices[i].uv[0]);
-            u1 = std::max<double>(u1, mesh.vertices[i].uv[0]);
-            v0 = std::min<double>(v0, mesh.vertices[i].uv[1]);
-            v1 = std::max<double>(v1, mesh.vertices[i].uv[1]);
+            u0 = std::min(u0, mesh.vertices[i].uv[0]);
+            u1 = std::max(u1, mesh.vertices[i].uv[0]);
+            v0 = std::min(v0, mesh.vertices[i].uv[1]);
+            v1 = std::max(v1, mesh.vertices[i].uv[1]);
         }
         groups[g].u0 = u0;
         groups[g].v0 = v0;
@@ -292,7 +292,7 @@ Atlas LayOut(Mesh& mesh, const Pose& pose, double texelsPerUnit, const LayOutOpt
     // Each chart turned to its smallest box (or a quarter turn more, if that
     // packs better): its UVs about its first vertex, turned.
     struct Turned {
-        double turn = 0;
+        float turn = 0;
         Point origin{};
     };
     std::vector<Turned> turned(groups.size());
@@ -305,14 +305,14 @@ Atlas LayOut(Mesh& mesh, const Pose& pose, double texelsPerUnit, const LayOutOpt
             turned[g].origin = points.front();
     }
     // A chart's mask and where its UVs land in it (texels), at a density and turn.
-    auto rasterise = [&](size_t g, double k, double turn, Mask& mask, double& u0, double& v0) {
+    auto rasterise = [&](size_t g, float k, float turn, Mask& mask, float& u0, float& v0) {
         const Group& c = groups[g];
-        const double cs = std::cos(turn), sn = std::sin(turn);
+        const float cs = shared::Cos(turn), sn = shared::Sin(turn);
         auto local = [&](uint32_t i) {
-            const double u = mesh.vertices[i].uv[0] - turned[g].origin[0], v = mesh.vertices[i].uv[1] - turned[g].origin[1];
+            const float u = mesh.vertices[i].uv[0] - turned[g].origin[0], v = mesh.vertices[i].uv[1] - turned[g].origin[1];
             return Point{(cs * u - sn * v) * k, (sn * u + cs * v) * k};
         };
-        double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+        float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
         for (uint32_t i : c.vertices) {
             const Point p = local(i);
             x0 = std::min(x0, p[0]), x1 = std::max(x1, p[0]), y0 = std::min(y0, p[1]), y1 = std::max(y1, p[1]);
@@ -320,38 +320,34 @@ Atlas LayOut(Mesh& mesh, const Pose& pose, double texelsPerUnit, const LayOutOpt
         // texel coordinates: the box's corner kPadding in from the mask's
         u0 = kPadding - x0, v0 = kPadding - y0;
         mask = {};
-        mask.w = static_cast<uint32_t>(std::floor(x1 - x0 + 2 * kPadding + 0.5)) + 1;
-        mask.h = static_cast<uint32_t>(std::floor(y1 - y0 + 2 * kPadding + 0.5)) + 1;
+        mask.w = static_cast<uint32_t>(std::floor(x1 - x0 + 2 * kPadding + 0.5f)) + 1;
+        mask.h = static_cast<uint32_t>(std::floor(y1 - y0 + 2 * kPadding + 0.5f)) + 1;
         std::vector<uint8_t> cover(size_t(mask.w) * mask.h, 0);
-        const double reach = kPadding + 0.5;
+        const float reach = kPadding + 0.5f;
         for (uint32_t t : c.triangles) {
-            double tp[3][2];
-            for (int j = 0; j < 3; ++j) {
+            const auto corner = [&](int j) {
                 const Point p = local(mesh.indices[t + j]);
-                tp[j][0] = p[0] + u0, tp[j][1] = p[1] + v0;
-            }
-            const int bx0 = std::max(0, static_cast<int>(std::floor(std::min({tp[0][0], tp[1][0], tp[2][0]}) - reach)));
-            const int bx1 = std::min<int>(mask.w - 1, static_cast<int>(std::ceil(std::max({tp[0][0], tp[1][0], tp[2][0]}) + reach)));
-            const int by0 = std::max(0, static_cast<int>(std::floor(std::min({tp[0][1], tp[1][1], tp[2][1]}) - reach)));
-            const int by1 = std::min<int>(mask.h - 1, static_cast<int>(std::ceil(std::max({tp[0][1], tp[1][1], tp[2][1]}) + reach)));
+                return shared::vec2(p[0] + u0, p[1] + v0);
+            };
+            const shared::vec2 tp[3] = {corner(0), corner(1), corner(2)};
+            const int bx0 = std::max(0, static_cast<int>(std::floor(std::min({tp[0].x, tp[1].x, tp[2].x}) - reach)));
+            const int bx1 = std::min<int>(mask.w - 1, static_cast<int>(std::ceil(std::max({tp[0].x, tp[1].x, tp[2].x}) + reach)));
+            const int by0 = std::max(0, static_cast<int>(std::floor(std::min({tp[0].y, tp[1].y, tp[2].y}) - reach)));
+            const int by1 = std::min<int>(mask.h - 1, static_cast<int>(std::ceil(std::max({tp[0].y, tp[1].y, tp[2].y}) + reach)));
             const RowSpan span(tp[0], tp[1], tp[2], reach);
             for (int y = by0; y <= by1; ++y) {
                 uint8_t* row = &cover[size_t(y) * mask.w];
                 // Marks the texel if it is in reach; whether it is well inside that (no rounding decides it).
                 auto deep = [&](int x) {
-                    const double p[2] = {x + 0.5, y + 0.5};
-                    double w[3];
-                    ClosestBarycentric(p, tp[0], tp[1], tp[2], w);
-                    const double qx = w[0] * tp[0][0] + w[1] * tp[1][0] + w[2] * tp[2][0];
-                    const double qy = w[0] * tp[0][1] + w[1] * tp[1][1] + w[2] * tp[2][1];
-                    const double d = std::hypot(qx - p[0], qy - p[1]);
+                    const shared::vec2 c(x + 0.5f, y + 0.5f);
+                    const float d = shared::NearTriangle(tp[0] - c, tp[1] - c, tp[2] - c).apart;
                     if (d <= reach)
                         row[x] = 1;
-                    return d <= reach - 1e-6;
+                    return d <= reach - 0.01f;
                 };
                 // What is in reach of a triangle is convex: between two texels well inside, all are.
                 int from = bx0, to = bx1;
-                span.clip(y + 0.5, from, to);
+                span.clip(y + 0.5f, from, to);
                 while (from <= to && row[from])   // (marked by a triangle before)
                     ++from;
                 while (from <= to && row[to])
@@ -395,18 +391,18 @@ Atlas LayOut(Mesh& mesh, const Pose& pose, double texelsPerUnit, const LayOutOpt
         // both turns of every chart at this density
         struct Candidate {
             Mask mask[2];
-            double u0[2] = {0, 0}, v0[2] = {0, 0};
+            float u0[2] = {0, 0}, v0[2] = {0, 0};
         };
         std::vector<Candidate> cand(groups.size());
-        double area = 0;
+        size_t area = 0;
         uint32_t widest = 0;
         ParallelRows(static_cast<uint32_t>(2 * groups.size()), [&](uint32_t gq) {
             const size_t g = gq / 2, q = gq % 2;
-            const double k = texelsPerUnit * std::ldexp(1.0, -groups[g].band);
-            rasterise(g, k, turned[g].turn + q * 1.5707963267948966, cand[g].mask[q], cand[g].u0[q], cand[g].v0[q]);
+            const float k = texelsPerUnit * std::ldexp(1.0f, -groups[g].band);
+            rasterise(g, k, turned[g].turn + float(q) * kQuarter, cand[g].mask[q], cand[g].u0[q], cand[g].v0[q]);
         });
         for (size_t g = 0; g < groups.size(); ++g) {
-            area += double(cand[g].mask[0].area);
+            area += cand[g].mask[0].area;
             widest = std::max(widest, std::min(cand[g].mask[0].w, cand[g].mask[1].w));
         }
         // the biggest first, in an order fixed by the part alone
@@ -420,10 +416,10 @@ Atlas LayOut(Mesh& mesh, const Pose& pose, double texelsPerUnit, const LayOutOpt
         });
         // A width a little over the square root of what they cover; wider
         // while the packing comes out taller than the cap.
-        uint32_t width = std::max<uint32_t>(widest, static_cast<uint32_t>(std::sqrt(area) * 1.05));
+        uint32_t width = std::max<uint32_t>(widest, static_cast<uint32_t>(std::sqrt(float(area)) * 1.05f));
         width = (width + 7) / 8 * 8;
         bool done = false, placedAll = true;
-        double over = 1; // how much too tall the last packing came out, at the widest
+        float over = 1; // how much too tall the last packing came out, at the widest
         for (int widen = 0; widen < 8 && !done; ++widen) {
             const uint32_t cap = std::max<uint32_t>(maxSize, 2 * width) + 64;
             Occupancy occ(width, cap);
@@ -456,14 +452,14 @@ Atlas LayOut(Mesh& mesh, const Pose& pose, double texelsPerUnit, const LayOutOpt
                     const Group& c = groups[g];
                     const auto [px, py, q] = placed[g];
                     const Mask& m = cand[g].mask[q];
-                    const double k = texelsPerUnit * std::ldexp(1.0, -c.band);
-                    const double turn = turned[g].turn + q * 1.5707963267948966;
-                    const double cs = std::cos(turn), sn = std::sin(turn);
+                    const float k = texelsPerUnit * std::ldexp(1.0f, -c.band);
+                    const float turn = turned[g].turn + float(q) * kQuarter;
+                    const float cs = shared::Cos(turn), sn = shared::Sin(turn);
                     for (uint32_t v : c.vertices) {
                         Vertex& vx = mesh.vertices[v];
-                        const double u = vx.uv[0] - turned[g].origin[0], w = vx.uv[1] - turned[g].origin[1];
-                        vx.uv[0] = static_cast<float>((px + cand[g].u0[q] + (cs * u - sn * w) * k) / width);
-                        vx.uv[1] = static_cast<float>((py + cand[g].v0[q] + (sn * u + cs * w) * k) / height);
+                        const float u = vx.uv[0] - turned[g].origin[0], w = vx.uv[1] - turned[g].origin[1];
+                        vx.uv[0] = (px + cand[g].u0[q] + (cs * u - sn * w) * k) / float(width);
+                        vx.uv[1] = (py + cand[g].v0[q] + (sn * u + cs * w) * k) / float(height);
                     }
                     Atlas::Chart chart;
                     chart.triangles = c.triangles;
@@ -471,25 +467,25 @@ Atlas LayOut(Mesh& mesh, const Pose& pose, double texelsPerUnit, const LayOutOpt
                     chart.y0 = static_cast<int>(py);
                     chart.x1 = chart.x0 + static_cast<int>(m.w);
                     chart.y1 = chart.y0 + static_cast<int>(m.h);
-                    chart.scale = std::ldexp(1.0, -c.band);
+                    chart.scale = std::ldexp(1.0f, -c.band);
                     chart.angle = turn;
                     atlas.charts.push_back(std::move(chart));
                 }
                 done = true;
             } else if (width < maxSize && (all ? height > maxSize : true)) {
-                width = std::min<uint32_t>(maxSize, (static_cast<uint32_t>(width * 1.12) + 7) / 8 * 8);
+                width = std::min<uint32_t>(maxSize, (static_cast<uint32_t>(width * 1.12f) + 7) / 8 * 8);
             } else {
-                over = all ? double(height) / maxSize : 2.0;
+                over = all ? float(height) / maxSize : 2.0f;
                 break;
             }
         }
         if (done)
             return atlas;
         if (attempt >= 48 && !placedAll)
-            over = std::max(over, 1.25);
+            over = std::max(over, 1.25f);
         // At the widest the height goes with the density squared: down by as
         // much as it overflowed (a little more), at least 2 %.
-        texelsPerUnit *= std::min(0.98, 0.99 / (attempt < 24 ? std::sqrt(std::max(over, 1.0)) : std::max(over, 1.0)));
+        texelsPerUnit *= std::min(0.98f, 0.99f / (attempt < 24 ? std::sqrt(std::max(over, 1.0f)) : std::max(over, 1.0f)));
     }
     return atlas;
 }

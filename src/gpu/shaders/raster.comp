@@ -2,44 +2,8 @@
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
 // Where each texel is on the solid (surface.cpp's first step): the nearest triangle's point, normal and face UV.
-// Worked in double, in the CPU's order: the same triangle, the same floats. p0, p1: the tiles' triangles (bin.comp); b: tiles across.
+// p0, p1: the tiles' triangles (bin.comp); b: tiles across.
 TEXELS
-dvec3 Closest(dvec2 p, dvec2 a, dvec2 b, dvec2 c) {
-    // Real-Time Collision Detection, 5.1.5, in 2D (detail.hpp's ClosestBarycentric)
-    precise dvec2 ab = b - a, ac = c - a, ap = p - a;
-    precise double d1 = ab.x * ap.x + ab.y * ap.y, d2 = ac.x * ap.x + ac.y * ap.y;
-    if (d1 <= 0 && d2 <= 0) return dvec3(1, 0, 0);
-    precise dvec2 bp = p - b;
-    precise double d3 = ab.x * bp.x + ab.y * bp.y, d4 = ac.x * bp.x + ac.y * bp.y;
-    if (d3 >= 0 && d4 <= d3) return dvec3(0, 1, 0);
-    precise double vc = d1 * d4 - d3 * d2;
-    if (vc <= 0 && d1 >= 0 && d3 <= 0) {
-        precise double v = d1 / (d1 - d3);
-        precise dvec3 w = dvec3(1 - v, v, 0);
-        return w;
-    }
-    precise dvec2 cp = p - c;
-    precise double d5 = ab.x * cp.x + ab.y * cp.y, d6 = ac.x * cp.x + ac.y * cp.y;
-    if (d6 >= 0 && d5 <= d6) return dvec3(0, 0, 1);
-    precise double vb = d5 * d2 - d1 * d6;
-    if (vb <= 0 && d2 >= 0 && d6 <= 0) {
-        precise double t = d2 / (d2 - d6);
-        precise dvec3 w = dvec3(1 - t, 0, t);
-        return w;
-    }
-    precise double va = d3 * d6 - d5 * d4;
-    if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
-        precise double t = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-        precise dvec3 w = dvec3(0, 1 - t, t);
-        return w;
-    }
-    precise double denom = 1 / (va + vb + vc);
-    precise dvec3 w;
-    w.y = vb * denom;
-    w.z = vc * denom;
-    w.x = 1 - w.y - w.z;
-    return w;
-}
 void main() {
     const uvec2 at = TexelHere();
     if (at.x >= P.width || at.y >= P.height2)
@@ -48,26 +12,22 @@ void main() {
     const uint tile = (at.y / 16) * push.b + at.x / 16;
     U1 ends = U1(push.p0), list = U1(push.p1);
     TriRef tris = TriRef(P.tris);
-    const dvec2 c = dvec2(at) + 0.5lf;
+    const vec2 c = vec2(at) + 0.5;
     float best = 3.402823466e38;
     uint bestTri = kNone, bestChart = kNone;
-    dvec3 bestW = dvec3(0);
+    vec3 w = vec3(0);
     for (uint k = BucketStart(ends, tile); k < ends.v[tile]; ++k) {
         const uint i = list.v[k];
         if (int(at.x) < tris.v[i].x0 || int(at.x) > tris.v[i].x1 || int(at.y) < tris.v[i].y0 || int(at.y) > tris.v[i].y1)
             continue;
-        const double t[6] = tris.v[i].t;
-        const dvec3 w = Closest(c, dvec2(t[0], t[1]), dvec2(t[2], t[3]), dvec2(t[4], t[5]));
-        precise double px = w.x * t[0] + w.y * t[2] + w.z * t[4], py = w.x * t[1] + w.y * t[3] + w.z * t[5];
-        precise double dx = px - c.x, dy = py - c.y;
-        precise double dd = sqrt(dx * dx + dy * dy);
-        const float d = float(dd);
-        if (d > float(kGutter))
+        const float t[6] = tris.v[i].t;
+        const Near near = NearTriangle(vec2(t[0], t[1]) - c, vec2(t[2], t[3]) - c, vec2(t[4], t[5]) - c);
+        if (near.apart > float(kGutter))
             continue;
         // (as near: the first of them in the charts' order)
         const uint chart = tris.v[i].chart;
-        if (d < best || (d == best && (chart < bestChart || (chart == bestChart && i < bestTri))))
-            best = d, bestTri = i, bestChart = chart, bestW = w;
+        if (near.apart < best || (near.apart == best && (chart < bestChart || (chart == bestChart && i < bestTri))))
+            best = near.apart, bestTri = i, bestChart = chart, w = near.weights;
     }
     F1(P.dist).v[idx] = best;
     I1(P.chart).v[idx] = int(bestChart);
@@ -78,20 +38,10 @@ void main() {
         return;
     }
     const TriData q = tris.v[bestTri];
-    precise dvec3 p, n;
-    for (int k = 0; k < 3; ++k) {
-        p[k] = q.p[k] * bestW.x + q.p[3 + k] * bestW.y + q.p[6 + k] * bestW.z;
-        n[k] = q.n[k] * bestW.x + q.n[3 + k] * bestW.y + q.n[6 + k] * bestW.z;
-    }
-    precise double l = sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
-    precise dvec3 unit = n * (1 / l);
-    if (!(l > 0))
-        unit = dvec3(0, 0, 1);
-    precise dvec2 uv = dvec2(0);
+    F3(P.position).v[idx] = Between(vec3(q.p[0], q.p[1], q.p[2]), vec3(q.p[3], q.p[4], q.p[5]), vec3(q.p[6], q.p[7], q.p[8]), w);
+    F3(P.normal).v[idx] = Normalised(Between(vec3(q.n[0], q.n[1], q.n[2]), vec3(q.n[3], q.n[4], q.n[5]), vec3(q.n[6], q.n[7], q.n[8]), w));
+    vec3 uv[3];
     for (int k = 0; k < 3; ++k)
-        uv += bestW[k] * dvec2(F2(P.faceUV).v[U1(P.indices).v[3 * bestTri + k]]);
-    precise dvec2 metres = uv * P.poseScale;
-    F3(P.position).v[idx] = vec3(p);
-    F3(P.normal).v[idx] = vec3(unit);
-    F2(P.uv).v[idx] = vec2(metres);
+        uv[k] = vec3(F2(P.faceUV).v[U1(P.indices).v[3 * bestTri + k]], 0);
+    F2(P.uv).v[idx] = (Between(uv[0], uv[1], uv[2], w) * P.poseScale).xy;
 }

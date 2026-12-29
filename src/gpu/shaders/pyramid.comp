@@ -1,36 +1,25 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
-// An image half the size each way: each texel the mean of its covered four (bake.cpp's Fill). b x c: the source's
+// An image half the size each way: smaller.glsl. b x c: the source's
 // size; p0: it (FROM16: half4), p1: the smaller. p2: which of the source is covered (0: where there is a chart),
 // p3: which of the smaller (0: written already).
 TEXELS
+bool CoveredAt(uint i) { return push.p2 == 0UL ? ChartOf(i) >= 0 : U1(push.p2).v[i] != 0; }
+#ifdef FROM16
+vec4 SourceAt(uint i) { return UnpackHalf(H4(push.p0).v[i]); }
+#else
+vec4 SourceAt(uint i) { return F4(push.p0).v[i]; }
+#endif
+#include "smaller.glsl"
 void main() {
     const uint w = (push.b + 1) / 2, h = (push.c + 1) / 2;
     const uvec2 at = TexelHere();
     if (at.x >= w || at.y >= h)
         return;
-    vec4 sum = vec4(0);
-    float n = 0;
-    for (uint dy = 0; dy < 2; ++dy)
-        for (uint dx = 0; dx < 2; ++dx) {
-            const uvec2 s = at * 2 + uvec2(dx, dy);
-            const uint i = s.y * push.b + s.x;
-            if (s.x >= push.b || s.y >= push.c || (push.p2 == 0UL ? ChartOf(i) < 0 : U1(push.p2).v[i] == 0))
-                continue;
-#ifdef FROM16
-            sum += UnpackHalf(H4(push.p0).v[i]);
-#else
-            sum += F4(push.p0).v[i];
-#endif
-            n += 1;
-        }
+    bool covered;
     const uint i = at.y * w + at.x;
-    // (a third rounded as the CPU's division: a plain one may be a little off, and three halves' mean no half)
-    precise vec4 mean = sum * (n == 3 ? 1.0 / 3 : n == 2 ? 0.5 : n == 4 ? 0.25 : 1.0);
-    if (n == 3)
-        mean = fma(fma(vec4(-3), mean, sum), vec4(1.0 / 3), mean);
-    F4(push.p1).v[i] = n > 0 ? mean : vec4(0);
+    F4(push.p1).v[i] = Smaller(at, push.b, push.c, covered);
     if (push.p3 != 0UL)
-        U1(push.p3).v[i] = n > 0 ? 1 : 0;
+        U1(push.p3).v[i] = covered ? 1 : 0;
 }

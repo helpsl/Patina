@@ -284,15 +284,15 @@ void TestSharedKey() {
     }
     mesh.indices = {0, 1, 2};
     mesh.faces.push_back({0, 3});
-    patina::PointCloud cloud(1.0);
-    cloud.add(mesh, patina::Pose{}, 0.02, 1);
+    patina::PointCloud cloud(1);
+    cloud.add(mesh, patina::Pose{}, 0.02f, 1);
     cloud.build();
-    const patina::Vec3 p{-39.9, 0.9, 0.1};
+    const patina::Vec3 p{-39.9f, 0.9f, 0.1f};
     patina::PointCloud::Bin bin;
-    cloud.gather(p, p, 1.0, p, bin);
+    cloud.gather(p, p, 1, bin);
     size_t gathered = 0, near = 0;
     for (float x : bin.px)
-        gathered += std::abs(x) < 10;   // (the rest pads)
+        gathered += std::abs(x) < 100;   // (the rest pads)
     cloud.near(p, [&](const auto&, const auto&) { ++near; });
     CHECK(cloud.size() > 0);
     CHECK(gathered == cloud.size());
@@ -458,7 +458,7 @@ int main() {
             "debug": ["s", "a", "f"]
         })j");
         CHECK(exposed.reach() == 2);
-        CHECK(worn && worn->reach() == 0.6); // its dust looks 0.6 m up
+        CHECK(worn && worn->reach() == 0.6f); // its dust looks 0.6 m up
         patina::Mesh mesh = Overhang();
         const patina::Pose pose;
         const patina::Atlas atlas = patina::LayOut(mesh, pose, 1 / 0.004);
@@ -515,7 +515,7 @@ int main() {
             "layers": [{"albedo": 0.5}],
             "debug": ["w", "d", "where"]
         })j");
-        CHECK(rainy.reach() == 0.3);
+        CHECK(rainy.reach() == 0.3f);
         patina::Mesh mesh = WallOnFloor();
         const patina::Pose pose;
         const patina::Atlas atlas = patina::LayOut(mesh, pose, 1 / 0.002);
@@ -681,6 +681,36 @@ int main() {
                 std::fprintf(stderr, "patina_part_key: %s\n", error);
             return ok ? std::string(key) : std::string();
         };
+        // What can't be baked: told so, and given no key.
+        {
+            const PatinaContact c{{0, 0, 0}, 0.05, 1};
+            std::vector<float> broken = positions;
+            broken[4] = std::nanf("");
+            auto refused = [&](auto&& change) {
+                PatinaPartDesc part{};
+                part.name = "box";
+                part.mesh = mesh;
+                part.pose = {{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {0, 0, 0}};
+                part.smart = R"j({"material": "worn_paint", "texel": 0.01})j";
+                change(part);
+                char key[65] = "", error[256] = "";
+                const bool keyed = patina_part_key(&part, key, error, sizeof error);
+                PatinaBaked* baked = patina_bake_part(&part, error, sizeof error);
+                patina_baked_free(baked);
+                return !keyed && !baked && error[0];
+            };
+            CHECK(!refused([](PatinaPartDesc&) { }));
+            CHECK(refused([](PatinaPartDesc& p) { p.mesh.faces = nullptr; }));
+            CHECK(refused([&](PatinaPartDesc& p) { p.mesh.positions = broken.data(); }));
+            CHECK(refused([](PatinaPartDesc& p) { p.contactCount = 1; }));
+            CHECK(refused([](PatinaPartDesc& p) { p.pose.scale = 0; }));
+            CHECK(refused([](PatinaPartDesc& p) { p.mode = 9; }));
+            CHECK(!refused([&](PatinaPartDesc& p) { p.contacts = &c, p.contactCount = 1; }));
+            for (const char* smart : {R"j({"texel": 0})j", R"j({"texel": -0.001})j", R"j({"texel": "fine"})j", R"j({"nosuch": 1})j",
+                                      R"j({"paint": ["a", "b", "c"]})j"})
+                CHECK(refused([&](PatinaPartDesc& p) { p.smart = smart; }));
+        }
+
         const std::string near = keyWith(0.09), far = keyWith(5), farther = keyWith(6);
         CHECK(near.size() == 64 && near == keyWith(0.09));
         CHECK(near != keyWith(0.095));

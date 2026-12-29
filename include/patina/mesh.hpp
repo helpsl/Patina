@@ -10,14 +10,23 @@
 namespace patina {
 
 struct Vec3 {
-    double x = 0, y = 0, z = 0;
+    float x = 0, y = 0, z = 0;
+    constexpr Vec3() = default;
+    constexpr Vec3(float x, float y, float z) : x(x), y(y), z(z) { }
 };
+
+inline Vec3 operator+(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline Vec3 operator-(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline Vec3 operator*(Vec3 a, Vec3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
+inline Vec3 operator+(Vec3 a, float b) { return {a.x + b, a.y + b, a.z + b}; }
+inline Vec3 operator-(Vec3 a, float b) { return {a.x - b, a.y - b, a.z - b}; }
+inline Vec3 operator*(Vec3 a, float b) { return {a.x * b, a.y * b, a.z * b}; }
 
 // A mesh's local frame (its own units) to the scene's (metres):
 // p' = R (s p) + t, with a uniform scale s.
 struct Pose {
-    double r[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
-    double scale = 1;
+    float r[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    float scale = 1;
     Vec3 t;
 
     Vec3 point(const float p[3]) const;

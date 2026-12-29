@@ -1,52 +1,17 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
+#include "read.glsl"
+#include "noise.glsl"
 #include "nodes.glsl"
-// The material, texel by texel: its lets, then its layers bottom to top (bake.cpp's step 6).
+#include "keep.glsl"
+#include "material.glsl"
+// The material, texel by texel: its lets, then its layers bottom to top (bake.cpp's step 3).
 TEXELS
-struct Look {
-    vec4 albedo;    // and the mask's noise
-    vec4 rough;     // detail, roughness, metalness, detail
-    vec3 mask;
-    float height;
-};
-Look oLook;
-float oPlacement;
-// What the written body gives, by number.
-void out1_(const int what, const float v) {
-    switch (what) {
-    case 0: oLook.albedo.w = v; break;
-    case 1: oLook.rough.x = v; break;
-    case 2: oLook.rough.y = v; break;
-    case 3: oLook.rough.z = v; break;
-    case 4: oLook.rough.w = v; break;
-    case 5: oLook.height = v; break;
-    case 6: oPlacement = v; break;
-    case 7: oLook.mask.x = v; break;
-    case 8: oLook.mask.y = v; break;
-    case 9: oLook.mask.z = v; break;
-    }
-}
-void out3_(const vec3 v) { oLook.albedo.xyz = v; }
 void material_() { out3_(vec3(KeepNodes())); out1_(0, 1.0); }
 
-uint Byte(float x) { return uint(floor(Clamp01(x) * 255 + 0.5)); }
-float ToSrgb(float c) {
-    c = Clamp01(c);
-    return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1 / 2.4) - 0.055;
-}
 uint Srgb8(vec4 v) { return Byte(ToSrgb(v.x)) | Byte(ToSrgb(v.y)) << 8 | Byte(ToSrgb(v.z)) << 16 | Byte(v.w) << 24; }
 uint Linear8(vec4 v) { return Byte(v.x) | Byte(v.y) << 8 | Byte(v.z) << 16 | Byte(v.w) << 24; }
-
-// A step across the texel along one of the atlas's axes, on the solid.
-dvec3 Across(uint idx, uint by, bool hasBefore, bool hasAfter) {
-    const int chart = ChartOf(idx);
-    const bool before = hasBefore && ChartOf(idx - by) == chart, after = hasAfter && ChartOf(idx + by) == chart;
-    if (!before && !after)
-        return dvec3(0);
-    const dvec3 a = dvec3(PositionOf(before ? idx - by : idx)), b = dvec3(PositionOf(after ? idx + by : idx));
-    return (b - a) * (before && after ? 0.5lf : 1.0lf);
-}
 
 void main() {
     const uvec2 at = TexelHere();
@@ -59,51 +24,21 @@ void main() {
             F1(P.placement).v[idx] = 0;
         return;
     }
-    Here(idx);
     bool reached = false;
     for (uint i = 0; i < P.mapCount; ++i)
-        if ((P.placedMaps >> i & 1) != 0) {
-            const float own = F1(P.maps[i]).v[idx], neutral = P.neutral[i] == 0UL ? 0 : F1(P.neutral[i]).v[idx];
-            reached = reached || own != neutral;
-        }
-    const int n = int(P.samples);
-    const dvec3 centre = cPosition;
-    dvec3 dx = dvec3(0), dy = dvec3(0);
-    if (n > 1)
-        dx = Across(idx, 1, at.x > 0, at.x + 1 < P.width), dy = Across(idx, P.width, at.y > 0, at.y + 1 < P.height2);
-
+        reached = reached || ((P.placedMaps >> i & 1) != 0 && PlacementAt(i, idx));
     // The part's own look first (the placement neutral), then with its placement where that reaches.
-    const bool split = P.split != 0;
-    const int passes = split && reached ? 2 : 1;
-    Look looks[2];
-    float placement = 0;
-    looks[0] = looks[1] = Look(vec4(0), vec4(0), vec3(0), 0);
-    // (the placement mask's let is the centre's)
-    for (int s = P.maskOn != 0 && n > 1 ? -1 : 0; s < n * n; ++s) {
-        cPosition = s < 0 || n == 1 ? centre : centre + dx * ((double(s % n) + 0.5lf) / double(n) - 0.5lf) + dy * ((double(s / n) + 0.5lf) / double(n) - 0.5lf);
-        Noises();
-        for (int pass = 0; pass < passes; ++pass) {
-            cNeutral = split && pass == 0;
-            oLook = Look(vec4(0, 0, 0, 1), vec4(1, 1, 0, 1), vec3(0), 0);
-            oPlacement = 0;
-            material_();
-            if (s < 0 || n == 1)
-                placement = oPlacement;
-            if (s < 0)
-                continue;
-            const float share = 1.0 / float(n * n);
-            looks[pass].albedo += share * oLook.albedo, looks[pass].rough += share * oLook.rough;
-            looks[pass].mask += share * oLook.mask, looks[pass].height += share * oLook.height;
-        }
-    }
-    const uint albedo = Srgb8(looks[0].albedo), rough = Linear8(looks[0].rough);
+    const int passes = P.split != 0 && reached ? 2 : 1;
+    WorkOut(idx, at, 0, passes);
+    float placement = cPlacement;
+    const uint albedo = Srgb8(cLooks[0].albedo), rough = Linear8(cLooks[0].rough);
     U1(P.outAlbedo).v[idx] = albedo;
     U1(P.outRough).v[idx] = rough;
-    U1(P.outMask).v[idx] = Linear8(vec4(looks[0].mask, 1));
-    H4(P.albedo16).v[idx] = PackHalf(looks[0].albedo);
-    H4(P.rough16).v[idx] = PackHalf(looks[0].rough);
+    U1(P.outMask).v[idx] = Linear8(vec4(cLooks[0].mask, 1));
+    H4(P.albedo16).v[idx] = PackHalf(cLooks[0].albedo);
+    H4(P.rough16).v[idx] = PackHalf(cLooks[0].rough);
     if (P.hasHeight != 0)
-        F1(P.height).v[idx] = looks[0].height;
+        F1(P.height).v[idx] = cLooks[0].height;
     if (P.placement != 0UL) {
         placement = Clamp01(placement);
         F1(P.placement).v[idx] = placement;
@@ -111,7 +46,7 @@ void main() {
             atomicOr(FlagRef(P.flags).v[0].placement, 1);
     }
     if (P.outVAlbedo != 0UL) {
-        const Look v = looks[passes - 1];
+        const Look v = cLooks[passes - 1];
         const uint va = Srgb8(v.albedo), vr = Linear8(v.rough);
         U1(P.outVAlbedo).v[idx] = va;
         U1(P.outVRough).v[idx] = vr;

@@ -1,0 +1,72 @@
+#include "plan.hpp"
+
+#include "surface.hpp"
+
+#include <algorithm>
+
+namespace patina::detail {
+
+BakePlan PlanOf(const Material::Impl& m, const BakeOptions& options, bool contacts) {
+    BakePlan plan;
+    for (const char* map : kSurfaceMaps)
+        plan.maps.push_back(map);
+    const int contact = static_cast<int>(plan.maps.size()) - 1;
+    plan.stages.push_back({.kind = PlannedStage::Round, .name = "round", .map = 0, .maps = contact});
+    plan.stages.push_back({.kind = PlannedStage::Contact, .name = "contact", .map = contact, .left = !contacts,
+                           .neutral = options.split ? PlannedStage::Zero : PlannedStage::Same});
+    plan.neutral.assign(plan.maps.size(), PlannedStage::Same);
+    plan.neutral[contact] = plan.stages.back().neutral;
+
+    for (const Material::Impl::Generator& g : m.generators) {
+        PlannedStage s;
+        s.generator = &g;
+        s.name = "gen:" + g.type + ":" + g.name;
+        s.map = static_cast<int>(plan.maps.size());
+        s.maps = g.type == "flow" ? 2 : 1;
+        s.placed = Material::Impl::Placed(g);
+        const bool drawsOver = g.type == "scratches" || g.type == "flecks" || g.type == "blur" || g.type == "flow";
+        if (drawsOver) {
+            std::vector<int> lets;
+            g.density.references(s.reads, lets);
+            std::sort(s.reads.begin(), s.reads.end());
+            s.reads.erase(std::unique(s.reads.begin(), s.reads.end()), s.reads.end());
+        }
+        const bool readsPlaced = std::any_of(s.reads.begin(), s.reads.end(), [&](int i) { return plan.neutral[i] != PlannedStage::Same; });
+        // (neutral: the placement's generators stay 0; flecks keep their pattern, unsmeared)
+        s.left = options.neutral && s.placed && g.type != "flecks";
+        if (options.split && (s.placed || readsPlaced))
+            s.neutral = g.type == "flecks" || (drawsOver && !s.placed) ? PlannedStage::Again : PlannedStage::Zero;
+        plan.maps.push_back(g.name);
+        if (g.type == "flow")
+            plan.maps.push_back(g.name + "Deposit");
+        plan.neutral.resize(plan.maps.size(), s.neutral);
+        plan.stages.push_back(std::move(s));
+    }
+    return plan;
+}
+
+std::vector<char> BakePlan::here(const std::function<bool(const PlannedStage&)>& there) const {
+    std::vector<char> out(stages.size(), 0), needed(maps.size(), 0);
+    for (size_t i = stages.size(); i-- > 0;) {
+        const PlannedStage& s = stages[i];
+        out[i] = !s.left && (!there(s) || std::any_of(needed.begin() + s.map, needed.begin() + s.map + s.maps, [](char n) { return n != 0; }));
+        if (out[i])
+            for (int r : s.reads)
+                needed[r] = 1;
+    }
+    return out;
+}
+
+std::vector<char> BakePlan::read(const std::vector<char>& wanted) const {
+    std::vector<char> out(stages.size(), 0), needed = wanted;
+    for (size_t i = stages.size(); i-- > 0;) {
+        const PlannedStage& s = stages[i];
+        out[i] = std::any_of(needed.begin() + s.map, needed.begin() + s.map + s.maps, [](char n) { return n != 0; });
+        if (out[i])
+            for (int r : s.reads)
+                needed[r] = 1;
+    }
+    return out;
+}
+
+} // namespace patina::detail

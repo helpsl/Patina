@@ -4,8 +4,13 @@
 
 #include <patina/bake.hpp>
 #include <patina/patina.h>
+#include <patina/stages.hpp>
 
+#include "bake_inputs.hpp"
 #include "detail.hpp"
+#ifdef PATINA_WEBGL2
+#include "gl/gl_bake.hpp"
+#endif
 #include "gpu/gpu.hpp"
 #include "json.hpp"
 #include "material_impl.hpp"
@@ -14,6 +19,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <format>
@@ -40,9 +46,34 @@ namespace {
 
 using Box = PointCloud::Box;
 
+bool Finite(const double* v, int n) {
+    return std::all_of(v, v + n, [](double x) { return std::isfinite(x); });
+}
+
+// What a part can't be baked from, whatever its mesh: no key for it either.
+void CheckPart(const PatinaPartDesc& d) {
+    if (!d.smart)
+        throw std::runtime_error("no smart block");
+    if (d.mode < PATINA_POSED || d.mode > PATINA_SPLIT)
+        throw std::runtime_error("unknown bake mode " + std::to_string(d.mode));
+    if (!Finite(d.pose.rotation, 9) || !Finite(d.pose.translation, 3) || !std::isfinite(d.pose.scale) || !(d.pose.scale > 0))
+        throw std::runtime_error("a pose needs numbers, its scale over 0");
+    if (d.contactCount && !d.contacts)
+        throw std::runtime_error("contacts counted but not given");
+    for (uint32_t i = 0; i < d.contactCount; ++i)
+        if (!Finite(d.contacts[i].centre, 3) || !std::isfinite(d.contacts[i].radius) || !std::isfinite(d.contacts[i].strength))
+            throw std::runtime_error("a contact that is not numbers");
+    if ((d.focus && !Finite(d.focus, 3)) || (d.weathering && !Finite(d.weathering, 9)))
+        throw std::runtime_error("a focus or weathering that is not numbers");
+}
+
 Mesh ToMesh(const PatinaMeshDesc& d) {
-    if (!d.positions || !d.indices || d.indexCount % 3 != 0)
+    if (!d.positions || !d.indices || !d.indexCount || d.indexCount % 3 != 0)
         throw std::runtime_error("a mesh needs positions and a triangle list");
+    if (!d.faces || !d.faceCount)
+        throw std::runtime_error("a mesh needs its faces");
+    if (!std::all_of(d.positions, d.positions + 3 * size_t(d.vertexCount), [](float x) { return std::isfinite(x); }))
+        throw std::runtime_error("a mesh with a position that is not a number");
     Mesh m;
     m.vertices.resize(d.vertexCount);
     for (uint32_t i = 0; i < d.vertexCount; ++i) {
@@ -57,28 +88,29 @@ Mesh ToMesh(const PatinaMeshDesc& d) {
     for (uint32_t i : m.indices)
         if (i >= d.vertexCount)
             throw std::runtime_error("an index past the vertices");
-    if (d.faces)
-        for (uint32_t f = 0; f < d.faceCount; ++f) {
-            const uint32_t first = d.faces[2 * f], count = d.faces[2 * f + 1];
-            if (first > d.indexCount || count > d.indexCount - first)
-                throw std::runtime_error("a face past the indices");
-            m.faces.push_back({first, count});
-        }
+    for (uint32_t f = 0; f < d.faceCount; ++f) {
+        const uint32_t first = d.faces[2 * f], count = d.faces[2 * f + 1];
+        if (first > d.indexCount || count > d.indexCount - first)
+            throw std::runtime_error("a face past the indices");
+        m.faces.push_back({first, count});
+    }
     return m;
 }
+
+Vec3 ToVec(const double* v) { return {float(v[0]), float(v[1]), float(v[2])}; }
 
 Pose ToPose(const PatinaPose& p) {
     Pose pose;
     for (int r = 0; r < 3; ++r)
         for (int c = 0; c < 3; ++c)
-            pose.r[r][c] = p.rotation[3 * r + c];
-    pose.scale = p.scale;
-    pose.t = {p.translation[0], p.translation[1], p.translation[2]};
+            pose.r[r][c] = float(p.rotation[3 * r + c]);
+    pose.scale = float(p.scale);
+    pose.t = ToVec(p.translation);
     return pose;
 }
 
 Box BoundsOf(const Mesh& mesh, const Pose& pose) {
-    Vec3 lo{1e30, 1e30, 1e30}, hi{-1e30, -1e30, -1e30};
+    Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
     for (const Vertex& v : mesh.vertices) {
         const Vec3 p = pose.point(v.position);
         lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
@@ -87,14 +119,14 @@ Box BoundsOf(const Mesh& mesh, const Pose& pose) {
     return {lo, hi};
 }
 
-Box Grow(const Box& b, double by) {
+Box Grow(const Box& b, float by) {
     return {{b.lo.x - by, b.lo.y - by, b.lo.z - by}, {b.hi.x + by, b.hi.y + by, b.hi.z + by}};
 }
 
 // Where a part's surface is sampled: all of it, or round the focus if it is big.
 Box Sampled(const Box& whole, const Vec3* focus) {
-    Box bounds = Grow(whole, 0.035);
-    const double focusReach = 2.5;
+    Box bounds = Grow(whole, 0.035f);
+    const float focusReach = 2.5f;
     if (focus && !(bounds.hi.x - bounds.lo.x < 2 * focusReach && bounds.hi.y - bounds.lo.y < 2 * focusReach &&
                    bounds.hi.z - bounds.lo.z < 2 * focusReach)) {
         bounds.lo = {std::max(bounds.lo.x, focus->x - focusReach), std::max(bounds.lo.y, focus->y - focusReach),
@@ -127,10 +159,18 @@ const Material& FileMaterial(const std::string& path) {
     return *m;
 }
 
+// What a material written in the smart block itself is called.
+std::string InlineName(const json::Value& material) {
+    const json::Value* n = material.get("name");
+    return n && n->type == json::Value::String && !n->s.empty() ? n->s : "material";
+}
+
 // The smart block, as the offline bake read it.
 struct Spec {
     Look look;
-    std::string name, path;   // the material's; path: the file it is read from ("": a built-in)
+    std::string name, path;   // the material's; path: the file it is read from ("": a built-in, or in the block)
+    std::string text;         // that of one in the block itself ("": none)
+    std::shared_ptr<const Material> own = {};   // it
     double texel = 0.00125;
     bool focus = false, normals = false;
 };
@@ -141,10 +181,17 @@ Spec ParseSpec(const std::string& text, const char* materialDir) {
         throw std::runtime_error("the smart block is not an object");
     Spec spec;
     std::string name = "worn_paint";
-    if (const json::Value* m = block.get("material"); m && m->type == json::Value::String)
-        name = m->s;
+    const json::Value* given = block.get("material");
+    if (given && given->type == json::Value::String)
+        name = given->s;
+    if (given && given->type == json::Value::Object) {
+        spec.text = json::write(*given);
+        spec.own = std::make_shared<const Material>(Material::Parse(spec.text));
+        name = InlineName(*given);
+        spec.look.material = spec.own.get();
+    } else
+        spec.look.material = Material::Builtin(name);
     spec.name = name;
-    spec.look.material = Material::Builtin(name);
     if (!spec.look.material) {
         spec.path = (std::filesystem::path(materialDir ? materialDir : ".") / name).lexically_normal().string();
         spec.look.material = &FileMaterial(spec.path);
@@ -153,6 +200,8 @@ Spec ParseSpec(const std::string& text, const char* materialDir) {
         if (key == "material")
             continue;
         if (key == "texel") {
+            if (value.type != json::Value::Number || !std::isfinite(value.n) || !(value.n > 0))
+                throw std::runtime_error(name + ": \"texel\" is metres, over 0");
             spec.texel = value.n;
             continue;
         }
@@ -166,8 +215,11 @@ Spec ParseSpec(const std::string& text, const char* materialDir) {
         }
         std::vector<double>& v = spec.look.params[key];
         if (value.type == json::Value::Array)
-            for (const json::Value& x : value.a)
+            for (const json::Value& x : value.a) {
+                if (x.type != json::Value::Number)
+                    throw std::runtime_error(name + ": \"" + key + "\" is not a number or a colour");
                 v.push_back(x.n);
+            }
         else if (value.type == json::Value::Number)
             v.push_back(value.n);
         else
@@ -191,7 +243,9 @@ using detail::Sha256;
 // part-frame flow, no normal-only variant, no empty mask), one version for the full rebake
 // bake 4 (2026-12-09): the surface sums a bucket of texels at a time in float SIMD lanes (that stage 1.6-3.3x
 // faster on 6 cores; the low bits differ, and a cell counted twice through a shared hash key now counts once)
-constexpr const char* kBakeVersion = "patina bake 4";
+// bake 5 (2026-12-29): the whole bake in float with the shaders' own text, so the CPU and Vulkan give the same bytes; the
+// fill reads halves on the CPU too; tape_wrap's shades by rand()
+constexpr const char* kBakeVersion = "patina bake 5";
 
 // A name's hash, the same on every platform (std::hash isn't): the look's seeds.
 uint64_t NameHash(const std::string& name) {
@@ -244,7 +298,8 @@ std::string MeshKey(const PatinaMeshDesc& m) {
 }
 
 // The wear split's marks in the part's own frame (p = R (s q) + t: a point's R^T (p - t), a
-// direction's R^T d), rounded (1e-7 m, 1e-9) so copies placed alike key and bake alike.
+// direction's R^T d), rounded (1e-7 m, 1e-9) so copies placed alike key and bake alike. In double, as the host gives
+// them: a mark is found from where the part is before anything is in float, so far from the origin it is as exact as near.
 struct PartFrame {
     double rt[9];   // R^T, row-major
     double t[3];
@@ -259,12 +314,14 @@ struct PartFrame {
         for (int k = 0; k < 3; ++k)
             t[k] = p.translation[k];
     }
-    Vec3 direction(const double* d) const {
-        const Vec3 v = detail::Normalised(Vec3{rt[0] * d[0] + rt[1] * d[1] + rt[2] * d[2], rt[3] * d[0] + rt[4] * d[1] + rt[5] * d[2],
-                                       rt[6] * d[0] + rt[7] * d[1] + rt[8] * d[2]});
-        return {Round(v.x, 1e-9), Round(v.y, 1e-9), Round(v.z, 1e-9)};
+    using Three = std::array<double, 3>;
+    Three direction(const double* d) const {
+        const Three v = {rt[0] * d[0] + rt[1] * d[1] + rt[2] * d[2], rt[3] * d[0] + rt[4] * d[1] + rt[5] * d[2],
+                                       rt[6] * d[0] + rt[7] * d[1] + rt[8] * d[2]};
+        const double l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        return l > 0 ? Three{Round(v[0] / l, 1e-9), Round(v[1] / l, 1e-9), Round(v[2] / l, 1e-9)} : Three{0, 0, 1};
     }
-    Vec3 point(const double* p) const {
+    Three point(const double* p) const {
         const double d[3] = {p[0] - t[0], p[1] - t[1], p[2] - t[2]};
         return {Round(rt[0] * d[0] + rt[1] * d[1] + rt[2] * d[2], 1e-7), Round(rt[3] * d[0] + rt[4] * d[1] + rt[5] * d[2], 1e-7),
                 Round(rt[6] * d[0] + rt[7] * d[1] + rt[8] * d[2], 1e-7)};
@@ -299,15 +356,17 @@ std::string Key(const PatinaPartDesc& d) {
 }
 
 std::string KeyOf(const PatinaPartDesc& d, const std::string& meshKey, const Box& whole) {
-    if (!d.smart)
-        throw std::runtime_error("no smart block");
+    CheckPart(d);
     const Spec spec = ParseSpec(d.smart, d.materialDir);
+    detail::ParamsOf(spec.look.material->impl(), spec.look);   // (throws for a parameter the material hasn't got)
 
     Sha256 sha;
     sha.add(std::string("patina part 3"));
     sha.add(std::string(kBakeVersion));
     sha.add(spec.name);
-    if (!spec.path.empty())
+    if (spec.own)
+        sha.add(std::string("inline")), sha.add(spec.text);
+    else if (!spec.path.empty())
         sha.add(FileContents(spec.path));
     else
         sha.add(BuiltinText(spec.name));   // (a built-in changed changes its bakes)
@@ -339,21 +398,22 @@ std::string KeyOf(const PatinaPartDesc& d, const std::string& meshKey, const Box
             static const double kUp[9] = {0, 1, 0, 0, 1, 0, 0, 1, 0};
             const double* w = d.weathering ? d.weathering : kUp;
             for (int k = 0; k < 3; ++k) {
-                const Vec3 v = frame.direction(w + 3 * k);
-                sha.add(v.x), sha.add(v.y), sha.add(v.z);
+                for (const double v : frame.direction(w + 3 * k))
+                    sha.add(v);
             }
         }
         if (reads.vector)
             for (double v : frame.turn())
                 sha.add(v);
-        const double slack = 0.001;
+        const float slack = 0.001f;
         for (uint32_t i = 0; i < d.contactCount; ++i) {
             const PatinaContact& c = d.contacts[i];
-            const Vec3 centre{c.centre[0], c.centre[1], c.centre[2]};
-            if (!Meets(Grow(whole, c.radius + slack), {centre, centre}))
+            const Vec3 centre = ToVec(c.centre);
+            if (!Meets(Grow(whole, float(c.radius) + slack), {centre, centre}))
                 continue;
-            const Vec3 at = frame.point(c.centre);
-            sha.add(at.x), sha.add(at.y), sha.add(at.z), sha.add(c.radius), sha.add(c.strength);
+            for (const double v : frame.point(c.centre))
+                sha.add(v);
+            sha.add(c.radius), sha.add(c.strength);
         }
         return sha.hex();
     }
@@ -363,11 +423,11 @@ std::string KeyOf(const PatinaPartDesc& d, const std::string& meshKey, const Box
     AddPose(sha, d.pose);
     sha.add(meshKey);
 
-    const double slack = 0.001;   // for points and texels kept as floats
+    const float slack = 0.001f;   // for points and texels kept as floats
     for (uint32_t i = 0; i < d.contactCount; ++i) {
         const PatinaContact& c = d.contacts[i];
-        const Vec3 centre{c.centre[0], c.centre[1], c.centre[2]};
-        if (Meets(Grow(whole, c.radius + slack), {centre, centre}))
+        const Vec3 centre = ToVec(c.centre);
+        if (Meets(Grow(whole, float(c.radius) + slack), {centre, centre}))
             sha.add(c);
     }
     return sha.hex();
@@ -376,15 +436,12 @@ std::string KeyOf(const PatinaPartDesc& d, const std::string& meshKey, const Box
 // ---- bakes ------------------------------------------------------------------
 
 PatinaBaked* Bake(const PatinaPartDesc& d) {
-    if (!d.smart)
-        throw std::runtime_error("no smart block");
+    CheckPart(d);
     const std::string name = d.name ? d.name : "";
     Spec spec = ParseSpec(d.smart, d.materialDir);
     // the seed: the name's; the intrinsic bake's its mesh and smart block's (every identical part the same)
     // (only what the key reads: the mesh, the material's name; a param tweaked doesn't redraw the pattern)
     const bool own = d.mode == PATINA_INTRINSIC || d.mode == PATINA_SPLIT;   // in its own frame
-    if (d.mode < PATINA_POSED || d.mode > PATINA_SPLIT)
-        throw std::runtime_error("unknown bake mode " + std::to_string(d.mode));
     const std::string seedOf = own ? MeshKey(d.mesh) + "|" + spec.name : name;
     spec.look.seed = static_cast<uint32_t>(NameHash(seedOf));
     if (own)
@@ -402,46 +459,46 @@ PatinaBaked* Bake(const PatinaPartDesc& d) {
     Vec3 focusPoint;
     const Vec3* focus = nullptr;
     if (d.focus && !own) {
-        focusPoint = {d.focus[0], d.focus[1], d.focus[2]};
+        focusPoint = ToVec(d.focus);
         focus = &focusPoint;
     }
     Weathering weathering;
     if (d.mode == PATINA_POSED && d.weathering) {
-        weathering.up = {d.weathering[0], d.weathering[1], d.weathering[2]};
-        weathering.rain = {d.weathering[3], d.weathering[4], d.weathering[5]};
-        weathering.sun = {d.weathering[6], d.weathering[7], d.weathering[8]};
+        weathering.up = ToVec(d.weathering);
+        weathering.rain = ToVec(d.weathering + 3);
+        weathering.sun = ToVec(d.weathering + 6);
     } else if (d.mode == PATINA_SPLIT) {
         static const double kUp[9] = {0, 1, 0, 0, 1, 0, 0, 1, 0};
         const double* w = d.weathering ? d.weathering : kUp;
-        weathering.up = frame.direction(w), weathering.rain = frame.direction(w + 3), weathering.sun = frame.direction(w + 6);
+        weathering.up = ToVec(frame.direction(w).data()), weathering.rain = ToVec(frame.direction(w + 3).data());
+        weathering.sun = ToVec(frame.direction(w + 6).data());
     }
 
     detail::StageTimer timer{name};
     const Box whole = BoundsOf(unlaid, pose);
     const Box bounds = Sampled(whole, focus);
 
-    const Atlas atlas = LayOut(part, pose, pose.scale / spec.texel, {.focus = spec.focus ? focus : nullptr});
+    const Atlas atlas = LayOut(part, pose, pose.scale / float(spec.texel), {.focus = spec.focus ? focus : nullptr});
     timer.lap(std::format("layout {} tris", unlaid.indices.size() / 3));
 
     // The part is all that is round it: its own points say how enclosed each
     // texel is, its own triangles stop the exposure rays.
     const std::vector<Box> near = {Grow(bounds, kEnclosureRadius)};
-    const double reach = spec.look.material->reach();
+    const float reach = spec.look.material->reach();
     const std::vector<Box> rays = {Grow(whole, reach)};
     const std::vector<Box> clip = {bounds};
     std::vector<Contact> contacts;
     for (uint32_t i = 0; i < (d.mode == PATINA_INTRINSIC ? 0u : d.contactCount); ++i) {   // (intrinsic: none)
         const PatinaContact& c = d.contacts[i];
-        const Vec3 at = d.mode == PATINA_SPLIT ? frame.point(c.centre) : Vec3{c.centre[0], c.centre[1], c.centre[2]};
-        contacts.push_back({at, c.radius, c.strength});
+        const Vec3 at = ToVec(d.mode == PATINA_SPLIT ? frame.point(c.centre).data() : c.centre);
+        contacts.push_back({at, float(c.radius), float(c.strength)});
     }
     BakeOptions options{.clip = &clip, .weathering = weathering,
                         .neutral = d.mode == PATINA_INTRINSIC, .split = d.mode == PATINA_SPLIT, .name = name.c_str()};
     if (own)
-        options.bodyTurn = frame.turn();
+        std::ranges::transform(frame.turn(), options.bodyTurn.begin(), [](double v) { return float(v); });
     else
-        for (int i = 0; i < 9; ++i)
-            options.partTurn[i] = d.pose.rotation[i];
+        std::copy(&pose.r[0][0], &pose.r[0][0] + 9, options.partTurn.begin());
 
     auto out = std::make_unique<PatinaBaked>();
     const uint64_t nearSeed = 0x9000 ^ NameHash(seedOf);
@@ -452,8 +509,8 @@ PatinaBaked* Bake(const PatinaPartDesc& d) {
         static std::mutex one;   // (a part takes every core, and a big one gigabytes)
         std::lock_guard<std::mutex> lock(one);
         timer = {name};
-        PointCloud cloud(0.03);
-        cloud.add(unlaid, pose, 0.004, nearSeed, &near);
+        PointCloud cloud(0.03f);
+        cloud.add(unlaid, pose, 0.004f, nearSeed, &near);
         cloud.build();
         timer.lap("pointcloud");
         Occluders occluders;
@@ -489,6 +546,31 @@ void Report(char* error, uint32_t size, const char* text) {
         std::snprintf(error, size, "%s", text);
 }
 
+char* Copied(const std::string& s) {
+    char* out = static_cast<char*>(std::malloc(s.size() + 1));
+    if (out)
+        std::memcpy(out, s.c_str(), s.size() + 1);
+    return out;
+}
+
+// A text made of a material: a built-in's name, a file's, or its JSON itself.
+char* OfMaterial(const char* material, const char* dir, char* error, uint32_t errorSize, std::string (*make)(const MaterialChain&)) {
+    try {
+        const std::string given = material ? material : "";
+        const size_t first = given.find_first_not_of(" \t\r\n");
+        const MaterialChain chain = first != std::string::npos && given[first] == '{' ? MaterialChain::Parse(given)
+                                    : !BuiltinText(given).empty()                     ? MaterialChain::Builtin(given)
+                                                                  : MaterialChain::Load((std::filesystem::path(dir ? dir : ".") / given).string());
+        chain.compile();   // (its expressions too)
+        return Copied(make(chain));
+    } catch (const std::exception& e) {
+        Report(error, errorSize, e.what());
+    } catch (...) {
+        Report(error, errorSize, "unknown error");
+    }
+    return nullptr;
+}
+
 } // namespace
 
 extern "C" {
@@ -514,6 +596,17 @@ uint32_t patina_bakes_at_once(void) { return gpu::BakesAtOnce(); }
 void patina_use_device(int use) { gpu::UseDevice(use != 0); }
 void patina_release_memory(void) { gpu::ReleaseMemory(); }
 void patina_shutdown(void) { gpu::Close(); }
+
+int patina_use_webgl2(PatinaGlProc proc, char* error, uint32_t errorSize) {
+#ifdef PATINA_WEBGL2
+    const std::string why = gl::Use(proc);
+#else
+    const std::string why = proc ? "built without WebGL2" : "";
+#endif
+    if (!why.empty())
+        Report(error, errorSize, why.c_str());
+    return why.empty();
+}
 
 int patina_part_key(const PatinaPartDesc* part, char key[65], char* error, uint32_t errorSize) {
     if (!part || !key) {
@@ -565,7 +658,7 @@ int patina_part_key_summarised(const PatinaPartDesc* part, const PatinaMeshSumma
         return 0;
     }
     try {
-        const Box whole{{summary->lo[0], summary->lo[1], summary->lo[2]}, {summary->hi[0], summary->hi[1], summary->hi[2]}};
+        const Box whole{ToVec(summary->lo), ToVec(summary->hi)};
         const std::string hex = KeyOf(*part, std::string(summary->meshKey), whole);
         std::memcpy(key, hex.c_str(), 65);
         return 1;
@@ -625,7 +718,9 @@ int patina_smart_block(const char* materialJson, char* block, uint32_t blockSize
             return 0;
         const std::string text = json::write(*b);
         const json::Value* n = b->get("material");
-        const std::string name = n && n->type == json::Value::String ? n->s : "worn_paint";
+        const std::string name = n && n->type == json::Value::String   ? n->s
+                                 : n && n->type == json::Value::Object ? InlineName(*n)
+                                                                       : "worn_paint";
         if (!block || text.size() + 1 > blockSize || !material || name.size() + 1 > materialSize)
             return 0;
         std::memcpy(block, text.c_str(), text.size() + 1);
@@ -775,5 +870,40 @@ uint8_t* patina_detail_noise(const PatinaDetailLook* look, uint32_t size, double
 }
 
 void patina_free(void* p) { std::free(p); }
+
+char* patina_stage_types(void) {
+    try {
+        json::Value out = json::Value::array();
+        for (const StageType& t : StageTypes()) {
+            json::Value& v = out.push(json::Value::object());
+            v.set("type", t.type), v.set("makes", t.makes), v.set("description", t.description);
+            json::Value& list = v.set("properties", json::Value::array());
+            for (const StageType::Property& p : t.properties) {
+                json::Value& q = list.push(json::Value::object());
+                q.set("name", p.name), q.set("kind", p.kind), q.set("description", p.description), q.set("needed", p.needed);
+                if (!p.standard.empty())
+                    q.set("default", json::parse(p.standard));
+                if (p.limited)
+                    q.set("least", double(std::strtod(std::format("{}", p.least).c_str(), nullptr))),
+                        q.set("most", double(std::strtod(std::format("{}", p.most).c_str(), nullptr)));
+                if (!p.choices.empty()) {
+                    json::Value& c = q.set("choices", json::Value::array());
+                    for (const std::string& s : p.choices)
+                        c.push(s);
+                }
+            }
+        }
+        return Copied(json::write(out));
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+char* patina_material_stages(const char* material, const char* materialDir, char* error, uint32_t errorSize) {
+    return OfMaterial(material, materialDir, error, errorSize, [](const MaterialChain& c) { return c.json(); });
+}
+char* patina_material_graph(const char* material, const char* materialDir, char* error, uint32_t errorSize) {
+    return OfMaterial(material, materialDir, error, errorSize, [](const MaterialChain& c) { return c.graph().json(); });
+}
 
 } // extern "C"

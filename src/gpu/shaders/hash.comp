@@ -20,7 +20,7 @@ void main() {
     const vec3 p = F3(push.p1).v[i];
     if (p.x > 1e29)
         return;
-    const uint at = atomicAdd(U1(push.p0).v[Bucket(CellOf(p, float(push.d0)), push.c)], 1);
+    const uint at = atomicAdd(U1(push.p0).v[Bucket(CellOf(p, push.d0), push.c)], 1);
 #ifndef COUNT
 #ifdef TEXELS_IN
     F4(push.p3).v[at] = vec4(p, push.p5 != 0UL ? F1(push.p5).v[i] : float(i));

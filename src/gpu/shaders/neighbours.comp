@@ -1,11 +1,15 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
-// What is round each texel (surface.cpp's curvature and enclosure). p0: the buckets' ends, p1 and p2 the points and
+// What is round each texel (neighbours.glsl). p0: the buckets' ends, p1 and p2 the points and
 // their normals by bucket, c the buckets' mask, d0 1 / cell, d1 the radius. p3: convexity; p4: concavity (0: not
-// wanted). ENCLOSURE: p3: how much is over the texel. Added up as integers: the same whatever the order.
+// wanted). ENCLOSURE: p3: how much is over the texel.
 TEXELS
-const float kFixed = 16777216.0;
+uint BucketFrom(uint b) { return BucketStart(U1(push.p0), b); }
+uint BucketTo(uint b) { return U1(push.p0).v[b]; }
+vec3 PointAt(uint i) { return F3(push.p1).v[i]; }
+vec3 PointNormalAt(uint i) { return F3(push.p2).v[i]; }
+#include "neighbours.glsl"
 void main() {
     const uvec2 at = TexelHere();
     if (at.x >= P.width || at.y >= P.height2)
@@ -18,44 +22,8 @@ void main() {
         return;
     }
     const vec3 p = PositionOf(idx), n = NormalOf(idx);
-    U1 ends = U1(push.p0);
-    F3 points = F3(push.p1), normals = F3(push.p2);
-    const float perCell = float(push.d0), radius = float(push.d1), r2 = radius * radius, inv = 1 / radius;
-    const ivec3 cell = CellOf(p, perCell);
-    int64_t sumW = 0L, sumA = 0L, sumB = 0L;
-    for (int z = -1; z <= 1; ++z)
-        for (int y = -1; y <= 1; ++y)
-            for (int x = -1; x <= 1; ++x) {
-                const ivec3 here = cell + ivec3(x, y, z);
-                const uint b = Bucket(here, push.c);
-                const uint to = ends.v[b];
-                for (uint i = BucketStart(ends, b); i < to; ++i) {
-                    const vec3 q = points.v[i], d = q - p;
-                    const float len2 = dot(d, d);
-#ifdef ENCLOSURE
-                    if (!(len2 >= 1e-12 && len2 <= r2) || CellOf(q, perCell) != here)
-                        continue;
-                    const float len = sqrt(len2), up = dot(n, d);
-                    if (!(up >= -0.15 * len))   // (behind the surface: not over it)
-                        continue;
-                    const float w = 1 - len * inv;
-                    sumW += int64_t(int(w * kFixed));
-                    sumA += int64_t(int(w * (max(up, 0.0) / len) * kFixed));
-#else
-                    if (!(len2 >= 1e-14 && len2 <= r2) || CellOf(q, perCell) != here)
-                        continue;
-                    const vec3 m = normals.v[i];
-                    if (dot(m, n) < -0.3 && dot(n, d) < 0)   // (the far side of a thin wall is not this surface's edge)
-                        continue;
-                    const float len = sqrt(len2), w = 1 - len * inv;
-                    const int ws = int(w * (dot(m - n, d) / len) * kFixed);
-                    sumW += int64_t(int(w * kFixed));
-                    if (ws > 0) sumA += int64_t(ws);
-                    else sumB -= int64_t(ws);
-#endif
-                }
-            }
-    F1(push.p3).v[idx] = sumW > 0L ? float(double(sumA) / double(sumW)) : 0;
+    const vec2 r = RoundIt(p, n, push.d0, push.d1, push.c);
+    F1(push.p3).v[idx] = r.x;
     if (push.p4 != 0UL)
-        F1(push.p4).v[idx] = sumW > 0L ? float(double(sumB) / double(sumW)) : 0;
+        F1(push.p4).v[idx] = r.y;
 }

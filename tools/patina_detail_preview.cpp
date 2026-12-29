@@ -18,7 +18,8 @@
 
 #include <patina/patina.h>
 #include <patina/bake.hpp>
-#include "../src/noise.hpp"
+#include "../src/detail.hpp"
+#include "../src/shared_shaders.hpp"
 
 #include <algorithm>
 #include <array>
@@ -171,7 +172,7 @@ void WritePpm(const std::string& path, const std::vector<std::array<double, 3>>&
     o << "P6\n" << w << " " << h << "\n255\n";
     for (const auto& c : px)
         for (int k = 0; k < 3; ++k)
-            o.put(static_cast<char>(std::lround(std::clamp(patina::detail::ToSrgb(std::clamp(c[k], 0.0, 1.0)), 0.0, 1.0) * 255)));
+            o.put(static_cast<char>(std::lround(std::clamp(patina::detail::shared::ToSrgb(float(c[k])), 0.0f, 1.0f) * 255)));
 }
 
 } // namespace
@@ -316,17 +317,18 @@ int main(int argc, char** argv) {
                     u += b[k] * current.uvs[2 * a], v += b[k] * current.uvs[2 * a + 1];
                     tu += b[k] * truth.uvs[2 * c], tv += b[k] * truth.uvs[2 * c + 1];
                     const patina::Vec3 q = position(a);
-                    p = {p.x + q.x * b[k], p.y + q.y * b[k], p.z + q.z * b[k]};
+                    p = p + q * float(b[k]);
                 }
                 imCurrent[i] = Sample(current.albedo, u, v, true);
                 imTruth[i] = Sample(truth.albedo, tu, tv, true);
                 // the runtime layer: the baked field plus the fine noise, cut at each pixel
                 const std::array<double, 3> base = Sample(bases.albedo, u, v, true);
                 const std::array<double, 3> f = Sample(bases.masks, u, v, false);
-                const double fine = patina::detail::Fbm(p, 380, 3, seed ^ 3), grain = patina::detail::Fbm(p, 1400, 2, seed ^ 4);
+                const patina::detail::shared::vec3 at = p;
+                const double fine = patina::detail::shared::Fbm(at, 380, 3, seed ^ 3, 0), grain = patina::detail::shared::Fbm(at, 1400, 2, seed ^ 4, 0);
                 const double cut = 0.1 + 1.2 * f[0] + (fine - 0.5) * 0.9 + (grain - 0.5) * 0.15;
-                const double wp = std::max(patina::detail::Smooth(0.62, 0.66, cut), f[1]);
-                const double wm = std::max(patina::detail::Smooth(0.80, 0.84, cut), f[2]);
+                const double wp = std::max<double>(patina::detail::Smooth(0.62f, 0.66f, float(cut)), f[1]);
+                const double wm = std::max<double>(patina::detail::Smooth(0.80f, 0.84f, float(cut)), f[2]);
                 for (int k = 0; k < 3; ++k) {
                     const double c = base[k] + (primer[k] - base[k]) * wp;
                     imDetail[i][k] = c + (metal[k] * (0.92 + 0.12 * (grain - 0.5)) - c) * wm;
@@ -344,7 +346,7 @@ int main(int argc, char** argv) {
                     const double field[2] = {f[0], f[3]};
                     for (uint32_t l = 0; l < look.layerCount; ++l) {
                         const double sv = 2 * (field[l] - 0.5) + 2 * (n - 0.5);
-                        const double w = patina::detail::Smooth(-0.04, 0.04, sv);
+                        const double w = patina::detail::Smooth(-0.04f, 0.04f, float(sv));
                         for (int k = 0; k < 3; ++k)
                             col[k] += (look.albedo[l][k] - col[k]) * w;
                     }

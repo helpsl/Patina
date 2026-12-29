@@ -1,7 +1,10 @@
 #include "gpu.hpp"
 
 #include "../bake_inputs.hpp"
+#include "../plan.hpp"
 #include "../detail.hpp"
+#include "../flow.hpp"
+#include "../generators.hpp"
 #include "device.hpp"
 #include "shaders.hpp"
 #include "spirv_graph.hpp"
@@ -34,10 +37,10 @@ enum Condition { Always = -1, Reached, Differs, Placed, kConditions };   // cond
 struct Push {
     uint64_t part = 0;
     uint64_t p[6] = {};
-    double d[4] = {};
+    float d[4] = {};
     uint32_t u[6] = {};
 };
-static_assert(sizeof(Push) == 112);
+static_assert(sizeof(Push) == 96);
 
 // How long each stage takes on this device, from the bakes before: what a dispatch of it may cover.
 class Pace {
@@ -312,8 +315,8 @@ struct Prepared {
     std::vector<Val> params;
     std::vector<uint32_t> triChart;
     std::vector<float> chartScale, chartTexel;
-    std::vector<double> chartAngle, contacts;
-    std::vector<double> area;            // the triangles', square metres (0: not in the box)
+    std::vector<float> chartAngle, contacts;
+    std::vector<float> area;            // the triangles', square metres (0: not in the box)
     uint64_t binned = 0;                 // (tile, triangle) pairs
     std::vector<Occluders::Node> nodes;  // for a device with no rays
     std::vector<Occluders::Tri> tris;
@@ -323,7 +326,7 @@ struct Prepared {
     struct Generator {
         Shader shader;                   // its expression's
         bool placed = false, tainted = false;
-        double amount = 0;
+        float amount = 0;
         int map = 0;
     };
     std::vector<Generator> generators;
@@ -339,11 +342,11 @@ Prepared Prepare(const Device& g, const PartInput& in) {
     const Mesh& mesh = in.mesh;
     const size_t triangles = mesh.indices.size() / 3;
     out.triChart.assign(triangles, 0xffffffffu);
-    const double texel = 1 / in.atlas.texelsPerUnit * in.pose.scale;
+    const float texel = 1 / in.atlas.texelsPerUnit * in.pose.scale;
     for (uint32_t c = 0; c < in.atlas.charts.size(); ++c) {
         const Atlas::Chart& chart = in.atlas.charts[c];
-        out.chartScale.push_back(static_cast<float>(chart.scale));
-        out.chartTexel.push_back(static_cast<float>(texel / chart.scale));
+        out.chartScale.push_back(chart.scale);
+        out.chartTexel.push_back(texel / chart.scale);
         out.chartAngle.push_back(chart.angle);
         for (uint32_t i : chart.triangles) {
             out.triChart[i / 3] = c;
@@ -367,7 +370,7 @@ Prepared Prepare(const Device& g, const PartInput& in) {
     out.area.resize(triangles);
     for (size_t i = 0; i < triangles; ++i) {
         const Vec3 &a = posed[mesh.indices[3 * i]], &b = posed[mesh.indices[3 * i + 1]], &c = posed[mesh.indices[3 * i + 2]];
-        out.area[i] = 0.5 * Length(Cross(b - a, c - a));
+        out.area[i] = shared::AreaOf(a, b, c);
     }
     for (const Contact& c : in.contacts)
         out.contacts.insert(out.contacts.end(), {c.centre.x, c.centre.y, c.centre.z, c.radius, c.strength});
@@ -387,28 +390,28 @@ Prepared Prepare(const Device& g, const PartInput& in) {
     };
     out.material = written([&] { return WriteMaterial(kMaterial.code, kMaterial.words, m, out.graph, out.params); });
 
-    // The generators, and which maps read the placement (bake.cpp's step 5).
-    if (out.split)
-        out.placedMaps = 1u << 4;   // (the contacts)
+    // The generators, and which maps read the placement.
+    const BakePlan plan = PlanOf(m, options, !in.contacts.empty());
+    out.maps = static_cast<int>(plan.maps.size());
+    if (out.maps > 32)
+        throw GpuError("a material of too many maps");
+    for (int i = 0; i < out.maps; ++i)
+        out.placedMaps |= uint32_t(plan.neutral[i] != PlannedStage::Same) << i;
     ExprContext once;
     once.params = out.params.data();
     bool rays = false;
-    for (const Material::Impl::Generator& gen : m.generators) {
+    for (const PlannedStage& stage : plan.stages) {
+        if (stage.kind != PlannedStage::Drawn)
+            continue;
+        const Material::Impl::Generator& gen = *stage.generator;
         Prepared::Generator p;
-        p.map = out.maps;
-        p.placed = Material::Impl::Placed(gen);
+        p.map = stage.map;
+        p.placed = stage.placed;
+        p.tainted = stage.neutral != PlannedStage::Same;
         const bool flow = gen.type == "flow";
-        const bool reads = gen.type == "scratches" || gen.type == "flecks" || gen.type == "blur" || flow;
-        if (reads) {
-            std::vector<int> maps, lets;
-            gen.density.references(maps, lets);
-            for (int i : maps)
-                p.tainted = p.tainted || (out.placedMaps >> i & 1);
-        }
-        p.tainted = out.split && (p.tainted || p.placed);
         if (gen.type == "scratches" || gen.type == "flecks")
             p.amount = gen.amount.eval(once).v[0];
-        if (reads) {
+        if (gen.type == "scratches" || gen.type == "flecks" || gen.type == "blur" || flow) {
             const Spirv& shader = gen.type == "scratches" ? kScratches : gen.type == "flecks" ? kFlecks : gen.type == "blur" ? kSource
                                   : g.rays ? kFlow_RAYS : kFlow;
             p.shader = written([&] { return WriteExpression(shader.code, shader.words, gen.density, out.params); });
@@ -416,11 +419,6 @@ Prepared Prepare(const Device& g, const PartInput& in) {
         if (flow && !g.atomics64)
             throw GpuError("no 64-bit atomics for the flow");
         rays = rays || flow || gen.type == "exposure";
-        out.maps += flow ? 2 : 1;
-        if (out.maps > 32)
-            throw GpuError("a material of too many maps");
-        if (p.tainted)
-            out.placedMaps |= (flow ? 3u : 1u) << p.map;
         out.generators.push_back(std::move(p));
     }
     if (rays && in.reach > 0 && !g.rays) {
@@ -504,7 +502,7 @@ public:
         p.poseScale = in.pose.scale;
         if (m.stock >= 0) {
             const StockFrame s = StockOf(m, pre.params, in.pose);
-            std::memcpy(p.stockTurn, s.turn, sizeof p.stockTurn);
+            std::copy(s.turn, s.turn + 9, p.stockTurn);
             p.stockFrom[0] = s.from.x, p.stockFrom[1] = s.from.y, p.stockFrom[2] = s.from.z;
             p.stockAt[0] = s.at.x, p.stockAt[1] = s.at.y, p.stockAt[2] = s.at.z;
             p.stockScale = s.scale;
@@ -525,7 +523,7 @@ public:
         for (const Own& o : m_parts)
             if (o.to) {
                 PartData own = data;
-                own.uniforms = o.uniforms, own.uniformsD = o.uniformsD, own.noises = o.noises, own.noiseCount = o.noiseCount;
+                own.uniforms = o.uniforms, own.noises = o.noises, own.noiseCount = o.noiseCount;
                 std::memcpy(o.to, &own, sizeof own);
             }
         r.end();
@@ -539,11 +537,11 @@ private:
     const Prepared& pre;
     PartData data{};
     uint64_t part = 0;       // where the shaders find it
-    double texel = 0;
+    float texel = 0;
     uint64_t rayScene = 0, rayTris = 0;
     struct Own {
         void* to;
-        uint64_t uniforms, uniformsD, noises;
+        uint64_t uniforms, noises;
         uint32_t noiseCount;
     };
     std::vector<Own> m_parts;
@@ -551,13 +549,13 @@ private:
     // The part's data with what a shader's own expressions read: written once everything's place is known.
     uint64_t partFor(const Shader& s) {
         static_assert(sizeof(Noise) == sizeof(NoiseCall));
-        Own own{nullptr, r.upload(std::vector<float>(s.uniforms.begin(), s.uniforms.end())), r.upload(s.uniforms), r.upload(s.noises),
+        Own own{nullptr, r.upload(s.uniforms), r.upload(s.noises),
                 static_cast<uint32_t>(s.noises.size())};
         const uint64_t at = r.upload(sizeof(PartData), &own.to);
         m_parts.push_back(own);
         return at;
     }
-    Push push(std::initializer_list<uint64_t> p = {}, std::initializer_list<uint32_t> u = {}, std::initializer_list<double> d = {}) const {
+    Push push(std::initializer_list<uint64_t> p = {}, std::initializer_list<uint32_t> u = {}, std::initializer_list<float> d = {}) const {
         Push out;
         out.part = part;
         std::copy(p.begin(), p.end(), out.p);
@@ -591,27 +589,27 @@ private:
     struct Cloud {
         uint64_t ends = 0, points = 0, normals = 0;
         uint32_t mask = 0;
-        double perCell = 0;
+        float perCell = 0;
     };
     // Points over the part, `spacing` apart, in buckets a cell of `radius` across (PointCloud::add and build).
-    Cloud cloud(const std::string& stage, double spacing, double radius, uint64_t seed, const PointCloud::Box& box) {
-        const double perArea = 1 / (spacing * spacing);
+    Cloud cloud(const std::string& stage, float spacing, float radius, uint64_t seed, const PointCloud::Box& box) {
+        const float perArea = 1 / (spacing * spacing);
         uint64_t most = 16;
-        for (double a : pre.area)
+        for (const float a : pre.area)
             most += static_cast<uint64_t>(a * perArea) + 1;
         if (most > 1u << 30)
             throw GpuError("too many points");
         const uint32_t bound = static_cast<uint32_t>(most), buckets = std::bit_ceil(std::max(16u, bound / 4));
         Cloud out;
         out.mask = buckets - 1;
-        out.perCell = 1 / (radius * 1.001);
+        out.perCell = shared::PerCell(radius);
         out.ends = r.memory(uint64_t(buckets) * 4);
         out.points = r.memory(uint64_t(bound) * 12);
         out.normals = r.memory(uint64_t(bound) * 12);
         const uint64_t mark = r.mark();
         const uint32_t triangles = data.triCount;
         const uint64_t first = r.memory(uint64_t(triangles + 1) * 4), points = r.memory(uint64_t(bound) * 12), normals = r.memory(uint64_t(bound) * 12);
-        const uint64_t bounds = r.upload(std::vector<double>{box.lo.x, box.lo.y, box.lo.z, box.hi.x, box.hi.y, box.hi.z});
+        const uint64_t bounds = r.upload(std::vector<float>{box.lo.x, box.lo.y, box.lo.z, box.hi.x, box.hi.y, box.hi.z});
         r.clear(kClear, part, first, triangles + 1);
         r.clear(kClear, part, out.ends, buckets);
         r.barrier();
@@ -651,20 +649,20 @@ private:
         r.lap("texels");
         r.back(before);
 
-        const double edge = 0.0045, broad = 0.015;
-        const auto round = [&](const Cloud& c, const Spirv& shader, const std::string& stage, double radius, uint64_t a, uint64_t b) {
+        const float edge = 0.0045f, broad = 0.015f;
+        const auto round = [&](const Cloud& c, const Spirv& shader, const std::string& stage, float radius, uint64_t a, uint64_t b) {
             r.texels(stage, shader, push({c.ends, c.points, c.normals, a, b}, {0, 0, c.mask}, {c.perCell, radius}), W(), H());
             r.barrier();
             r.lap(stage);
             r.back(before);
         };
-        const Cloud own = cloud("cloud", std::max(0.0006, texel * 0.7), edge, data.seed ^ 0x51, in.clip);
+        const Cloud own = cloud("cloud", std::max(0.0006f, texel * 0.7f), edge, data.seed ^ 0x51, in.clip);
         r.lap("clouds");
         round(own, kNeighbours, "edges", edge, data.maps[0], data.maps[1]);
-        const Cloud ownBroad = cloud("cloud", 0.0025, broad, data.seed ^ 0x52, in.clip);
+        const Cloud ownBroad = cloud("cloud", 0.0025f, broad, data.seed ^ 0x52, in.clip);
         r.lap("clouds");
         round(ownBroad, kNeighbours, "broad edges", broad, data.maps[2], 0);
-        const Cloud near = cloud("cloud", 0.004, kEnclosureRadius, in.nearSeed, in.near);
+        const Cloud near = cloud("cloud", 0.004f, kEnclosureRadius, in.nearSeed, in.near);
         r.lap("clouds");
         round(near, kNeighbours_ENCLOSURE, "enclosure", kEnclosureRadius, data.maps[3], 0);
         r.texels("contacts", kTexelwise_CONTACT, push({data.maps[4]}), W(), H());
@@ -734,7 +732,7 @@ private:
         r.back(mark);
     }
 
-    // bake.cpp's step 5.
+    // The generators' stages (plan.hpp).
     void generate() {
         const Material::Impl& m = pre.m;
         const BakeOptions& options = in.options;
@@ -783,19 +781,16 @@ private:
 
     void scratches(const Prepared::Generator& p, uint64_t to, bool neutral) {
         // (generators.cpp's DrawScratches)
-        const uint64_t stream = Mix64(data.seed ^ 0x5c7a);
-        const double sweep = Rng{stream}.next() * 3.14159;
-        const double perTexel = p.amount * 0.0016 * texel * texel / (0.001 * 0.001);
-        const uint64_t candidates = static_cast<uint64_t>(N() * perTexel * 8);
+        const ScratchSet set = ScratchesOf(data.seed, p.amount, N(), texel);
         r.clear(kClear, part, to, N());
         r.barrier();
-        Push draw = push({to, 0, stream}, {0, static_cast<uint32_t>(candidates), neutral}, {sweep});
+        Push draw = push({to, 0, set.stream}, {0, set.candidates, neutral}, {set.sweep});
         draw.part = partFor(p.shader);
-        r.items("scratches", spirv(p.shader), draw, candidates, 0, 16);
+        r.items("scratches", spirv(p.shader), draw, set.candidates, 0, 16);
     }
     void flecks(const Material::Impl::Generator& gen, const Prepared::Generator& p, uint64_t to, bool neutral, bool still) {
         const Vec3 d = still ? Vec3{} : Normalised(DirectionOf(gen, in.options));
-        const uint64_t numbers = r.upload(std::vector<double>{p.amount, gen.sizeMin, gen.sizeMax, gen.smear, d.x, d.y, d.z});
+        const uint64_t numbers = r.upload(std::vector<float>{p.amount, gen.sizeMin, gen.sizeMax, gen.smear, d.x, d.y, d.z});
         r.clear(kClear, part, to, N());
         r.barrier();
         Push draw = push({to, numbers}, {0, 0, neutral});
@@ -803,12 +798,12 @@ private:
         r.texels("flecks", spirv(p.shader), draw, W(), H());
     }
     // The texels inside their faces in buckets, with a value each (0: their numbers).
-    Cloud texelGrid(double radius, uint64_t values, bool normals) {
+    Cloud texelGrid(float radius, uint64_t values, bool normals) {
         Cloud out;
-        const double each = std::max(1.0, radius * radius / (texel * texel) / 4);
+        const float each = std::max(1.0f, (radius / texel) * (radius / texel) / 4);
         const uint32_t n = static_cast<uint32_t>(N()), buckets = std::bit_ceil(std::max(16u, static_cast<uint32_t>(n / each)));
         out.mask = buckets - 1;
-        out.perCell = 1 / (radius * 1.001);
+        out.perCell = shared::PerCell(radius);
         out.ends = r.memory(uint64_t(buckets) * 4);
         out.points = r.memory(N() * 16);
         out.normals = normals ? r.memory(N() * 12) : 0;
@@ -829,7 +824,7 @@ private:
         source.part = partFor(p.shader);
         r.texels("blur source " + pre.m.name, spirv(p.shader), source, W(), H());
         r.barrier();
-        const double radius = std::max(gen.radius, texel * 0.75);
+        const float radius = std::max(gen.radius, texel * 0.75f);
         const Cloud grid = texelGrid(radius, values, true);
         r.lap("blur grid");
         r.texels(std::format("blur {:.4f}", radius / texel), kBlur, push({grid.ends, grid.points, grid.normals, to, values}, {0, 0, grid.mask}, {grid.perCell, radius}),
@@ -850,33 +845,19 @@ private:
     void exposure(const Material::Impl::Generator& gen, uint64_t to) {
         const Vec3 direction = Normalised(DirectionOf(gen, in.options));
         const bool round = gen.direction == "normal";
-        const double golden = 2.399963229728653, cosCone = std::cos(gen.cone * 3.141592653589793 / 180);
-        Vec3 t = Normalised(std::abs(direction.x) < 0.9 ? Cross(direction, Vec3{1, 0, 0}) : Cross(direction, Vec3{0, 1, 0}));
-        const Vec3 b = Cross(direction, t);
-        std::vector<double> ways;
-        for (int k = 0; k < gen.rays; ++k) {
-            const double f = (k + 0.5) / gen.rays, phi = k * golden;
-            const double z = round ? std::sqrt(1 - f) : 1 - f * (1 - cosCone);
-            const double s = std::sqrt(std::max(0.0, 1 - z * z));
-            Vec3 l{s * std::cos(phi), s * std::sin(phi), z};
-            if (!round)
-                l = t * l.x + b * l.y + direction * l.z;
-            ways.insert(ways.end(), {l.x, l.y, l.z});
-        }
-        const double lift = std::max(0.0003, texel * 0.5);
+        const float lift = std::max(0.0003f, texel * 0.5f);
         r.texels(std::format("exposure {}", gen.rays), g.rays && rayScene ? kExposure_RAYS : kExposure,
-                 push({to, rayScene, r.upload(ways), rayTris}, {0, static_cast<uint32_t>(gen.rays), round}, {lift, gen.reach}), W(), H(), Always, 65536);
+                 push({to, rayScene, r.upload(RaysOf(direction, round, gen.cone, gen.rays)), rayTris}, {0, static_cast<uint32_t>(gen.rays), round}, {lift, gen.reach}), W(), H(), Always, 65536);
     }
     void flow(const Material::Impl::Generator& gen, const Prepared::Generator& p, uint64_t wet, uint64_t deposit, bool neutral) {
         const uint64_t mark = r.mark();
         const Vec3 up = gen.direction.empty() ? Normalised(in.options.weathering.up) : Normalised(DirectionOf(gen, in.options)) * -1;
-        const double trail = std::max(gen.width / 2, texel * 0.75), pool = std::max(gen.spread, trail);
-        const double cell = std::max({texel * 1.5, trail, pool});
-        const Cloud grid = texelGrid(cell, 0, false);
+        const FlowReach reach = ReachOf({.width = gen.width, .spread = gen.spread}, texel);
+        const Cloud grid = texelGrid(reach.most, 0, false);
         const uint64_t water = r.memory(N() * 16);
         r.clear(kClear, part, water, N() * 4);
         r.barrier();
-        const uint64_t numbers = r.upload(std::vector<double>{up.x, up.y, up.z, gen.seeds, gen.length, trail, pool, gen.meander, grid.perCell});
+        const uint64_t numbers = r.upload(std::vector<float>{up.x, up.y, up.z, gen.seeds, gen.length, reach.trail, reach.pool, gen.meander, grid.perCell});
         Push run = push({numbers, grid.ends, grid.points, water, rayScene, rayTris}, {0, grid.mask, neutral});
         run.part = partFor(p.shader);
         r.texels("flow " + pre.m.name, spirv(p.shader), run, W(), H(), Always, 16384);
@@ -887,7 +868,7 @@ private:
         r.back(mark);
     }
 
-    // bake.cpp's steps 6 and 7, the fill and the 8 bits.
+    // bake.cpp's steps 3 and 4, the fill and the 8 bits.
     void shade(const Outputs& out) {
         const Material::Impl& m = pre.m;
         const uint64_t N = this->N();
@@ -1049,6 +1030,7 @@ void SayOnce(const std::string& what) {
 }
 
 std::atomic<bool> s_use{true};   // (UseDevice)
+std::atomic<uint64_t> s_done{0};   // (BakesDone)
 
 // Bakes go beside each other; one that was at work when the device failed goes again with no other beside it, which
 // tells whose doing it was.
@@ -1125,6 +1107,7 @@ std::optional<Textures> Bake(const PartInput& in) {
         try {
             Textures t = BakeWith(device, in);
             Device::Worked();
+            ++s_done;
             return t;
         } catch (const DeviceFailed& e) {
             Device::Failed(device);
@@ -1166,6 +1149,7 @@ uint32_t BakesAtOnce() {
     return kSlots;
 }
 
+uint64_t BakesDone() { return s_done; }
 void DispatchGroups(uint32_t groups) { s_pace.fixed = groups; }
 void FailNext(Failure what, bool forget) {
     if (forget) {

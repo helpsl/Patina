@@ -6,8 +6,8 @@
 // dot, atan2, rand, layers, noise, grains, grainPoint). Values are scalars or
 // colours (3), a scalar spread over a colour's channels.
 //
-// Evaluated in double precision, left to right as written, one operation at a
-// time (the tree flattened into steps): a formula transcribed from C++ in its order gives the same bits.
+// Evaluated in float, left to right as written, one operation at a time (the tree flattened into steps), with the
+// shaders' own functions (shared_shaders.hpp): what Vulkan and WebGL2 work out of it too.
 
 #include "detail.hpp"
 
@@ -22,19 +22,14 @@ struct SurfaceMaps;
 
 // Scene space into the stock (the block, log or build a part was cut from), metres.
 struct StockFrame {
-    double turn[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};   // row-major, unit rows
-    double scale = 1;
+    float turn[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};   // row-major, unit rows
+    float scale = 1;
     Vec3 from, at;                                  // the part's origin (scene space), and where it is in the stock
-    Vec3 direction(const Vec3& v) const {
-        return {turn[0] * v.x + turn[1] * v.y + turn[2] * v.z, turn[3] * v.x + turn[4] * v.y + turn[5] * v.z,
-                turn[6] * v.x + turn[7] * v.y + turn[8] * v.z};
-    }
-    Vec3 point(const Vec3& p) const { return at + direction(p - from) * scale; }
 };
 
 // Not initialised by default: it is made per operation, per texel.
 struct Val {
-    double v[3];
+    float v[3];
     uint8_t n; // 1 scalar, 3 colour (2: specks' pair, only to be unpacked by a let)
 };
 
@@ -58,7 +53,7 @@ struct ExprContext {
     Vec3 position, normal;                // its, scene space
     uint64_t seed = 0;                    // the part's
     const StockFrame* stock = nullptr;    // set if the material has a stock
-    double sample = 1;                    // how much of the texel one sample covers, across (1 / Material::Impl::samples)
+    int samples = 1;                      // so many share the texel, across (Material::Impl::samples)
     const Val* lets = nullptr;
     Val below{};
     // The maps' values in their place, map by map (null: the maps' own): the wear split's neutral pass.

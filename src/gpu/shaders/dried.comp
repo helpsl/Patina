@@ -9,5 +9,5 @@ void main() {
         return;
     const uint idx = at.y * P.width + at.x;
     for (uint k = 0; k < 2; ++k)
-        F1(k == 0 ? push.p1 : push.p2).v[idx] = 1 - exp(-(float(U2(push.p0).v[k * P.width * P.height2 + idx]) / 1048576.0));
+        F1(k == 0 ? push.p1 : push.p2).v[idx] = Dried(U2(push.p0).v[k * P.width * P.height2 + idx]);
 }

@@ -32,7 +32,7 @@
 extern "C" {
 #endif
 
-#define PATINA_C_API 7u   /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split; 7: bakes at once */
+#define PATINA_C_API 8u   /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split; 7: bakes at once; 8: WebGL2 */
 
 /* How a part is baked (PatinaPartDesc.mode). */
 enum PatinaBakeMode {
@@ -126,6 +126,13 @@ void patina_release_memory(void);
  * exit is called: a graphics driver may still be compiling on a thread of its own, and exit takes away what that thread
  * uses (a crash). A bake after it opens the device again. */
 void patina_shutdown(void);
+/* (C API 8) Bakes on a WebGL2 context (or OpenGL ES 3.0; with EXT_color_buffer_float) where the graphics card isn't baked
+ * on otherwise: the one current on this thread, for this thread's bakes. Best one of Patina's own: its state isn't put
+ * back. `proc` finds a function by its name ("glCreateShader"); NULL: no context any more (say so before it goes). Every
+ * stage stays on the card until the finished images are read back, once; those it can't draw (flow, flecks) the CPU
+ * draws first. 1, or 0 with the reason in error: then the CPU does it all. */
+typedef void* (*PatinaGlProc)(const char* name);
+int patina_use_webgl2(PatinaGlProc proc, char* error, uint32_t errorSize);
 
 /* A key (SHA-256, hex, NUL-terminated) for everything patina_bake_part would
  * read for the part: the bake's version (kBakeVersion in c_api.cpp: bumped
@@ -216,6 +223,21 @@ int patina_mask_look(const char* smart, const char* materialDir, PatinaMaskLook*
  * metres (one tile per `tile`). NULL: no noise. Free with patina_free. */
 uint8_t* patina_detail_noise(const PatinaDetailLook* look, uint32_t size, double tile);
 void patina_free(void* p);
+
+/* (C API 9) A material as its stages: for a host that shows or edits one (a graph in a page, components in an engine).
+ * All JSON text, freed with patina_free; NULL on failure, with the reason in error. `material`: a built-in's name, a
+ * .json file in materialDir, or the material's JSON itself -- which a smart block's "material" can be too.
+ *
+ * patina_stage_types: what stages there are: [{"type", "makes" ("map", "value" or "layer"), "description",
+ *   "properties": [{"name", "kind", "description", "needed", "default", "least", "most", "choices"}]}] (kinds:
+ *   StageType::Property in stages.hpp).
+ * patina_material_stages: the material with its "stages": [{"type", "name", ...its properties}], in order; that text is
+ *   a material again.
+ * patina_material_graph: {"nodes": [{"id", "stage" (its index, or -1), "type", "description", "settings", "outputs",
+ *   "params"}], "edges": [{"from", "output", "to", "input"}]}. */
+char* patina_stage_types(void);
+char* patina_material_stages(const char* material, const char* materialDir, char* error, uint32_t errorSize);
+char* patina_material_graph(const char* material, const char* materialDir, char* error, uint32_t errorSize);
 
 /* The built-in materials. */
 uint32_t patina_builtin_count(void);

@@ -21,9 +21,9 @@ public:
 
     // Whether a triangle lies along origin + t * direction (normalised) for
     // `near` < t < `far`, from either side.
-    bool hit(const Vec3& origin, const Vec3& direction, double near, double far) const;
+    bool hit(const Vec3& origin, const Vec3& direction, float near, float far) const;
     // The distance to the nearest such triangle; negative if none.
-    double nearest(const Vec3& origin, const Vec3& direction, double near, double far) const;
+    float nearest(const Vec3& origin, const Vec3& direction, float near, float far) const;
 
     struct Tri {
         float a[3], e1[3], e2[3]; // a corner and the edges from it
@@ -39,7 +39,7 @@ public:
 
 private:
     template <bool kAny>
-    float trace(const Vec3& origin, const Vec3& direction, double near, double far) const;
+    float trace(const Vec3& origin, const Vec3& direction, float near, float far) const;
     std::vector<Tri> m_tris;
     std::vector<Node> m_nodes;
 };

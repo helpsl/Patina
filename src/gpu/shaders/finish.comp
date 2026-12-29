@@ -5,10 +5,6 @@
 // the first covered one above. Into p2 as 8 bits; b: sRGB. The size: c x d. HALF: the placement mask, whose covered
 // texels (p4) are written here too, from p3.
 TEXELS
-float ToSrgb(float c) {
-    c = Clamp01(c);
-    return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1 / 2.4) - 0.055;
-}
 void main() {
     const uvec2 at = TexelHere();
     if (at.x >= push.c || at.y >= push.d)
@@ -39,7 +35,7 @@ void main() {
     }
     if (push.b != 0)
         v.xyz = vec3(ToSrgb(v.x), ToSrgb(v.y), ToSrgb(v.z));
-    const uvec4 q = uvec4(floor(clamp(v, 0.0, 1.0) * 255 + 0.5));
+    const uvec4 q = uvec4(Byte(v.x), Byte(v.y), Byte(v.z), Byte(v.w));
     U1(push.p2).v[idx] = q.x | q.y << 8 | q.z << 16 | q.w << 24;
 #ifdef HALF
     if (q.x != 0 && FlagRef(P.flags).v[0].placed8 == 0)

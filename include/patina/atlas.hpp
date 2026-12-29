@@ -18,13 +18,13 @@ constexpr int kPadding = 2; // texels each chart keeps clear round its triangles
 
 struct Atlas {
     uint32_t width = 0, height = 0;
-    double texelsPerUnit = 0; // the finest charts', texels per mesh unit
+    float texelsPerUnit = 0; // the finest charts', texels per mesh unit
     // A patch of the texture: some of one face's triangles.
     struct Chart {
         std::vector<uint32_t> triangles; // the first index of each, into mesh.indices
         int x0 = 0, y0 = 0, x1 = 0, y1 = 0; // the box of its texels, padding included: [x0, x1) x [y0, y1)
-        double scale = 1;                  // its density, of texelsPerUnit
-        double angle = 0;                  // the face UVs' turn into the atlas (radians, anticlockwise)
+        float scale = 1;                   // its density, of texelsPerUnit
+        float angle = 0;                   // the face UVs' turn into the atlas (radians, anticlockwise)
     };
     std::vector<Chart> charts;
     // Vertices the layout added (on the boundary between charts), in order
@@ -42,12 +42,12 @@ struct LayOutOptions {
     // focusRadius from it get charts of their own at coarser densities,
     // halving as the distance doubles.
     const Vec3* focus = nullptr;
-    double focusRadius = 1.5;
+    float focusRadius = 1.5f;
     bool logCharts = false; // print each chart (face, band, extent) to stdout
 };
 
 // Packs the faces' UV patches and rewrites the mesh's UVs into the atlas
 // (0..1). Vertices shared by two charts are duplicated (Atlas::copiedFrom).
-Atlas LayOut(Mesh& mesh, const Pose& pose, double texelsPerUnit, const LayOutOptions& options = {});
+Atlas LayOut(Mesh& mesh, const Pose& pose, float texelsPerUnit, const LayOutOptions& options = {});
 
 } // namespace patina

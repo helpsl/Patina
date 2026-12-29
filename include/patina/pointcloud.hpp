@@ -59,7 +59,7 @@ private:
 
 class PointCloud {
 public:
-    PointCloud(double cell)
+    PointCloud(float cell)
       : m_cell(cell) { }
     struct Box {
         Vec3 lo, hi;
@@ -68,27 +68,29 @@ public:
     // `clip`, only those inside one of the boxes. A triangle's points depend
     // only on it and the seed, so a part's neighbourhood is the same whatever
     // else is in the cloud (what lets a bake be cached).
-    void add(const Mesh& mesh, const Pose& pose, double spacing, uint64_t seed, const std::vector<Box>* clip = nullptr);
+    void add(const Mesh& mesh, const Pose& pose, float spacing, uint64_t seed, const std::vector<Box>* clip = nullptr);
     void build(); // after the last add
     size_t size() const { return m_pos.size(); }
+    // As added, whether built or not.
+    const std::vector<std::array<float, 3>>& positions() const { return m_pos; }
+    const std::vector<std::array<float, 3>>& normals() const { return m_nrm; }
 
     template <class F>
     void near(const Vec3& p, F&& visit) const;
 
     // A bucket of texels' neighbours at once: the points within `reach` of the box
-    // [lo, hi], relative to `origin` (floats near it keep their precision), as
-    // structure-of-arrays in cell order, padded to a multiple of kBinLanes with
+    // [lo, hi], as structure-of-arrays in cell order, padded to a multiple of kBinLanes with
     // points far away (which every reach leaves out).
     static constexpr size_t kBinLanes = 8;
     struct Bin {
         std::vector<float> px, py, pz, nx, ny, nz;
         size_t size() const { return px.size(); }
     };
-    void gather(const Vec3& lo, const Vec3& hi, double reach, const Vec3& origin, Bin& out) const;
+    void gather(const Vec3& lo, const Vec3& hi, float reach, Bin& out) const;
 
 private:
     int64_t key(int64_t x, int64_t y, int64_t z) const { return (x * 73856093) ^ (y * 19349663) ^ (z * 83492791); }
-    double m_cell;
+    float m_cell;
     std::vector<std::array<float, 3>> m_pos, m_nrm;
     std::vector<uint32_t> m_order;
     std::vector<std::array<float, 3>> m_cellPos, m_cellNrm; // m_pos, m_nrm in m_order (gather reads them in order)

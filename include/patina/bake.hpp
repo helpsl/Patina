@@ -25,8 +25,8 @@ namespace patina {
 // A place hands rest: wear fades out from the centre to the radius (metres).
 struct Contact {
     Vec3 centre;
-    double radius = 0.05;
-    double strength = 1;
+    float radius = 0.05f;
+    float strength = 1;
 };
 
 // What a part is made of.
@@ -80,13 +80,13 @@ struct BakeOptions {
     bool split = false;
     // Generator vectors (row-major 3 x 3) into the bake's frame: a body-frame one's (posed: identity;
     // split: the part's turn undone) and a part-frame one's ("frame": "part"; posed: the part's turn).
-    std::array<double, 9> bodyTurn{1, 0, 0, 0, 1, 0, 0, 0, 1}, partTurn{1, 0, 0, 0, 1, 0, 0, 0, 1};
+    std::array<float, 9> bodyTurn{1, 0, 0, 0, 1, 0, 0, 0, 1}, partTurn{1, 0, 0, 0, 1, 0, 0, 0, 1};
     const char* name = "";   // the part's, for PATINA_STAGE_TIMES
 };
 
 // How far round a texel `scene`'s points count toward its enclosure (metres):
 // a bake reads only the points within this of the part's texels.
-constexpr double kEnclosureRadius = 0.03;
+constexpr float kEnclosureRadius = 0.03f;
 
 // The mesh's UVs must be the atlas's (LayOut). `scene` is everything round
 // the part (for enclosure); `contacts` where hands rest. Throws
@@ -128,12 +128,12 @@ MaskLook GetMaskLook(const Look& look);
 // The fine detail's tiling texture, size x size over `tile` metres (linear
 // RGBA, Material::Impl::Fine's channels; each noise's octaves rounded to
 // whole cycles over the tile, the scratches wrapped, so it repeats seamlessly).
-Image FineDetail(const DetailLook& look, uint32_t size, double tile, uint64_t seed = 0xf1e);
+Image FineDetail(const DetailLook& look, uint32_t size, float tile, uint64_t seed = 0xf1e);
 
 // The detail noise as a tiling texture, size x size over `tile` metres
 // (linear, in R, G and B): 0.5 + each group's (fbm - 0.5) * amount, its
 // octaves rounded to whole cycles over the tile so it repeats seamlessly.
-Image DetailNoise(const DetailLook& look, uint32_t size, double tile, uint64_t seed = 0x5eed);
+Image DetailNoise(const DetailLook& look, uint32_t size, float tile, uint64_t seed = 0x5eed);
 
 Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look& look, const PointCloud& scene,
               const std::vector<Contact>& contacts, const BakeOptions& options = {});

@@ -2,41 +2,25 @@
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
 #include "expr.glsl"
-// Fine scratches (generators.cpp's DrawScratches), into p0 (cleared): a stroke each of b candidates, each its own
-// stream (p2), the deepest over a texel kept. d0: the sweep. c: the maps with the placement neutral.
+// Fine scratches (scratches.glsl), into p0 (cleared): a stroke each of b candidates, each its own stream (p2), the
+// deepest over a texel kept. d0: the sweep. c: the maps with the placement neutral.
 layout(local_size_x = 16) in;
+float Density(uint idx) {
+    Here(idx);
+    cNeutral = push.c != 0;
+    Noises();
+    return expression_();
+}
+#include "scratches.glsl"
 void main() {
     const uint s = gl_GlobalInvocationID.x + push.a * 16;
     if (s >= push.b)
         return;
-    const uint W = P.width, H = P.height2;
-    const uint64_t state = Mix64(push.p2 ^ (uint64_t(s + 1) * 0x9e3779b97f4a7c15UL));
-    const uint x = uint(Unit64(Mix64(state)) * double(W)), y = uint(Unit64(Mix64(state + 1UL)) * double(H));
-    const uint idx = y * W + x;
-    if (!InsideFace(idx))
-        return;
-    Here(idx);
-    cNeutral = push.c != 0;
-    Noises();
-    if (Unit64(Mix64(state + 2UL)) > double(expression_()))
-        return;
-    const double r1 = Unit64(Mix64(state + 3UL)), r2 = Unit64(Mix64(state + 4UL)), r3 = Unit64(Mix64(state + 5UL)),
-                 r4 = Unit64(Mix64(state + 6UL));
-    const int face = ChartOf(idx);
-    const double g = GaussD(Unit64(Mix64(state + 7UL)), Unit64(Mix64(state + 8UL)));
-    const double angle = (r1 < 0.7lf ? push.d0 + g * 0.35lf : r1 * 6.2832lf) + D1(P.chartAngle).v[face];
-    const double len = (0.004lf + 0.035lf * r2 * r2) / P.texel * double(F1(P.chartScale).v[face]);
-    const double depth = 0.25lf + 0.75lf * r3, bend = (r4 - 0.5lf) * 0.4lf;
-    const int steps = int(len * 2) + 1;
-    U1 to = U1(push.p0);
-    for (int k = 0; k <= steps; ++k) {
-        const double t = double(k) / double(steps), a = angle + bend * t;
-        const int ix = int(double(x) + CosD(a) * len * t), iy = int(double(y) + SinD(a) * len * t);
-        if (ix < 0 || iy < 0 || ix >= int(W) || iy >= int(H))
+    const Stroke k = StrokeOf(s, push.p2, push.d0);
+    for (int i = 0; k.steps > 0 && i <= k.steps; ++i) {
+        const int j = StrokeAt(k, i);
+        if (j < 0 || ChartOf(j) != k.face)
             break;
-        const uint j = uint(iy) * W + uint(ix);
-        if (ChartOf(j) != face)
-            break;
-        atomicMax(to.v[j], floatBitsToUint(max(0.0, float(depth * SinD(3.14159lf * t)))));
+        atomicMax(U1(push.p0).v[j], floatBitsToUint(StrokeDepth(k, i)));
     }
 }

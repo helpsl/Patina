@@ -2,94 +2,21 @@
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
 #include "expr.glsl"
-// Flecks (generators.cpp's DrawFlecks), into p0 (cleared), the most over a texel kept. p1: 7 doubles: how many a
-// square centimetre, their least and most size, how far smeared, which way. c: the maps with the placement neutral.
+// Flecks (flecks.glsl), into p0 (cleared), the most over a texel kept. p1: 7 floats: how many a square centimetre,
+// their least and most size, how far smeared, which way. c: the maps with the placement neutral.
 TEXELS
-void Draw(int chart, dvec2 c, double r, dvec2 u, double stretch) {
-    const double ra = r * stretch, reach = ra + 1;
-    const dvec2 m = c + u * (ra - r);
-    const ivec2 lo = max(ivec2(0), ivec2(floor(m - reach))), hi = min(ivec2(P.width, P.height2) - 1, ivec2(ceil(m + reach)));
-    for (int y = lo.y; y <= hi.y; ++y)
-        for (int x = lo.x; x <= hi.x; ++x) {
-            const uint j = uint(y) * P.width + uint(x);
-            if (ChartOf(j) != chart)
-                continue;
-            const vec2 d = vec2(dvec2(x, y) + 0.5lf - m), w = vec2(u);
-            float q;
-            if (u != dvec2(0)) {
-                const float along = dot(d, w) / float(ra), across = (d.y * w.x - d.x * w.y) / float(r);
-                q = sqrt(along * along + across * across);
-            } else
-                q = length(d) / float(r);
-            const float v = Clamp01((1 - q) * float(r) + 0.5);
-            if (v > 0)
-                atomicMax(U1(push.p0).v[j], floatBitsToUint(v));
-        }
+float Density(uint idx) {
+    Here(idx);
+    cNeutral = push.c != 0;
+    Noises();
+    return expression_();
 }
+void Cover(uint idx, float v) { atomicMax(U1(push.p0).v[idx], floatBitsToUint(v)); }
+#include "flecks.glsl"
 void main() {
     const uvec2 at = TexelHere();
     if (at.x >= P.width || at.y >= P.height2)
         return;
-    const uint idx = at.y * P.width + at.x;
-    if (!InsideFace(idx))
-        return;
-    D1 o = D1(push.p1);
-    const double amount = o.v[0], sizeMin = o.v[1], sizeMax = o.v[2], smear = o.v[3];
-    const dvec3 way = dvec3(o.v[4], o.v[5], o.v[6]);
-    const int chart = ChartOf(idx);
-    const double side = P.texel / double(F1(P.chartScale).v[chart]);
-    const uint64_t texelSeed = Mix64(P.seed ^ 0xf1ecUL ^ (uint64_t(idx) * 0x9e3779b97f4a7c15UL));
-    const double expected = amount * 1e4lf * side * side;
-    int count = int(expected);
-    if (Unit64(Mix64(texelSeed)) < expected - double(count))
-        ++count;
-    if (count == 0)
-        return;
-    Here(idx);
-    cNeutral = push.c != 0;
-    Noises();
-    const double keep = double(expression_());
-    for (int k = 0; k < count; ++k) {
-        const uint64_t state = Mix64(texelSeed ^ (uint64_t(k + 1) * 0xbf58476d1ce4e5b9UL));
-        if (Unit64(Mix64(state)) >= keep)
-            continue;
-        const double u = Unit64(Mix64(state + 1UL)), satPick = Unit64(Mix64(state + 2UL)), satN = Unit64(Mix64(state + 3UL));
-        const double radius = sizeMin * ExpD(u * u * LogD(sizeMax / sizeMin)) / 2 / side;
-        dvec2 dir = dvec2(0);
-        if (smear > 0) {
-            // the smear's way across the surface, then into the texture
-            const dvec3 n = dvec3(cNormal);
-            dvec3 step[2];
-            for (int e = 0; e < 2; ++e) {
-                const uint by = e == 0 ? 1 : P.width, here = e == 0 ? at.x : at.y, size = e == 0 ? P.width : P.height2;
-                step[e] = here + 1 < size && ChartOf(idx + by) == chart ? dvec3(PositionOf(idx + by)) - cPosition
-                          : here > 0 && ChartOf(idx - by) == chart     ? cPosition - dvec3(PositionOf(idx - by))
-                                                                       : dvec3(0);
-            }
-#define DOT(a, b) ((a).x * (b).x + (a).y * (b).y + (a).z * (b).z)
-            const dvec3 along = way - n * DOT(way, n);
-            const double a11 = DOT(step[0], step[0]), a12 = DOT(step[0], step[1]), a22 = DOT(step[1], step[1]);
-            const double det = a11 * a22 - a12 * a12;
-            if (DOT(along, along) > 0.01lf && det > 1e-30lf) {
-                const double b1 = DOT(step[0], along), b2 = DOT(step[1], along);
-                const dvec2 v = dvec2((a22 * b1 - a12 * b2) / det, (a11 * b2 - a12 * b1) / det);
-                dir = v / sqrt(v.x * v.x + v.y * v.y);
-            }
-        }
-        const dvec2 c = dvec2(at) + 0.5lf;
-        const bool smeared = dir != dvec2(0);
-        Draw(chart, c, radius, dir, smeared ? 1 + smear * 3 : 1);
-        if (satPick < 0.4lf) {
-            const int n = 1 + int(satN * 3);
-            for (int s = 0; s < n && s < 3; ++s) {
-                const uint64_t draws = state + 4UL + uint64_t(3 * s);
-                const double s0 = Unit64(Mix64(draws)), s1 = Unit64(Mix64(draws + 1UL)), s2 = Unit64(Mix64(draws + 2UL));
-                const double alongBy = smeared ? (1 + smear * 3) * (1.3lf + s0) : (s0 - 0.5lf) * 5;
-                const double acrossBy = (s1 - 0.5lf) * (smeared ? 1.5lf : 5.0lf);
-                const dvec2 a = smeared ? dir : dvec2(1, 0);
-                Draw(chart, c + dvec2(a.x * alongBy - a.y * acrossBy, a.y * alongBy + a.x * acrossBy) * radius,
-                     max(0.5lf, radius * (0.15lf + 0.25lf * s2)), dvec2(0), 1);
-            }
-        }
-    }
+    F1 o = F1(push.p1);
+    Flecks(at.y * P.width + at.x, P.seed, FleckKind(o.v[0], o.v[1], o.v[2], o.v[3], vec3(o.v[4], o.v[5], o.v[6])));
 }

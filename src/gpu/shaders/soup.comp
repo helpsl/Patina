@@ -1,12 +1,12 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
-// The posed triangles' corners in float, 9 a triangle, into p0: what the acceleration structure is built of.
+// The posed triangles' corners, 9 a triangle, into p0: what the acceleration structure is built of.
 layout(local_size_x = 64) in;
 void main() {
     const uint i = gl_GlobalInvocationID.x + push.a * 64;
     if (i >= P.triCount)
         return;
     for (uint k = 0; k < 9; ++k)
-        F1(push.p0).v[9 * i + k] = float(TriRef(P.tris).v[i].p[k]);
+        F1(push.p0).v[9 * i + k] = TriRef(P.tris).v[i].p[k];
 }

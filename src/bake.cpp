@@ -3,12 +3,17 @@
 #include "bake_inputs.hpp"
 #include "flow.hpp"
 #include "generators.hpp"
+#ifdef PATINA_WEBGL2
+#include "gl/gl_bake.hpp"
+#endif
 #include "material_impl.hpp"
-#include "noise.hpp"
+#include "plan.hpp"
+#include "shared_shaders.hpp"
 #include "surface.hpp"
 #include "texelgrid.hpp"
 
 #include <format>
+#include <optional>
 #include <stdexcept>
 
 namespace patina {
@@ -19,7 +24,8 @@ namespace {
 
 // Fills the texels no face covers from their neighbours, coarser and coarser
 // (push-pull), so mip levels and filtering never pull in black.
-void Fill(std::vector<std::array<float, 4>>& img, const std::vector<uint8_t>& valid, uint32_t w, uint32_t h) {
+// (`halves`: the image itself, read as the halves the graphics card keeps it in.)
+void Fill(std::vector<std::array<float, 4>>& img, const std::vector<uint8_t>& valid, uint32_t w, uint32_t h, bool halves = true) {
     if (w <= 1 && h <= 1)
         return;
     const uint32_t cw = std::max(1u, (w + 1) / 2), ch = std::max(1u, (h + 1) / 2);
@@ -37,7 +43,7 @@ void Fill(std::vector<std::array<float, 4>>& img, const std::vector<uint8_t>& va
                     if (sx >= w || sy >= h || !valid[size_t(sy) * w + sx])
                         continue;
                     for (int k = 0; k < 4; ++k)
-                        sum[k] += img[size_t(sy) * w + sx][k];
+                        sum[k] += halves ? shared::ToHalf(img[size_t(sy) * w + sx][k]) : img[size_t(sy) * w + sx][k];
                     ++n;
                 }
             if (n) {
@@ -48,7 +54,7 @@ void Fill(std::vector<std::array<float, 4>>& img, const std::vector<uint8_t>& va
         }
     });
     if (std::find(cvalid.begin(), cvalid.end(), 0) != cvalid.end())
-        Fill(coarse, cvalid, cw, ch);
+        Fill(coarse, cvalid, cw, ch, false);
     ParallelBlocks(h, rowsAtOnce, [&](size_t from, size_t to) {
         for (uint32_t y = static_cast<uint32_t>(from); y < to; ++y)
             for (uint32_t x = 0; x < w; ++x)
@@ -81,7 +87,7 @@ StockFrame detail::StockOf(const Material::Impl& m, const std::vector<Val>& para
     const Val *at = &params[m.stock], *axis = at + 1, *along = at + 2, *scale = at + 3;
     auto vec = [](const Val* v) { return Vec3{v->v[0], v->v[1], v->v[2]}; };
     const Vec3 z = Normalised(vec(axis)), a = vec(along), x = Normalised(a - z * Dot(a, z)), y = Cross(z, x);
-    if (!(Length(z) > 0.5) || !(Length(x) > 0.5) || !(scale->v[0] > 0))
+    if (!(Length(z) > 0.5f) || !(Length(x) > 0.5f) || !(scale->v[0] > 0))
         throw std::runtime_error(m.name + ": stockAxis and stockAlong must be two directions, stockScale over 0");
     StockFrame stock;
     // the part's own axes in the scene (its scale is in the metres already)
@@ -97,7 +103,7 @@ StockFrame detail::StockOf(const Material::Impl& m, const std::vector<Val>& para
 
 Vec3 detail::DirectionOf(const Material::Impl::Generator& g, const BakeOptions& options) {
     const Weathering& w = options.weathering;
-    const std::array<double, 9>& r = g.partFrame ? options.partTurn : options.bodyTurn;
+    const std::array<float, 9>& r = g.partFrame ? options.partTurn : options.bodyTurn;
     const Vec3& v = g.vector;
     return g.direction == "up"     ? w.up
            : g.direction == "rain" ? w.rain
@@ -149,7 +155,7 @@ DetailLook GetDetailLook(const Look& look) {
         o.albedo[0] = f.albedoBrush.eval(c).v[0], o.albedo[1] = f.albedoGrain.eval(c).v[0];
         o.scratch[0] = f.scratchAlbedo.eval(c).v[0], o.scratch[1] = f.scratchAdd.eval(c).v[0];
         o.scratch[2] = f.scratchRough.eval(c).v[0], o.scratch[3] = f.scratchStrength.eval(c).v[0];
-        o.anisotropy = std::clamp(f.anisotropy.eval(c).v[0], 0.0, 1.0);
+        o.anisotropy = Clamp01(f.anisotropy.eval(c).v[0]);
         return out;
     }
     for (const Material::Impl::DetailNoise& n : m.detailNoise)
@@ -166,77 +172,61 @@ DetailLook GetDetailLook(const Look& look) {
     return out;
 }
 
-Image DetailNoise(const DetailLook& look, uint32_t size, double tile, uint64_t seed) {
-    // Value noise on a lattice of `period` cells that wraps.
-    auto noise = [&](double x, double y, int period, uint64_t s) {
-        const double fx = std::floor(x), fy = std::floor(y);
-        const int ix = static_cast<int>(fx), iy = static_cast<int>(fy);
-        auto sm = [](double t) { return t * t * t * (t * (t * 6 - 15) + 10); };
-        const double tx = sm(x - fx), ty = sm(y - fy);
-        auto at = [&](int i, int j) {
-            const int64_t wx = ((i % period) + period) % period, wy = ((j % period) + period) % period;
-            return Lattice(wx, wy, 0, s);
-        };
-        const double a = Mix(at(ix, iy), at(ix + 1, iy), tx), b = Mix(at(ix, iy + 1), at(ix + 1, iy + 1), tx);
-        return Mix(a, b, ty);
+namespace {
+
+// Value noise on a lattice of px x py cells that wraps, 0..1.
+float Tiled(float x, float y, int px, int py, uint64_t seed) {
+    const float fx = std::floor(x), fy = std::floor(y);
+    const int ix = static_cast<int>(fx), iy = static_cast<int>(fy);
+    auto sm = [](float t) { return t * t * t * (t * (t * 6 - 15) + 10); };
+    const float tx = sm(x - fx), ty = sm(y - fy);
+    auto at = [&](int i, int j) {
+        const int64_t wx = ((i % px) + px) % px, wy = ((j % py) + py) % py;
+        return shared::Unit(Mix64(seed ^ Mix64(uint64_t(wx) ^ Mix64(uint64_t(wy) ^ Mix64(0)))));
     };
+    return Mix(Mix(at(ix, iy), at(ix + 1, iy), tx), Mix(at(ix, iy + 1), at(ix + 1, iy + 1), tx), ty);
+}
+// Octaves of it over a tile (u, v in 0..1), fu and fv the first's cycles over it, each octave's rounded to whole ones.
+float TiledFbm(float u, float v, float fu, float fv, int octaves, uint64_t seed) {
+    float sum = 0, amp = 1, norm = 0;
+    for (int o = 0; o < octaves; ++o) {
+        const int pu = std::max(1, static_cast<int>(std::lround(fu))), pv = std::max(1, static_cast<int>(std::lround(fv)));
+        sum += amp * Tiled(u * pu, v * pv, pu, pv, seed + o * 7919);
+        norm += amp;
+        amp *= 0.5f;
+        fu *= 2.03f, fv *= 2.03f;
+    }
+    return sum / norm;
+}
+
+} // namespace
+
+Image DetailNoise(const DetailLook& look, uint32_t size, float tile, uint64_t seed) {
     Image out{size, size, std::vector<uint8_t>(size_t(size) * size * 4)};
     ParallelRows(size, [&](uint32_t y) {
         for (uint32_t x = 0; x < size; ++x) {
-            double v = 0.5;
+            float v = 0.5f;
             for (size_t g = 0; g < look.noise.size(); ++g) {
-                double sum = 0, amp = 1, norm = 0, f = look.noise[g][0];
-                for (int o = 0; o < int(look.noise[g][1]); ++o) {
-                    const int period = std::max(1, static_cast<int>(std::lround(f * tile)));
-                    sum += amp * noise((x + 0.5) / size * period, (y + 0.5) / size * period, period, seed + g * 1013 + o * 7919);
-                    norm += amp;
-                    amp *= 0.5;
-                    f *= 2.03;
-                }
-                v += (sum / norm - 0.5) * look.noise[g][2];
+                const float cycles = float(look.noise[g][0]) * tile;
+                v += (TiledFbm((x + 0.5f) / size, (y + 0.5f) / size, cycles, cycles, int(look.noise[g][1]), seed + g * 1013) - 0.5f) *
+                     float(look.noise[g][2]);
             }
-            const uint8_t b = static_cast<uint8_t>(std::lround(Clamp01(v) * 255));
             uint8_t* px = &out.rgba[(size_t(y) * size + x) * 4];
-            px[0] = px[1] = px[2] = b;
+            px[0] = px[1] = px[2] = static_cast<uint8_t>(shared::Byte(v));
             px[3] = 255;
         }
     });
     return out;
 }
 
-Image FineDetail(const DetailLook& look, uint32_t size, double tile, uint64_t seed) {
+Image FineDetail(const DetailLook& look, uint32_t size, float tile, uint64_t seed) {
     const DetailLook::Fine& f = look.fine;
-    // Value noise on a lattice of px x py cells that wraps.
-    auto noise = [&](double x, double y, int px, int py, uint64_t s) {
-        const double fx = std::floor(x), fy = std::floor(y);
-        const int ix = static_cast<int>(fx), iy = static_cast<int>(fy);
-        auto sm = [](double t) { return t * t * t * (t * (t * 6 - 15) + 10); };
-        const double tx = sm(x - fx), ty = sm(y - fy);
-        auto at = [&](int i, int j) {
-            const int64_t wx = ((i % px) + px) % px, wy = ((j % py) + py) % py;
-            return Lattice(wx, wy, 0, s);
-        };
-        const double a = Mix(at(ix, iy), at(ix + 1, iy), tx), b = Mix(at(ix, iy + 1), at(ix + 1, iy + 1), tx);
-        return Mix(a, b, ty);
-    };
-    // fbm over the tile (u, v in 0..1), its octaves whole cycles across it
-    auto fbm = [&](double u, double v, double fu, double fv, int octaves, uint64_t s) {
-        double sum = 0, amp = 1, norm = 0;
-        for (int o = 0; o < octaves; ++o) {
-            const int pu = std::max(1, static_cast<int>(std::lround(fu * tile)));
-            const int pv = std::max(1, static_cast<int>(std::lround(fv * tile)));
-            sum += amp * noise(u * pu, v * pv, pu, pv, s + o * 7919);
-            norm += amp;
-            amp *= 0.5;
-            fu *= 2.03, fv *= 2.03;
-        }
-        return sum / norm;
-    };
     // The scratches: straight strokes, slightly bowed, each a random depth
     // (its value, 0.4-1), wrapped round the tile.
     struct Stroke {
-        double x0, y0, dx, dy, length, half, bow, value;
+        float x0, y0, dx, dy, length, half, bow, value;
     };
+    const float shortest = float(f.scratches[1]), longest = float(f.scratches[2]), thinnest = float(f.scratches[3]), widest = float(f.scratches[4]);
     std::vector<Stroke> strokes;
     Rng rng{Mix64(seed ^ 0x5c7a7c4e5ULL)};
     for (int i = 0; i < static_cast<int>(f.scratches[0]); ++i) {
@@ -244,51 +234,146 @@ Image FineDetail(const DetailLook& look, uint32_t size, double tile, uint64_t se
         k.x0 = rng.next() * tile, k.y0 = rng.next() * tile;
         // mostly along one of a few directions (things slid the same way), some anywhere
         // (each draw its own statement: the same order on every compiler)
-        const double pick = rng.next(), axis = rng.next(), jitter = rng.next();
-        const double angle = pick < 0.6 ? (std::floor(axis * 3) * 1.047 + 0.25 * (jitter - 0.5)) : axis * 3.14159;
-        k.dx = std::cos(angle), k.dy = std::sin(angle);
-        const double t = rng.next();
-        k.length = f.scratches[1] + (f.scratches[2] - f.scratches[1]) * t * t;
-        k.half = 0.5 * (f.scratches[3] + (f.scratches[4] - f.scratches[3]) * rng.next());
-        k.bow = (rng.next() - 0.5) * 0.04 * k.length;
-        k.value = 0.4 + 0.6 * rng.next();
+        const float pick = rng.next(), axis = rng.next(), jitter = rng.next();
+        const float angle = pick < 0.6f ? (std::floor(axis * 3) * 1.047f + 0.25f * (jitter - 0.5f)) : axis * 3.14159f;
+        k.dx = shared::Cos(angle), k.dy = shared::Sin(angle);
+        const float t = rng.next();
+        k.length = shortest + (longest - shortest) * t * t;
+        k.half = 0.5f * (thinnest + (widest - thinnest) * rng.next());
+        k.bow = (rng.next() - 0.5f) * 0.04f * k.length;
+        k.value = 0.4f + 0.6f * rng.next();
         strokes.push_back(k);
     }
-    const double texel = tile / size;
+    const float texel = tile / size;
+    const float brush = float(f.brush[0]) * tile, stretch = float(f.brush[2]), grain = float(f.grain[0]) * tile;   // cycles over the tile
+    const int brushOctaves = static_cast<int>(f.brush[1]), grainOctaves = static_cast<int>(f.grain[1]);
     Image out{size, size, std::vector<uint8_t>(size_t(size) * size * 4)};
     ParallelRows(size, [&](uint32_t y) {
         for (uint32_t x = 0; x < size; ++x) {
-            const double u = (x + 0.5) / size, v = (y + 0.5) / size;
-            const double fq = f.brush[0], st = f.brush[2];
-            const int bo = static_cast<int>(f.brush[1]);
-            const double r = fq > 0 ? fbm(u, v, fq * st, fq, bo, seed + 11) : 0.5;
-            const double g = fq > 0 ? fbm(u, v, fq, fq, bo, seed + 23) : 0.5;
-            const double b = f.grain[0] > 0 ? fbm(u, v, f.grain[0], f.grain[0], static_cast<int>(f.grain[1]), seed + 37) : 0.5;
-            double a = 0;
-            const double px = u * tile, py = v * tile;
+            const float u = (x + 0.5f) / size, v = (y + 0.5f) / size;
+            const float r = brush > 0 ? TiledFbm(u, v, brush * stretch, brush, brushOctaves, seed + 11) : 0.5f;
+            const float g = brush > 0 ? TiledFbm(u, v, brush, brush, brushOctaves, seed + 23) : 0.5f;
+            const float b = grain > 0 ? TiledFbm(u, v, grain, grain, grainOctaves, seed + 37) : 0.5f;
+            float a = 0;
+            const float px = u * tile, py = v * tile;
             for (const Stroke& k : strokes) {
                 // the nearest wrapped copy of the point, in the stroke's frame
-                double ox = px - k.x0, oy = py - k.y0;
+                float ox = px - k.x0, oy = py - k.y0;
                 ox -= tile * std::round(ox / tile), oy -= tile * std::round(oy / tile);
-                const double along = ox * k.dx + oy * k.dy;
+                const float along = ox * k.dx + oy * k.dy;
                 if (along < 0 || along > k.length)
                     continue;
-                const double s = along / k.length;
-                const double across = std::abs(-ox * k.dy + oy * k.dx - k.bow * 4 * s * (1 - s));
+                const float s = along / k.length;
+                const float across = std::abs(-ox * k.dy + oy * k.dx - k.bow * 4 * s * (1 - s));
                 // tapered at both ends, a pixel of antialiasing
-                const double half = k.half * std::min(1.0, 6 * std::min(s, 1 - s) + 0.3);
-                const double cover = Clamp01((half + 0.5 * texel - across) / texel);
-                a = std::max(a, cover * k.value);
+                const float half = k.half * std::min(1.0f, 6 * std::min(s, 1 - s) + 0.3f);
+                a = std::max(a, Clamp01((half + 0.5f * texel - across) / texel) * k.value);
             }
             uint8_t* p = &out.rgba[(size_t(y) * size + x) * 4];
-            p[0] = static_cast<uint8_t>(std::lround(Clamp01(r) * 255));
-            p[1] = static_cast<uint8_t>(std::lround(Clamp01(g) * 255));
-            p[2] = static_cast<uint8_t>(std::lround(Clamp01(b) * 255));
-            p[3] = static_cast<uint8_t>(std::lround(Clamp01(a) * 255));
+            p[0] = static_cast<uint8_t>(shared::Byte(r));
+            p[1] = static_cast<uint8_t>(shared::Byte(g));
+            p[2] = static_cast<uint8_t>(shared::Byte(b));
+            p[3] = static_cast<uint8_t>(shared::Byte(a));
         }
     });
     return out;
 }
+
+namespace {
+
+// The placement mask's placement at half the texels, chart by chart: a half texel is its 2 x 2 texels' chart (most of them),
+// the mean over those inside it; one with none takes its same-chart neighbours' (so filtering inside a chart reads only that
+// chart), the rest filled. Empty if it is 0 everywhere.
+Image HalfMask(const SurfaceMaps& surface, const std::vector<float>& placement) {
+    if (std::none_of(placement.begin(), placement.end(), [](float v) { return v * 255 >= 0.5f; }))
+        return {};
+    const uint32_t W = surface.width, H = surface.height;
+    const uint32_t W2 = std::max(1u, W / 2), H2 = std::max(1u, H / 2);
+    const size_t N2 = size_t(W2) * H2;
+    std::vector<float> half(N2, 0.0f);
+    std::vector<int32_t> halfChart(N2, -1);
+    std::vector<uint8_t> have(N2, 0);
+    ParallelRows(H2, [&](uint32_t y) {
+        for (uint32_t x = 0; x < W2; ++x) {
+            int32_t ids[4];
+            int n = 0;
+            for (uint32_t dy = 0; dy < 2; ++dy)
+                for (uint32_t dx = 0; dx < 2; ++dx) {
+                    const uint32_t sx = x * 2 + dx, sy = y * 2 + dy;
+                    if (sx < W && sy < H && surface.chart[size_t(sy) * W + sx] >= 0)
+                        ids[n++] = surface.chart[size_t(sy) * W + sx];
+                }
+            if (!n)
+                continue;
+            int32_t best = ids[0];
+            int bestCount = 0;
+            for (int i = 0; i < n; ++i) {
+                const int count = static_cast<int>(std::count(ids, ids + n, ids[i]));
+                if (count > bestCount)
+                    best = ids[i], bestCount = count;
+            }
+            const size_t h = size_t(y) * W2 + x;
+            halfChart[h] = best;
+            float sum = 0;
+            int inside = 0;
+            for (uint32_t dy = 0; dy < 2; ++dy)
+                for (uint32_t dx = 0; dx < 2; ++dx) {
+                    const uint32_t sx = x * 2 + dx, sy = y * 2 + dy;
+                    const size_t j = size_t(sy) * W + sx;
+                    if (sx < W && sy < H && surface.chart[j] == best && surface.dist[j] < kInside)
+                        sum += placement[j], ++inside;
+                }
+            if (inside) {
+                half[h] = sum / float(inside);
+                have[h] = 1;
+            }
+        }
+    });
+    for (int round = 0; round < 8; ++round) {
+        std::vector<uint8_t> next = have;
+        std::atomic<bool> grew{false};
+        ParallelRows(H2, [&](uint32_t y) {
+            for (uint32_t x = 0; x < W2; ++x) {
+                const size_t h = size_t(y) * W2 + x;
+                if (have[h] || halfChart[h] < 0)
+                    continue;
+                float sum = 0;
+                int n = 0;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const int nx = int(x) + dx, ny = int(y) + dy;
+                        if (nx < 0 || ny < 0 || nx >= int(W2) || ny >= int(H2))
+                            continue;
+                        const size_t q = size_t(ny) * W2 + nx;
+                        if (have[q] && halfChart[q] == halfChart[h])
+                            sum += half[q], ++n;
+                    }
+                if (n) {
+                    half[h] = sum / float(n);
+                    next[h] = 1;
+                    grew = true;
+                }
+            }
+        });
+        have = std::move(next);
+        if (!grew)
+            break;
+    }
+    std::vector<std::array<float, 4>> grey(N2);
+    for (size_t i = 0; i < N2; ++i)
+        grey[i] = {half[i], half[i], half[i], 1};
+    Fill(grey, have, W2, H2);
+    Image out{W2, H2, std::vector<uint8_t>(N2 * 4)};
+    bool any = false;
+    for (size_t i = 0; i < N2; ++i)
+        for (int k = 0; k < 4; ++k) {
+            out.rgba[i * 4 + k] = static_cast<uint8_t>(shared::Byte(grey[i][k]));
+            any = any || (k == 0 && out.rgba[i * 4] != 0);
+        }
+    return any ? out : Image{};   // (the mean of a few faint texels: none at half size)
+}
+
+} // namespace
 
 Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look& look, const PointCloud& scene,
               const std::vector<Contact>& contacts, const BakeOptions& options) {
@@ -300,10 +385,14 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
     const uint64_t seed = Mix64(look.seed);
 
     StageTimer timer{options.name ? options.name : ""};
-    // 1-4. Where each texel is on the solid, and what the solid is like there.
-    SurfaceMaps surface = MeasureSurface(mesh, atlas, pose, scene, contacts, options.clip, seed, options.name);
-
-    timer.lap(std::format("surface {}x{}", W, H));
+    // 1. Where each texel is on the solid, and the stages that make its maps (plan.hpp).
+    SurfaceMaps surface = TraceSurface(mesh, atlas, pose);
+    timer.lap(std::format("trace {}x{}", W, H));
+    const BakePlan plan = PlanOf(m, options, !contacts.empty());
+    for (size_t i = surface.maps.size(); i < plan.maps.size(); ++i)
+        surface.add(plan.maps[i]);
+    OwnPoints points = PointsOf(mesh, pose, surface.texel, options.clip, seed);
+    timer.lap(std::format("points {}+{}", points.fine.size(), points.broad.size()));
     ExprContext base;
     base.params = params.data();
     base.maps = &surface;
@@ -314,124 +403,61 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
         base.stock = &stock;
     }
 
-    // 5. The generators' patterns.
+    // 2. The stages. The wear split: what each map is with the placement neutral, in neutralOf (its own values if it reads none).
     const Weathering& w = options.weathering;
-    auto directionOf = [&](const Material::Impl::Generator& g) { return DirectionOf(g, options); };
-    // The wear split: which maps read the placement (the contact map; a placed generator's; one whose
-    // density reads such a map), and their neutral values (0; a tainted generator drawn again over
-    // the neutral maps). neutralOf: each map's neutral values (its own if it reads no placement).
     const bool split = options.split;
-    std::vector<char> placedMap;
-    std::vector<std::vector<float>> neutralValues;
+    std::vector<std::vector<float>> neutralValues(plan.maps.size());
     std::vector<const std::vector<float>*> neutralOf;
-    auto neutralPointers = [&] {
-        placedMap.resize(surface.maps.size(), 0);
-        neutralValues.resize(surface.maps.size());
-        neutralOf.resize(surface.maps.size());
-        for (size_t i = 0; i < surface.maps.size(); ++i)
-            neutralOf[i] = placedMap[i] ? &neutralValues[i] : &surface.maps[i].values;
-    };
-    // (reserved: neutralOf points into it while generators are drawn)
-    neutralValues.reserve(surface.maps.size() + 2 * m.generators.size() + 1);
-    if (split) {
-        const int contact = surface.find("contact");
-        placedMap.assign(surface.maps.size(), 0);
-        if (contact >= 0) {
-            placedMap[contact] = 1;
-            neutralValues.resize(surface.maps.size());
-            neutralValues[contact].assign(N, 0.0f);
-        }
-        neutralPointers();
-    }
-    auto readsPlaced = [&](const Expr& e) {
-        std::vector<int> maps, lets;
-        e.references(maps, lets);
-        for (int i : maps)
-            if (i >= 0 && size_t(i) < placedMap.size() && placedMap[i])
-                return true;
-        return false;
-    };
-    for (const Material::Impl::Generator& g : m.generators) {
-        struct Lap {
-            StageTimer& t;
-            std::string what;
-            ~Lap() { t.lap(what); }
-        } lap{timer, "gen:" + g.type + ":" + g.name};
-        const size_t at = surface.maps.size();
-        surface.add(g.name);
-        std::vector<float>& out = surface.maps.back().values;
-        // (neutral: the placement's generators stay 0; flecks keep their pattern, unsmeared)
-        const bool placed = Material::Impl::Placed(g);
-        // split: this generator's map reads the placement, and its neutral pass
-        const bool tainted = split && (placed || ((g.type == "scratches" || g.type == "flecks" || g.type == "blur") &&
-                                                  readsPlaced(g.density)));
-        ExprContext neutralBase = base;
-        if (split) {
-            neutralPointers();
-            neutralBase.mapValues = neutralOf.data();
-        }
-        auto neutralMap = [&](size_t i) -> std::vector<float>& {
-            placedMap.resize(surface.maps.size(), 0);
-            neutralValues.resize(surface.maps.size());
-            placedMap[i] = 1;
+    for (size_t i = 0; i < plan.maps.size(); ++i) {
+        const bool own = plan.neutral[i] == PlannedStage::Same;
+        if (!own)
             neutralValues[i].assign(N, 0.0f);
-            return neutralValues[i];
-        };
-        if (g.type == "scratches") {
-            DrawScratches(surface, atlas, g.amount.eval(base).v[0], g.density, base, out);
-            if (tainted)
-                DrawScratches(surface, atlas, g.amount.eval(base).v[0], g.density, neutralBase, neutralMap(at));
-            continue;
-        }
-        if (g.type == "flecks" || g.type == "blur") {
-            auto draw = [&](const ExprContext& ctx, bool neutral, std::vector<float>& into) {
-                if (g.type == "blur")
-                    DrawBlur(surface, g.density, ctx, g.radius, into);
-                else
-                    DrawFlecks(surface, atlas, g.amount.eval(base).v[0], g.density, ctx, g.sizeMin, g.sizeMax, g.smear,
-                               neutral && placed ? Vec3{} : Normalised(directionOf(g)), into);
-            };
-            draw(base, options.neutral, out);
-            if (tainted)
-                draw(neutralBase, true, neutralMap(at));
-            continue;
-        }
-        if (options.neutral && placed) {
-            if (g.type == "flow")
-                surface.add(g.name + "Deposit");   // (add() makes its maps 0)
-            continue;
-        }
-        if (g.type == "flow") {
-            surface.add(g.name + "Deposit");
-            std::vector<float>& wet = surface.maps[surface.maps.size() - 2].values;
-            DrawFlow(surface, atlas, options.occluders, g.density, base,
-                     {.up = g.direction.empty() ? Normalised(w.up) : Normalised(directionOf(g)) * -1, .seeds = g.seeds, .length = g.length, .width = g.width, .meander = g.meander,
-                      .spread = g.spread},
-                     wet, surface.maps.back().values);
-            if (split && placed) {
-                neutralMap(at), neutralMap(at + 1);   // (downhill, or the body's way: none without the placement)
-            } else if (split && readsPlaced(g.density)) {
-                // (its own way, the part's, but from sources the placement moves: drawn again from neutral ones)
-                neutralMap(at), neutralMap(at + 1);
-                DrawFlow(surface, atlas, options.occluders, g.density, neutralBase,
-                         {.up = Normalised(directionOf(g)) * -1, .seeds = g.seeds, .length = g.length, .width = g.width,
-                          .meander = g.meander, .spread = g.spread},
-                         neutralValues[at], neutralValues[at + 1]);
-            }
-            continue;
-        }
-        const Vec3 d = Normalised(directionOf(g));
-        if (g.type == "facing")
-            DrawFacing(surface, d, g.side, out);
-        else
-            DrawExposure(surface, options.occluders, d, g.direction == "normal", g.cone, g.reach, g.rays, out);
-        if (tainted)
-            neutralMap(at);
+        neutralOf.push_back(own ? &surface.maps[i].values : &neutralValues[i]);
     }
-    if (split)
-        neutralPointers();
+    ExprContext neutralBase = base;
+    neutralBase.mapValues = neutralOf.data();
+    const auto draw = [&](const PlannedStage& s) {
+        if (s.left)
+            return;
+        if (s.kind == PlannedStage::Round)
+            return MeasureRound(surface, points, scene);
+        if (s.kind == PlannedStage::Contact)
+            return MeasureContacts(surface, contacts);
+        const Material::Impl::Generator& g = *s.generator;
+        const auto into = [&](const ExprContext& ctx, bool neutral, std::vector<float>& out, std::vector<float>* second) {
+            const Vec3 toward = Normalised(g.type == "flow" && g.direction.empty() ? w.up : DirectionOf(g, options));
+            if (g.type == "scratches")
+                DrawScratches(surface, atlas, g.amount.eval(base).v[0], g.density, ctx, out);
+            else if (g.type == "blur")
+                DrawBlur(surface, g.density, ctx, g.radius, out);
+            else if (g.type == "flecks")
+                DrawFlecks(surface, atlas, g.amount.eval(base).v[0], g.density, ctx, g.sizeMin, g.sizeMax, g.smear,
+                           neutral && s.placed ? Vec3{} : toward, out);
+            else if (g.type == "flow")
+                DrawFlow(surface, atlas, options.occluders, g.density, ctx,
+                         {.up = g.direction.empty() ? toward : toward * -1, .seeds = g.seeds, .length = g.length, .width = g.width,
+                          .meander = g.meander, .spread = g.spread},
+                         out, *second);
+            else if (g.type == "facing")
+                DrawFacing(surface, toward, g.side, out);
+            else
+                DrawExposure(surface, options.occluders, toward, g.direction == "normal", g.cone, g.reach, g.rays, out);
+        };
+        into(base, options.neutral, surface.maps[s.map].values, s.maps > 1 ? &surface.maps[s.map + 1].values : nullptr);
+        if (s.neutral == PlannedStage::Again)
+            into(neutralBase, true, neutralValues[s.map], s.maps > 1 ? &neutralValues[s.map + 1] : nullptr);
+    };
+    std::vector<char> drawn(plan.stages.size(), 0);
+    const auto drawAll = [&](const std::vector<char>* which) {
+        for (size_t i = 0; i < plan.stages.size(); ++i)
+            if (!drawn[i] && (!which || (*which)[i])) {
+                draw(plan.stages[i]);
+                drawn[i] = 1;
+                timer.lap(plan.stages[i].name);
+            }
+    };
 
-    // 6. The material, texel by texel: its lets, then its layers bottom to top.
+    // 3. The material, texel by texel: its lets, then its layers bottom to top.
     // With the runtime detail layer: its chip layers paint only their height,
     // and their fields go to the pbr texture's R and A (0.5 + field - at, the
     // layer above 0.5 once the renderer adds the noise; raised to what the
@@ -458,6 +484,34 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
     std::vector<char> skip(m.layers.size(), 0);
     if (masked)
         skip[m.mask.layer] = 1;
+#ifdef PATINA_WEBGL2
+    // On the host's WebGL2 context, if it gave one (patina_use_webgl2): from the first stage it can do to the last 8 bits,
+    // read back once.
+    if (gl::Ready() && N && !options.masksAsAlbedo) {
+        const std::vector<char> here = plan.here(gl::Can);
+        drawAll(&here);
+        if (std::optional<gl::Baked> baked = gl::Bake({.m = m, .params = params, .surface = surface, .atlas = atlas, .plan = plan,
+                                                       .here = here, .neutralValues = neutralValues, .points = points, .scene = scene,
+                                                       .contacts = contacts, .options = options, .stock = m.stock >= 0 ? &stock : nullptr,
+                                                       .seed = seed, .detailed = detailed, .fine = fine, .masked = masked, .height = hasHeight})) {
+            timer.lap("webgl2");
+            Textures out;
+            out.albedo = std::move(baked->albedo), out.pbr = std::move(baked->pbr), out.masks = std::move(baked->masks);
+            out.normal = std::move(baked->normal);
+            if (split && !(baked->variantAlbedo.rgba == out.albedo.rgba && baked->variantPbr.rgba == out.pbr.rgba &&
+                           baked->variantNormal.rgba == out.normal.rgba)) {
+                out.variantAlbedo = std::move(baked->variantAlbedo), out.variantPbr = std::move(baked->variantPbr);
+                out.variantNormal = std::move(baked->variantNormal);
+            }
+            if (split && m.mask.on)
+                out.placementMask = HalfMask(surface, baked->placement);
+            timer.lap("placement mask");
+            return out;
+        }
+    }
+#endif
+    drawAll(nullptr);
+
     // A texel's whole material, from its lets.
     struct Texel {
         std::array<float, 4> albedo, rough, mask;
@@ -477,31 +531,30 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
                 Val& below = channel[op.channel];
                 c.below = below;
                 const Val to = op.to.eval(c);
-                const double t = op.blend ? op.mask.eval(c).v[0] : 0;
+                const float t = op.blend ? op.mask.eval(c).v[0] : 0;
                 for (int k = 0; k < below.n; ++k) {
-                    const double v = to.v[to.n == 1 ? 0 : k];
-                    below.v[k] = op.blend ? Mix(below.v[k], v, t) : v;
+                    const float v = to.v[to.n == 1 ? 0 : k];
+                    below.v[k] = op.blend ? shared::Mix(below.v[k], v, t) : v;
                 }
             }
         }
         for (int k = 0; k < 3; ++k)
-            t.mask[k] = m.debug[k] < 0 ? 0.0f : static_cast<float>(lets[m.debug[k]].v[0]);
+            t.mask[k] = m.debug[k] < 0 ? 0.0f : lets[m.debug[k]].v[0];
         t.mask[3] = 1;
         const Val& a = channel[Material::Impl::Albedo];
-        const float alpha = masked ? static_cast<float>(Clamp01(lets[m.mask.noise].v[0] / m.mask.noiseMax)) : 1.0f;
-        t.albedo = {static_cast<float>(a.v[0]), static_cast<float>(a.v[1]), static_cast<float>(a.v[2]), alpha};
-        t.rough = {1, static_cast<float>(channel[Material::Impl::Roughness].v[0]),
-                   static_cast<float>(channel[Material::Impl::Metalness].v[0]), 1};
+        const float alpha = masked ? shared::Clamp01(lets[m.mask.noise].v[0] / static_cast<float>(m.mask.noiseMax)) : 1.0f;
+        t.albedo = {a.v[0], a.v[1], a.v[2], alpha};
+        t.rough = {1, channel[Material::Impl::Roughness].v[0], channel[Material::Impl::Metalness].v[0], 1};
         if (detailed)
             for (size_t k = 0; k < m.detailLayers.size(); ++k) {
                 const Material::Impl::DetailLayer& d = m.detailLayers[k];
-                const double f = Clamp01(0.5 + d.field.eval(c).v[0] - d.at);
-                t.rough[k == 0 ? 0 : 3] = static_cast<float>(std::max(f, Clamp01(d.others.eval(c).v[0])));
+                const float f = shared::Clamp01(0.5f + d.field.eval(c).v[0] - static_cast<float>(d.at));
+                t.rough[k == 0 ? 0 : 3] = std::max(f, shared::Clamp01(d.others.eval(c).v[0]));
             }
         if (fine)
-            t.rough[0] = static_cast<float>(Clamp01(m.fine.amount.eval(c).v[0]));
+            t.rough[0] = shared::Clamp01(m.fine.amount.eval(c).v[0]);
         if (hasHeight)
-            t.height = static_cast<float>(channel[Material::Impl::Height].v[0]);
+            t.height = channel[Material::Impl::Height].v[0];
         return t;
     };
     auto evalLets = [&](const ExprContext& c, Val* lets) {
@@ -520,35 +573,38 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
     };
     // Several points a texel ("samples"): the texel at each, averaged. The points are spread over the texel along
     // the atlas's own axes, on the solid (from the texels beside it in its chart; none beside it: along that axis none).
-    auto across = [&](size_t idx, size_t step, bool hasBefore, bool hasAfter) -> Vec3 {
+    using Step = std::array<float, 3>;
+    auto across = [&](size_t idx, size_t step, bool hasBefore, bool hasAfter) -> Step {
         const int32_t chart = surface.chart[idx];
         const bool before = hasBefore && surface.chart[idx - step] == chart, after = hasAfter && surface.chart[idx + step] == chart;
         if (!before && !after)
             return {};
-        const Vec3 a = FromFloat(surface.position[before ? idx - step : idx]), b = FromFloat(surface.position[after ? idx + step : idx]);
-        return (b - a) * (before && after ? 0.5 : 1.0);
+        const Step &a = surface.position[before ? idx - step : idx], &b = surface.position[after ? idx + step : idx];
+        const float share = before && after ? 0.5f : 1.0f;
+        return {(b[0] - a[0]) * share, (b[1] - a[1]) * share, (b[2] - a[2]) * share};
     };
-    auto sampled = [&](ExprContext& c, Val* lets, const Vec3& dx, const Vec3& dy) {
-        const Vec3 centre = c.position;
+    auto sampled = [&](ExprContext& c, Val* lets, const Step& dx, const Step& dy) {
+        const Step& centre = surface.position[c.index];
         Texel sum{};
         const float share = 1.0f / (m.samples * m.samples);
         for (int j = 0; j < m.samples; ++j)
             for (int i = 0; i < m.samples; ++i) {
-                c.position = centre + dx * ((i + 0.5) / m.samples - 0.5) + dy * ((j + 0.5) / m.samples - 0.5);
+                const float n = static_cast<float>(m.samples), u = (i + 0.5f) / n - 0.5f, v = (j + 0.5f) / n - 0.5f;
+                c.position = {centre[0] + dx[0] * u + dy[0] * v, centre[1] + dx[1] * u + dy[1] * v, centre[2] + dx[2] * u + dy[2] * v};
                 evalLets(c, lets);
                 const Texel t = shade(c, lets);
                 for (int k = 0; k < 4; ++k)
                     sum.albedo[k] += share * t.albedo[k], sum.rough[k] += share * t.rough[k], sum.mask[k] += share * t.mask[k];
                 sum.height += share * t.height;
             }
-        c.position = centre;
+        c.position = FromFloat(centre);
         return sum;
     };
-    base.sample = 1.0 / m.samples;
+    base.samples = m.samples;
     // The placed maps' indices, to see where the placement changes a texel.
     std::vector<int> placedIndices;
-    for (size_t i = 0; i < placedMap.size(); ++i)
-        if (placedMap[i])
+    for (size_t i = 0; i < plan.maps.size(); ++i)
+        if (plan.neutral[i] != PlannedStage::Same)
             placedIndices.push_back(static_cast<int>(i));
 
     std::vector<std::array<float, 4>> albedo(N), rough(N), mask(N);
@@ -572,7 +628,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
             c.index = cn.index = idx;
             c.position = cn.position = FromFloat(surface.position[idx]);
             c.normal = cn.normal = FromFloat(surface.normal[idx]);
-            Vec3 dx, dy;
+            Step dx{}, dy{};
             if (m.samples > 1)
                 dx = across(idx, 1, x > 0, x + 1 < W), dy = across(idx, W, y > 0, y + 1 < H);
             auto texelOf = [&](ExprContext& at, Val* from) {
@@ -603,7 +659,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
             if (hasHeight)
                 height[idx] = ti.height;
             if (m.mask.on)
-                placement[idx] = static_cast<float>(Clamp01(lets[m.mask.placement].v[0]));
+                placement[idx] = shared::Clamp01(lets[m.mask.placement].v[0]);
             if (reached) {
                 const Texel tf = texelOf(c, lets.data());
                 vAlbedo[idx] = tf.albedo, vRough[idx] = tf.rough;
@@ -619,7 +675,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
     });
 
     timer.lap("material");
-    // 7. The height's slopes as a normal: differences across each texel within
+    // 4. The height's slopes as a normal: differences across each texel within
     //    its chart (one-sided at the chart's edge), in metres over the chart's
     //    texel size.
     auto normalOf = [&](const std::vector<float>& heights) {
@@ -630,20 +686,17 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
                 const int32_t c = surface.chart[idx];
                 if (c < 0)
                     continue;
+                const float metres = surface.texel / atlas.charts[c].scale;
                 auto slope = [&](size_t before, bool hasBefore, size_t after, bool hasAfter) {
                     hasBefore = hasBefore && surface.chart[before] == c;
                     hasAfter = hasAfter && surface.chart[after] == c;
-                    const double steps = (hasBefore ? 1 : 0) + (hasAfter ? 1 : 0);
-                    if (steps == 0)
-                        return 0.0;
-                    const double a = hasBefore ? heights[before] : heights[idx], b = hasAfter ? heights[after] : heights[idx];
-                    return (b - a) / (steps * surface.texel / atlas.charts[c].scale);
+                    return shared::Slope(heights[hasBefore ? before : idx], heights[hasAfter ? after : idx],
+                                         (hasBefore ? 1.0f : 0.0f) + (hasAfter ? 1.0f : 0.0f), metres);
                 };
-                const double gx = slope(idx - 1, x > 0, idx + 1, x + 1 < W);
-                const double gy = slope(idx - W, y > 0, idx + W, y + 1 < H);
-                const Vec3 n = Normalised({-gx, -gy, 1});
-                normal[idx] = {static_cast<float>(n.x * 0.5 + 0.5), static_cast<float>(n.y * 0.5 + 0.5),
-                               static_cast<float>(n.z * 0.5 + 0.5), 1};
+                const float gx = slope(idx - 1, x > 0, idx + 1, x + 1 < W);
+                const float gy = slope(idx - W, y > 0, idx + W, y + 1 < H);
+                const shared::vec3 n = shared::SlopeNormal(gx, gy);
+                normal[idx] = {n.x, n.y, n.z, 1};
             }
         });
         Fill(normal, valid, W, H);
@@ -662,7 +715,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
         ParallelBlocks(N, 16384, [&](size_t from, size_t to) {
             for (size_t i = from; i < to; ++i)
                 for (int k = 0; k < 4; ++k)
-                    img.rgba[i * 4 + k] = static_cast<uint8_t>(std::lround((k < 3 ? ToSrgb(a[i][k]) : Clamp01(a[i][k])) * 255));
+                    img.rgba[i * 4 + k] = static_cast<uint8_t>(shared::Byte(k < 3 ? shared::ToSrgb(a[i][k]) : a[i][k]));
         });
         return img;
     };
@@ -671,7 +724,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
         ParallelBlocks(N, 65536, [&](size_t from, size_t to) {
             for (size_t i = from; i < to; ++i)
                 for (int k = 0; k < 4; ++k)
-                    img.rgba[i * 4 + k] = static_cast<uint8_t>(std::lround(Clamp01(a[i][k]) * 255));
+                    img.rgba[i * 4 + k] = static_cast<uint8_t>(shared::Byte(a[i][k]));
         });
         return img;
     };
@@ -702,95 +755,8 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
                     out.variantNormal = std::move(vn);
             }
         }
-        // The mask's placement at half the texels, chart by chart: a half texel is its 2 x 2 texels'
-        // chart (most of them), the mean over those inside it; one with none takes its same-chart
-        // neighbours' (so filtering inside a chart reads only that chart), the rest filled.
-        if (m.mask.on && std::any_of(placement.begin(), placement.end(), [](float v) { return v * 255 >= 0.5f; })) {
-            const uint32_t W2 = std::max(1u, W / 2), H2 = std::max(1u, H / 2);
-            const size_t N2 = size_t(W2) * H2;
-            std::vector<float> half(N2, 0.0f);
-            std::vector<int32_t> halfChart(N2, -1);
-            std::vector<uint8_t> have(N2, 0);
-            ParallelRows(H2, [&](uint32_t y) {
-                for (uint32_t x = 0; x < W2; ++x) {
-                    int32_t ids[4];
-                    int n = 0;
-                    for (uint32_t dy = 0; dy < 2; ++dy)
-                        for (uint32_t dx = 0; dx < 2; ++dx) {
-                            const uint32_t sx = x * 2 + dx, sy = y * 2 + dy;
-                            if (sx < W && sy < H && surface.chart[size_t(sy) * W + sx] >= 0)
-                                ids[n++] = surface.chart[size_t(sy) * W + sx];
-                        }
-                    if (!n)
-                        continue;
-                    int32_t best = ids[0];
-                    int bestCount = 0;
-                    for (int i = 0; i < n; ++i) {
-                        const int count = static_cast<int>(std::count(ids, ids + n, ids[i]));
-                        if (count > bestCount)
-                            best = ids[i], bestCount = count;
-                    }
-                    const size_t h = size_t(y) * W2 + x;
-                    halfChart[h] = best;
-                    double sum = 0;
-                    int inside = 0;
-                    for (uint32_t dy = 0; dy < 2; ++dy)
-                        for (uint32_t dx = 0; dx < 2; ++dx) {
-                            const uint32_t sx = x * 2 + dx, sy = y * 2 + dy;
-                            const size_t j = size_t(sy) * W + sx;
-                            if (sx < W && sy < H && surface.chart[j] == best && surface.dist[j] < kInside)
-                                sum += placement[j], ++inside;
-                        }
-                    if (inside) {
-                        half[h] = static_cast<float>(sum / inside);
-                        have[h] = 1;
-                    }
-                }
-            });
-            for (int round = 0; round < 8; ++round) {
-                std::vector<uint8_t> next = have;
-                std::atomic<bool> grew{false};
-                ParallelRows(H2, [&](uint32_t y) {
-                    for (uint32_t x = 0; x < W2; ++x) {
-                        const size_t h = size_t(y) * W2 + x;
-                        if (have[h] || halfChart[h] < 0)
-                            continue;
-                        double sum = 0;
-                        int n = 0;
-                        for (int dy = -1; dy <= 1; ++dy)
-                            for (int dx = -1; dx <= 1; ++dx) {
-                                const int nx = int(x) + dx, ny = int(y) + dy;
-                                if (nx < 0 || ny < 0 || nx >= int(W2) || ny >= int(H2))
-                                    continue;
-                                const size_t q = size_t(ny) * W2 + nx;
-                                if (have[q] && halfChart[q] == halfChart[h])
-                                    sum += half[q], ++n;
-                            }
-                        if (n) {
-                            half[h] = static_cast<float>(sum / n);
-                            next[h] = 1;
-                            grew = true;
-                        }
-                    }
-                });
-                have = std::move(next);
-                if (!grew)
-                    break;
-            }
-            std::vector<std::array<float, 4>> grey(N2);
-            for (size_t i = 0; i < N2; ++i)
-                grey[i] = {half[i], half[i], half[i], 1};
-            Fill(grey, have, W2, H2);
-            out.placementMask = {W2, H2, std::vector<uint8_t>(N2 * 4)};
-            bool any = false;
-            for (size_t i = 0; i < N2; ++i)
-                for (int k = 0; k < 4; ++k) {
-                    out.placementMask.rgba[i * 4 + k] = static_cast<uint8_t>(std::lround(Clamp01(grey[i][k]) * 255));
-                    any = any || (k == 0 && out.placementMask.rgba[i * 4] != 0);
-                }
-            if (!any)
-                out.placementMask = {};   // (the mean of a few faint texels: none at half size)
-        }
+        if (m.mask.on)
+            out.placementMask = HalfMask(surface, placement);
     }
     timer.lap("normal + 8-bit");
     return out;

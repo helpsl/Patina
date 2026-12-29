@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <set>
 #include <thread>
 
 #ifdef _WIN32
@@ -19,6 +20,29 @@
 namespace patina::gpu {
 
 namespace {
+
+// A shader with every a * b + c in two steps, each rounded, as the CPU's code is compiled (-ffp-contract=off): a driver
+// may join them otherwise, and gets other last bits. (GLSL's `precise`, for all of it.)
+std::vector<uint32_t> Uncontracted(const uint32_t* code, size_t words) {
+    enum { OpTypeFirst = 19, OpDecorate = 71, OpFNegate = 127, OpFAdd = 129, OpFSub = 131, OpFMul = 133, OpFDiv = 136,
+           OpVectorTimesScalar = 142, OpDot = 148, NoContraction = 42 };
+    std::set<uint32_t> marked;
+    std::vector<uint32_t> marks;
+    size_t types = 0;
+    for (size_t at = 5; at < words && code[at] >> 16; at += code[at] >> 16) {
+        const uint32_t op = code[at] & 0xffff;
+        if (op == OpDecorate && code[at + 2] == NoContraction)
+            marked.insert(code[at + 1]);
+        else if (op >= OpTypeFirst && op <= 39 && !types)
+            types = at;   // (the decorations end here)
+        else if ((op == OpFNegate || op == OpFAdd || op == OpFSub || op == OpFMul || op == OpFDiv ||
+                  (op >= OpVectorTimesScalar && op <= OpDot)) && marked.insert(code[at + 2]).second)
+            marks.insert(marks.end(), {3u << 16 | OpDecorate, code[at + 2], NoContraction});
+    }
+    std::vector<uint32_t> out(code, code + words);
+    out.insert(out.begin() + types, marks.begin(), marks.end());
+    return out;
+}
 
 constexpr uint64_t kBudget = 1536ull << 20;   // the memory they take together, at most (a single big part may go over)
 constexpr uint32_t kPushSize = 112;
@@ -177,7 +201,7 @@ void Device::create() {
         VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, hasRays ? &structure : nullptr};
         VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &f12};
         vk.GetPhysicalDeviceFeatures2(candidate, &features);
-        if (!features.features.shaderFloat64 || !features.features.shaderInt64 || !f12.bufferDeviceAddress || !f12.scalarBlockLayout)
+        if (!features.features.shaderInt64 || !f12.bufferDeviceAddress || !f12.scalarBlockLayout)
             continue;
         uint32_t families = 0;
         vk.GetPhysicalDeviceQueueFamilyProperties(candidate, &families, nullptr);
@@ -210,7 +234,7 @@ void Device::create() {
         hasPriorityExt = has("VK_EXT_global_priority");
     }
     if (!best)
-        throw GpuError("no Vulkan device with what the bakes need (64-bit numbers, buffer addresses)");
+        throw GpuError("no Vulkan device with what the bakes need (64-bit integers, buffer addresses)");
 
     // Its queue behind everything else's, where that can be asked for: the game's frame comes first.
     const float priority = 0;
@@ -233,7 +257,7 @@ void Device::create() {
     f12.bufferDeviceAddress = f12.scalarBlockLayout = VK_TRUE;
     f12.shaderBufferInt64Atomics = atomics64;
     VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &f12};
-    features.features.shaderFloat64 = features.features.shaderInt64 = VK_TRUE;
+    features.features.shaderInt64 = VK_TRUE;
     VkDeviceCreateInfo device{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &features};
     device.queueCreateInfoCount = 1;
     device.pQueueCreateInfos = &queue;
@@ -471,8 +495,9 @@ VkPipeline Device::pipeline(const uint32_t* code, size_t words) {
         VkShaderModule module = VK_NULL_HANDLE;
         try {
             VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-            info.codeSize = words * 4;
-            info.pCode = code;
+            const std::vector<uint32_t> stepwise = Uncontracted(code, words);
+            info.codeSize = stepwise.size() * 4;
+            info.pCode = stepwise.data();
             check(vk.CreateShaderModule(handle, &info, nullptr, &module), "vkCreateShaderModule");
             VkComputePipelineCreateInfo pipeline{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
             pipeline.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};

@@ -34,7 +34,7 @@ public:
     const std::vector<Param>& params() const;
     // How far its generators' rays look (metres; exposure, and flow's drips
     // falling); 0 if it casts none.
-    double reach() const;
+    float reach() const;
 
     struct Impl;
     const Impl& impl() const { return *m_impl; }

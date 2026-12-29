@@ -15,12 +15,19 @@ namespace patina::detail {
 
 struct FlowOptions {
     Vec3 up{0, 1, 0};    // against gravity, normalised
-    double seeds = 4;    // drops per square centimetre where the source is 1
-    double length = 0.1; // metres a drop runs before it is dry
-    double width = 0;    // metres across a drop's trail (0: a texel)
-    double meander = 0.3; // how much a drop wanders off straight downhill
-    double spread = 0.004; // metres a pool spreads round where a drop stops
+    float seeds = 4;    // drops per square centimetre where the source is 1
+    float length = 0.1f; // metres a drop runs before it is dry
+    float width = 0;    // metres across a drop's trail (0: a texel)
+    float meander = 0.3f; // how much a drop wanders off straight downhill
+    float spread = 0.004f; // metres a pool spreads round where a drop stops
 };
+
+// How far a drop's trail and its last pool reach (metres), on texels of so many.
+struct FlowReach {
+    float trail, pool;
+    float most;   // (and the least a search for the nearest texel needs)
+};
+FlowReach ReachOf(const FlowOptions& o, float texel);
 
 // Draws the water that passed each texel into `wet` and what it left there
 // into `deposit`, each 0..1 (1 - exp(-amount)). `source` is per texel, over

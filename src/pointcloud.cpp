@@ -6,7 +6,7 @@ namespace patina {
 
 using namespace detail;
 
-void PointCloud::add(const Mesh& mesh, const Pose& pose, double spacing, uint64_t seed,
+void PointCloud::add(const Mesh& mesh, const Pose& pose, float spacing, uint64_t seed,
                      const std::vector<Box>* clip) {
     auto inside = [](const Box& b, const Vec3& p) {
         return p.x >= b.lo.x && p.x <= b.hi.x && p.y >= b.lo.y && p.y <= b.hi.y && p.z >= b.lo.z && p.z <= b.hi.z;
@@ -25,12 +25,12 @@ void PointCloud::add(const Mesh& mesh, const Pose& pose, double spacing, uint64_
     // draws are known by its number, so any thread can make it.
     struct Sampled {
         uint32_t triangle;
-        uint64_t stream;   // the state of its first point's first draw
+        uint64_t seed;
         size_t first;      // its first point, of all
     };
     std::vector<Sampled> sampled;
     size_t total = 0;
-    const double perArea = 1 / (spacing * spacing);
+    const float perArea = 1 / (spacing * spacing);
     std::vector<const Box*> touched;
     for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
         const Vec3 a = pose.point(mesh.vertices[mesh.indices[i]].position);
@@ -38,14 +38,10 @@ void PointCloud::add(const Mesh& mesh, const Pose& pose, double spacing, uint64_
         const Vec3 c = pose.point(mesh.vertices[mesh.indices[i + 2]].position);
         if (clip && !meets(a, b, c, touched))
             continue;
-        Rng rng{Mix64(seed ^ (uint64_t(i) * 0x9e3779b97f4a7c15ULL))};
-        const double area = 0.5 * Length(Cross(b - a, c - a));
-        const double expected = area * perArea;
-        size_t count = static_cast<size_t>(expected);
-        if (rng.next() < expected - count)
-            ++count;
+        const uint64_t own = shared::PointsSeed(seed, static_cast<uint32_t>(i));
+        const uint32_t count = shared::PointsOver(shared::AreaOf(a, b, c), perArea, own);
         if (count)
-            sampled.push_back({static_cast<uint32_t>(i), rng.state, total});
+            sampled.push_back({static_cast<uint32_t>(i), own, total});
         total += count;
     }
     // Each block of points made in its place, those outside the boxes left out, then the blocks closed up:
@@ -72,18 +68,13 @@ void PointCloud::add(const Mesh& mesh, const Pose& pose, double spacing, uint64_
             for (; p < end; ++p) {
                 if (p != from && p % block == 0)   // (all of them on this thread: a new block's place)
                     kept[p / block - 1] = out - (base + p - block), out = base + p;
-                Rng rng{s.stream + 2 * (p - s.first)};
-                double u = rng.next(), v = rng.next();
-                if (u + v > 1) {
-                    u = 1 - u;
-                    v = 1 - v;
-                }
-                const Vec3 q = a + (b - a) * u + (c - a) * v;
+                const Vec3 weights = shared::PointOver(s.seed, static_cast<uint32_t>(p - s.first));
+                const Vec3 q = shared::Between(a, b, c, weights);
                 if (clip && std::none_of(boxes.begin(), boxes.end(), [&](const Box* box) { return inside(*box, q); }))
                     continue;
-                const Vec3 n = Normalised(na * (1 - u - v) + nb * u + nc * v);
-                m_pos[out] = {static_cast<float>(q.x), static_cast<float>(q.y), static_cast<float>(q.z)};
-                m_nrm[out] = {static_cast<float>(n.x), static_cast<float>(n.y), static_cast<float>(n.z)};
+                const Vec3 n = Normalised(shared::Between(na, nb, nc, weights));
+                m_pos[out] = {q.x, q.y, q.z};
+                m_nrm[out] = {n.x, n.y, n.z};
                 ++out;
             }
         }
@@ -126,12 +117,12 @@ void PointCloud::build() {
     });
 }
 
-void PointCloud::gather(const Vec3& lo, const Vec3& hi, double reach, const Vec3& origin, Bin& out) const {
+void PointCloud::gather(const Vec3& lo, const Vec3& hi, float reach, Bin& out) const {
     for (std::vector<float>* v : {&out.px, &out.py, &out.pz, &out.nx, &out.ny, &out.nz})
         v->clear();
-    const double r2 = reach * reach;
-    auto cell = [&](double v) { return static_cast<int64_t>(std::floor(v / m_cell)); };
-    auto outside = [](double v, double a, double b) { return v < a ? a - v : v > b ? v - b : 0.0; };
+    const float r2 = reach * reach;
+    auto cell = [&](float v) { return static_cast<int64_t>(std::floor(v / m_cell)); };
+    auto outside = [](float v, float a, float b) { return v < a ? a - v : v > b ? v - b : 0.0f; };
     const int64_t x0 = cell(lo.x - reach), x1 = cell(hi.x + reach);
     const int64_t y0 = cell(lo.y - reach), y1 = cell(hi.y + reach);
     const int64_t z0 = cell(lo.z - reach), z1 = cell(hi.z + reach);
@@ -144,12 +135,12 @@ void PointCloud::gather(const Vec3& lo, const Vec3& hi, double reach, const Vec3
                     // (cells sharing a hash key share a run, an empty one another's too: each point is taken in its own cell, once)
                     if (cell(q[0]) != x || cell(q[1]) != y || cell(q[2]) != z)
                         continue;
-                    const double dx = outside(q[0], lo.x, hi.x), dy = outside(q[1], lo.y, hi.y), dz = outside(q[2], lo.z, hi.z);
-                    if (dx * dx + dy * dy + dz * dz > r2)
+                    const float dx = outside(q[0], lo.x, hi.x), dy = outside(q[1], lo.y, hi.y), dz = outside(q[2], lo.z, hi.z);
+                    if (dx * dx + dy * dy + dz * dz > r2 * 1.0001f)
                         continue;
-                    out.px.push_back(static_cast<float>(q[0] - origin.x));
-                    out.py.push_back(static_cast<float>(q[1] - origin.y));
-                    out.pz.push_back(static_cast<float>(q[2] - origin.z));
+                    out.px.push_back(q[0]);
+                    out.py.push_back(q[1]);
+                    out.pz.push_back(q[2]);
                     out.nx.push_back(m_cellNrm[i][0]);
                     out.ny.push_back(m_cellNrm[i][1]);
                     out.nz.push_back(m_cellNrm[i][2]);
