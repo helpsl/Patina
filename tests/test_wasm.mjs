@@ -64,6 +64,13 @@ assert.equal(patina.subflows(own).subflows[0].type, 'half');
 assert(patina.bake(mesh, { material: own, texel: 0.004 }).images.pbr);
 assert(patina.bake(mesh, { material: 'titanium_heat', texel: 0.004 }).images.film);
 {
+  const { images, height } = patina.bakeRepeating({ material: 'rock', normals: true, height: true }, { metres: 0.4, pixels: 64 });
+  assert(images.albedo.width === 64 && images.normal.height === 64 && height.values.length === 64 * 64 && !images.variantAlbedo);
+  let why = '';
+  try { patina.bakeRepeating({ material: 'wood' }, { pixels: 64 }); } catch (e) { why = e.message; }
+  assert(why.includes("can't repeat"));
+}
+{
   const { height, images } = patina.bake(mesh, { material: 'worn_paint', texel: 0.004, normals: true, height: true });
   assert(height && height.values.length === height.width * height.height && height.width === images.albedo.width);
   assert(height.least < height.most && Math.max(...height.values) === 65535 && Math.min(...height.values) === 0);

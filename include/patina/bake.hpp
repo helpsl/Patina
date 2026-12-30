@@ -98,6 +98,13 @@ struct BakeOptions {
     // Generator vectors (row-major 3 x 3) into the bake's frame: a body-frame one's (posed: identity;
     // split: the part's turn undone) and a part-frame one's ("frame": "part"; posed: the part's turn).
     std::array<float, 9> bodyTurn{1, 0, 0, 0, 1, 0, 0, 0, 1}, partTurn{1, 0, 0, 0, 1, 0, 0, 0, 1};
+    // A texture that repeats (BakeRepeating): the mesh is a square of it, lying flat (x along u, z along v), and round it a
+    // margin that its other side goes on in.
+    struct Tile {
+        float metres = 0;        // along a side (0: this is no such bake)
+        uint32_t pixels = 0, margin = 0;
+        uint32_t images = 1;     // so many tiles along a side, itself in the middle, have scratches that reach it
+    } tile = {};
     bool height = false;     // the heights are wanted too (Textures.height)
     const char* name = "";   // the part's, for PATINA_STAGE_TIMES
 };
@@ -170,5 +177,12 @@ Image DetailNoise(const DetailLook& look, uint32_t size, float tile, uint64_t se
 
 Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look& look, const PointCloud& scene,
               const std::vector<Contact>& contacts, const BakeOptions& options = {});
+
+// A square of the look, `metres` along a side in pixels x pixels, that repeats: it goes on at each of its edges from the
+// opposite one. As the intrinsic bake of a flat part of it (nothing of where it is placed, no edges to wear), u along the
+// part's x and v along its z. Sizes in the material that don't go into it a whole number of times are changed by what is
+// left over, slanted ones by as little of an angle. Throws std::runtime_error for a material that has something that
+// can't repeat, as rings round an axis.
+Textures BakeRepeating(const Look& look, float metres, uint32_t pixels, bool normals, bool height);
 
 } // namespace patina

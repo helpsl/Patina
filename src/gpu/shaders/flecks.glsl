@@ -58,12 +58,20 @@ vec2 SmearAt(uint idx, vec3 way) {
     const float l = Root(a * a + b * b);
     return l > 0.0f ? vec2(Div(a, l), Div(b, l)) : vec2(0.0f, 0.0f);
 }
+// The texel whose flecks it has: in the margin of a texture that repeats, the tile's own.
+uint OnTile(uint idx) {
+    const uint tile = TilePixels();
+    if (tile == 0u)
+        return idx;
+    const uint before = tile - TileMargin() % tile;
+    return (idx / AtlasWidth() + before) % tile * tile + (idx % AtlasWidth() + before) % tile;
+}
 void Flecks(uint idx, uint64_t partSeed, FleckKind kind) {
     if (!InsideFace(idx))
         return;
     const int chart = ChartOf(idx);
     const float side = Div(TexelSize(), ChartScale(chart));   // metres
-    const uint64_t texelSeed = Mix64(partSeed ^ uint64_t(0xf1ec) ^ (uint64_t(idx) * 0x9e3779b97f4a7c15UL));
+    const uint64_t texelSeed = Mix64(partSeed ^ uint64_t(0xf1ec) ^ (uint64_t(OnTile(idx)) * 0x9e3779b97f4a7c15UL));
     const float expected = kind.amount * 10000.0f * side * side;
     const int count = int(expected) + (Unit(Mix64(texelSeed)) < expected - floor(expected) ? 1 : 0);
     if (count <= 0)

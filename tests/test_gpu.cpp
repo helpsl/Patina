@@ -54,9 +54,11 @@ int main(int argc, char** argv) {
     const size_t kOne = device == "gpu-bvh" ? size_t(1) << 40 : 50000;
     size_t compared = 0;
     for (const Case& c : own)
-        for (const int mode : {PATINA_POSED, PATINA_INTRINSIC, PATINA_SPLIT}) {
+        for (const int mode : {int(PATINA_POSED), int(PATINA_INTRINSIC), int(PATINA_SPLIT), kTile}) {
             Use("cpu");
             const Baked cpu = Bake(c.smart(), c.dir, mode);
+            if (mode == kTile && CantRepeat(cpu))
+                continue;
             if (!cpu.baked) {   // (not a material)
                 std::printf("%s left out: %s\n", c.what().c_str(), cpu.error.c_str());
                 break;

@@ -77,6 +77,7 @@ public:
 
     struct Node;
     struct Program;
+    static Expr Of(std::shared_ptr<const Program> program, const std::string& text);   // (one made of another: repeating.cpp)
     const Program* program() const { return m_program.get(); }   // (null: no expression)
 
 private:

@@ -523,7 +523,10 @@ Prepared Prepare(const Device& g, const PartInput& in) {
             throw GpuError(e.what());
         }
     };
-    out.material = written([&] { return WriteMaterial(kMaterial.code, kMaterial.words, m, out.graph, out.params); });
+    out.material = written([&] {
+        const Spirv& shader = in.options.tile.pixels ? kMaterial_REPEAT : kMaterial;
+        return WriteMaterial(shader.code, shader.words, m, out.graph, out.params);
+    });
 
     // The generators, and which maps read the placement.
     const BakePlan plan = PlanOf(m, options, !in.contacts.empty());
@@ -549,7 +552,8 @@ Prepared Prepare(const Device& g, const PartInput& in) {
         if (gen.type == "scratches" || gen.type == "flecks")
             p.amount = gen.amount.eval(once).v[0];
         if (gen.type == "scratches" || gen.type == "flecks" || gen.type == "blur" || gen.type == "branches" || flow) {
-            const Spirv& shader = gen.type == "scratches" ? kScratches : gen.type == "flecks" ? kFlecks : gen.type == "blur" ? kSource : gen.type == "branches" ? kBranch_lines
+            const bool tile = in.options.tile.pixels;
+            const Spirv& shader = gen.type == "scratches" ? (tile ? kScratches_REPEAT : kScratches) : gen.type == "flecks" ? (tile ? kFlecks_REPEAT : kFlecks) : gen.type == "blur" ? (tile ? kSource_REPEAT : kSource) : gen.type == "branches" ? kBranch_lines
                                   : g.rays ? kFlow_RAYS : kFlow;
             const auto over = [&](const Spirv& s) { return written([&] { return WriteExpression(s.code, s.words, gen.density, out.params); }); };
             p.shader = over(shader);
@@ -658,6 +662,8 @@ public:
         }
         p.texel = texel = 1 / in.atlas.texelsPerUnit * in.pose.scale;
         p.wide[0] = EdgeReach(texel).share, p.wide[1] = BroadReach(texel).share, p.wide[2] = EnclosureReach(texel).share;
+        const BakeOptions::Tile& tile = in.options.tile;
+        p.tile = tile.metres, p.tilePixels = tile.pixels, p.tileMargin = tile.margin, p.tileImages = tile.images;
         p.width = W, p.height2 = H, p.triCount = static_cast<uint32_t>(triangles), p.mapCount = static_cast<uint32_t>(pre.maps);
         p.split = pre.split, p.samples = static_cast<uint32_t>(m.samples), p.hasHeight = pre.hasHeight, p.wantNormal = pre.hasHeight;
         p.maskOn = pre.split && m.mask.on, p.placedMaps = pre.placedMaps;
@@ -935,7 +941,7 @@ private:
     }
     void scratches(const Material::Impl::Generator& gen, const Prepared::Generator& p, uint64_t to, bool neutral) {
         // (generators.cpp's DrawScratches)
-        const ScratchSet set = ScratchesOf(data.seed, p.amount, N(), texel);
+        const ScratchSet set = ScratchesOf(data.seed, p.amount, N(), texel, in.options.tile);
         r.clear(kClear, part, to, N());
         r.barrier();
         r.items("scratches", spirv(p.shader), With(partFor(p.shader), ScratchParameters{to, set.stream, set.sweep, gen.width, set.candidates, neutral}), set.candidates, 16);

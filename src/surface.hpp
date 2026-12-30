@@ -19,6 +19,7 @@ namespace patina::detail {
 struct SurfaceMaps {
     uint32_t width = 0, height = 0;
     float texel = 0; // metres per texel, at the finest charts
+    BakeOptions::Tile tile;
     // Per texel: where it is on the solid and its normal (scene space), the
     // chart it belongs to (-1: none) and how far outside that chart's
     // triangles it lies, in texels (0 inside; the gutter beyond).

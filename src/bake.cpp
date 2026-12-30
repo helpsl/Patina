@@ -453,6 +453,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
     StageTimer timer{options.name ? options.name : ""};
     // 1. Where each texel is on the solid, and the stages that make its maps (plan.hpp).
     SurfaceMaps surface = TraceSurface(mesh, atlas, pose);
+    surface.tile = options.tile;
     timer.lap(std::format("trace {}x{}", W, H));
     const BakePlan plan = PlanOf(m, options, !contacts.empty());
     for (size_t i = surface.maps.size(); i < plan.maps.size(); ++i)

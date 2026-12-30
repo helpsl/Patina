@@ -32,7 +32,7 @@
 extern "C" {
 #endif
 
-#define PATINA_C_API 13u  /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split; 7: bakes at once; 8: WebGL2; 9: stages; 10: the library, films, growths; 11: what baked a part; 12: the pace on the card; 13: heights, a film with runtime detail */
+#define PATINA_C_API 14u  /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split; 7: bakes at once; 8: WebGL2; 9: stages; 10: the library, films, growths; 11: what baked a part; 12: the pace on the card; 13: heights, a film with runtime detail; 14: textures that repeat */
 
 /* How a part is baked (PatinaPartDesc.mode). */
 enum PatinaBakeMode {
@@ -116,6 +116,16 @@ typedef struct PatinaBaked PatinaBaked;
 /* NULL on failure, with the reason in error (if given). */
 PatinaBaked* patina_bake_part(const PatinaPartDesc* part, char* error, uint32_t errorSize);
 void patina_baked_free(PatinaBaked* baked);
+/* (C API 14) A material as a texture that repeats, for a surface too large to have one of its own: a square of it, `metres`
+ * along a side in pixels x pixels, each edge going on from the opposite one. smart: a smart block as a part's ("normals",
+ * "height" and "detail" too; its "texel" and "focus" aren't read). The images are read as a part's (patina_baked_image,
+ * patina_baked_height); there are no vertices, and no variant or mask, as nothing in it hangs on where it is. u runs along
+ * the material's x and v along its z, the surface facing y. The pattern is fitted, not blended: what doesn't go into the tile
+ * a whole number of times is made a little larger or smaller, and what runs aslant is turned by a little, less the larger
+ * the tile. NULL with the reason in error for a material with something that can't repeat, as rings round an axis. */
+PatinaBaked* patina_bake_repeating(const char* smart, const char* materialDir, double metres, uint32_t pixels, char* error, uint32_t errorSize);
+/* Its key, as patina_part_key is a part's. */
+int patina_repeating_key(const char* smart, const char* materialDir, double metres, uint32_t pixels, char key[65], char* error, uint32_t errorSize);
 /* (C API 11) What baked it: "vulkan", "webgl2" or "cpu"; and by the CPU, why no graphics card did ("" if none was asked to).
  * A part that failed the card by itself, as when other programs keep it busy, has another try some bakes later. Both the
  * bake's own. */

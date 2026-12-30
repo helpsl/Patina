@@ -23,6 +23,9 @@ struct SurfaceHooks {
     uint AtlasWidth() const { return surface.width; }
     uint AtlasHeight() const { return surface.height; }
     float TexelSize() const { return surface.texel; }
+    uint TilePixels() const { return surface.tile.pixels; }
+    uint TileMargin() const { return surface.tile.margin; }
+    uint TileImages() const { return surface.tile.images; }
     int ChartOf(uint i) const { return surface.chart[i]; }
     bool InsideFace(uint i) const { return surface.chart[i] >= 0 && surface.dist[i] < kInside; }
     vec3 PositionOf(uint i) const { return FromFloat(surface.position[i]); }

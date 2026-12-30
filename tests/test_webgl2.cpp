@@ -87,11 +87,13 @@ int main(int argc, char** argv) {
     char error[300] = "";
     uint64_t baked_ = 0;
     for (const Case& c : cases)
-        for (const int mode : {PATINA_POSED, PATINA_INTRINSIC, PATINA_SPLIT})
+        for (const int mode : {int(PATINA_POSED), int(PATINA_INTRINSIC), int(PATINA_SPLIT), kTile})
             for (const char* detail : {"false", "true"}) {
                 const std::string smart = Case{c.name, "", c.more + ", \"detail\": " + detail, c.normals}.smart(), &dir = c.dir;
                 patina_use_webgl2(nullptr, nullptr, 0);
                 const Baked cpu = Bake(smart, dir, mode);
+                if (mode == kTile && CantRepeat(cpu))
+                    continue;
                 if (!patina_use_webgl2(Proc, error, sizeof error)) {
                     std::printf("%s: skipped\n", error);
                     return 77;
@@ -101,7 +103,7 @@ int main(int argc, char** argv) {
                 CHECK(cpu.baked && gl.baked && patina::gl::Bakes() == baked_);   // (not left to the CPU)
                 CHECK(patina::gl::Reads() == baked_);   // (read back once each, at the end)
                 CHECK(Same(gl, again));
-                Compare(c.what() + ", mode " + std::to_string(mode) + ", detail " + detail, cpu, gl, 400, 40);
+                Compare(c.what() + ", mode " + std::to_string(mode) + ", detail " + detail, cpu, gl, 400, 40, mode == kTile ? 100 : 400);   // (all of a tile can cross fine layers, a few faces of a part do)
             }
 
     // One that fails part of the way: all of it is the CPU's.

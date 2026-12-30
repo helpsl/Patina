@@ -175,6 +175,14 @@ A film goes with a runtime detail too (`"detail": true` in the smart block), whi
 
 With `"height": true` in the smart block, a bake also gives the heights its normals come from: `patina_baked_height`, one image of 16 bits a texel, in metres along the normal (outward is more; 0 is the mesh itself), with the least and the most of the part (`least + value / 65535 * (most - least)`). A split bake's variant has them in the same range, so a renderer can blend the two. A material that sets no height has none; nor has a part baked for a `fine` detail that leaves the height to the renderer.
 
+### Textures that repeat
+
+A wall, a floor or a cliff is too large for a texture of its own. `patina_bake_repeating` (in C++ `BakeRepeating`, in a page `bakeRepeating`) bakes a material as a square, so many metres along a side, each edge of which goes on from the opposite one: albedo, roughness and metalness, normals, and the heights and the film if there are any. It is the intrinsic bake of a flat part: nothing in it hangs on where it is placed, and it has no edges to wear.
+
+Nothing is blended or mirrored at the edges; the patterns themselves are fitted to the square. Every noise, grain, layer, wave, fold and stitch goes into it a whole number of times, for which it is made a little larger or smaller, and what runs aslant is turned a little. So the larger the square is beside what is in it, the less it differs from the material on a part: something as large as the square itself can be stretched by half, a grain of a millimetre by nothing to speak of. What is more than twice as large as the square is even in it.
+
+What hangs on the distance from an axis or a place has no way to repeat, and such a material is refused with the expression that asks for it: growth rings (`wood`), windings (`laminate`), rounds of a print (`printed`), a heat tint round its middle (`stainless_heat`), and also `sandstone` (its beds each lean their own way) and `tape`. Branches, and so frost, can't yet. A material's own parameters may leave out what can't.
+
 ### Sub-flows
 
 A pattern worth having twice is a sub-flow: stages with inputs and outputs, used by its name wherever a stage's type goes. The built-in ones are in `materials/library/subflows`; a material can have its own beside its `stages`, which go before a built-in of the same name:

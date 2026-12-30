@@ -3,7 +3,8 @@
 struct PartData {
     uint width, height2, split, samples, maskOn, noiseCount;
     uvec2 seed;
-    float texel, wide[3];
+    float texel, wide[3], tile;
+    uint tilePixels, tileMargin, tileImages;
     float stockTurn[9], stockFrom[3], stockAt[3], stockScale;
 };
 uniform PartData P;
@@ -21,6 +22,9 @@ bool InsideFace(uint i) { return ChartOf(i) >= 0 && texelFetch(tUv, PlaceOf(i), 
 uint AtlasWidth() { return P.width; }
 uint AtlasHeight() { return P.height2; }
 float TexelSize() { return P.texel; }
+uint TilePixels() { return P.tilePixels; }
+uint TileMargin() { return P.tileMargin; }
+uint TileImages() { return P.tileImages; }
 
 // A list too long for a uniform: a texture kListWidth across (gl_bake.cpp).
 ivec2 ListAt(uint i) { return ivec2(i & 2047u, i >> 11); }

@@ -13,8 +13,11 @@ Stroke StrokeOf(uint s, uint64_t stream, float sweep) {
     k.face = -1;
     k.x = k.y = k.angle = k.len = k.bend = k.depth = 0.0f;
     k.pieces = 0;
-    const uint64_t state = Mix64(stream ^ StreamOf(s));
-    const uint x = uint(Unit(Mix64(state)) * float(AtlasWidth())), y = uint(Unit(Mix64(Plus(state, 1))) * float(AtlasHeight()));
+    // (a texture that repeats: each starts on the tile, and is drawn again so many tiles on, those across its margin too)
+    const uint tile = TilePixels(), images = TileImages(), image = tile > 0u ? s % (images * images) : 0u;
+    const uint64_t state = Mix64(stream ^ StreamOf(tile > 0u ? s / (images * images) : s));
+    const uint across = tile > 0u ? tile : AtlasWidth(), down = tile > 0u ? tile : AtlasHeight(), margin = tile > 0u ? TileMargin() : 0u;
+    const uint x = margin + uint(Unit(Mix64(state)) * float(across)), y = margin + uint(Unit(Mix64(Plus(state, 1))) * float(down));
     const uint idx = y * AtlasWidth() + x;
     if (!InsideFace(idx) || Unit(Mix64(Plus(state, 2))) > Density(idx))
         return k;
@@ -29,5 +32,11 @@ Stroke StrokeOf(uint s, uint64_t stream, float sweep) {
     k.depth = 0.25f + 0.75f * r3;
     k.bend = (r4 - 0.5f) * 0.4f;
     k.pieces = int(k.len * 0.5f) + 1;
+    if (tile > 0u) {
+        k.x += (float(image % images) - float(images / 2u)) * float(tile);
+        k.y += (float(image / images) - float(images / 2u)) * float(tile);
+        if (k.x + k.len < 0.0f || k.y + k.len < 0.0f || k.x - k.len > float(AtlasWidth()) || k.y - k.len > float(AtlasHeight()))
+            k.pieces = 0;
+    }
     return k;
 }

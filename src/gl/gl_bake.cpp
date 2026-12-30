@@ -205,16 +205,19 @@ private:
         set("P.split", uint32_t(in.options.split)), set("P.samples", uint32_t(in.m.samples)), set("P.maskOn", uint32_t(in.m.mask.on));
         set("P.seed", in.seed), set("P.texel", in.surface.texel);
         g.Uniform1fv(at("P.wide[0]"), 3, in.surface.wide);
+        const BakeOptions::Tile& tile = in.options.tile;
+        set("P.tile", tile.metres), set("P.tilePixels", tile.pixels), set("P.tileMargin", tile.margin), set("P.tileImages", tile.images);
     }
     void use(const std::string& defines, std::vector<Part> own) { use(g.program(defines, {}, texts(std::move(own)))); }
     // One with a material's text in it, written by spirv_graph.cpp.
     void use(const gpu::ShaderText& text, std::vector<Part> own) {
         std::vector<float> uniforms = text.uniforms;
         uniforms.resize(std::max<size_t>(4, (uniforms.size() + 3) / 4 * 4));
-        const std::string defines = std::format("#define kMapCount {}\n#define kUniformCount {}\n#define kNoiseCount {}\n{}", in.plan.maps.size(),
+        const bool tile = in.options.tile.pixels;
+        const std::string defines = std::format("#define kMapCount {}\n#define kUniformCount {}\n#define kNoiseCount {}\n{}{}", in.plan.maps.size(),
                                                 uniforms.size() / 4, std::max<size_t>(1, text.noises.size()),
-                                                in.surface.wide[0] < 1 ? "" : "#define ONE_BAND\n");
-        own.insert(own.begin(), {{"noise.glsl"}, {"gl/read_material.glsl"}, {"bands.glsl"}, {"nodes.glsl"}});
+                                                in.surface.wide[0] < 1 ? "" : "#define ONE_BAND\n", tile ? "#define REPEAT\n" : "");
+        own.insert(own.begin(), {{tile ? "repeat.glsl" : "gl/none.glsl"}, {"noise.glsl"}, {"gl/read_material.glsl"}, {"bands.glsl"}, {"nodes.glsl"}});
         use(defines, std::move(own));
         g.Uniform2iv(at("uLayers[0]"), static_cast<int>(m_layers.size() / 2), m_layers.data());
         g.Uniform4fv(at("uUniforms[0]"), static_cast<int>(uniforms.size() / 4), uniforms.data());
@@ -459,7 +462,7 @@ private:
         ExprContext once;
         once.params = in.params.data();
         const SurfaceMaps& texels = in.surface;
-        const ScratchSet set_ = ScratchesOf(in.seed, s.generator->amount.eval(once).v[0], size_t(W) * H, texels.texel);
+        const ScratchSet set_ = ScratchesOf(in.seed, s.generator->amount.eval(once).v[0], size_t(W) * H, texels.texel, in.options.tile);
         const size_t rows = (size_t(set_.candidates) + kListWidth - 1) / kListWidth;
         if (rows > size_t(g.maxSize) || set_.candidates > 1u << 24)
             throw Failed(std::format("{} scratches", set_.candidates));

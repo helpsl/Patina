@@ -58,6 +58,12 @@ inline float uintBitsToFloat(uint x) { return std::bit_cast<float>(x); }
 #include "gpu/shaders/wide.glsl"
 #include "gpu/shaders/cells.glsl"
 #include "gpu/shaders/noise.glsl"
+namespace repeating {
+#define REPEAT
+#include "gpu/shaders/repeat.glsl"
+#include "gpu/shaders/noise.glsl"
+#undef REPEAT
+} // namespace repeating
 #include "gpu/shaders/branch_kind.glsl"
 #include "gpu/shaders/covered.glsl"
 #include "gpu/shaders/fleck_kind.glsl"

@@ -86,10 +86,12 @@ void CoversInto(const std::vector<std::atomic<uint32_t>>& covers, uint32_t most,
         out[i] = shared::Covered(covers[i].load(std::memory_order_relaxed), most);
 }
 
-ScratchSet ScratchesOf(uint64_t seed, float amount, size_t texels, float texel) {
+ScratchSet ScratchesOf(uint64_t seed, float amount, size_t texels, float texel, const BakeOptions::Tile& tile) {
     const uint64_t stream = Mix64(seed ^ 0x5c7a);
     const float perTexel = amount * 0.0016f * (texel * 1000) * (texel * 1000);   // strokes per texel, flat
-    return {stream, Rng{stream}.next() * 3.14159f, static_cast<uint32_t>(std::clamp(float(texels) * perTexel * 8, 0.0f, 4e9f))};
+    const uint32_t images = tile.images * tile.images;
+    const float own = float(tile.pixels ? size_t(tile.pixels) * tile.pixels : texels);
+    return {stream, Rng{stream}.next() * 3.14159f, static_cast<uint32_t>(std::clamp(own * perTexel * 8, 0.0f, 4e9f / float(images))) * images};
 }
 
 void DrawScratches(const SurfaceMaps& surface, const Atlas& atlas, float amount, const Expr& density,
@@ -100,7 +102,7 @@ void DrawScratches(const SurfaceMaps& surface, const Atlas& atlas, float amount,
     if (N == 0 || surface.chart.size() < N || atlas.charts.empty() || !std::isfinite(surface.texel))
         return;
     context.maps = &surface;
-    const ScratchSet set = ScratchesOf(context.seed, amount, N, surface.texel);
+    const ScratchSet set = ScratchesOf(context.seed, amount, N, surface.texel, surface.tile);
     std::vector<std::atomic<uint32_t>> covers(N);
     ParallelBlocks(set.candidates, 4096, [&](size_t from, size_t to) {
         shared::Scratches draw{{{surface}, atlas, density, context}};

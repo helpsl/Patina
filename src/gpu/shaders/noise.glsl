@@ -2,12 +2,31 @@
 // In 3D (scene space, metres): the patterns run on across faces and parts because they are looked up where the texel
 // is on the solid, not where it is in the texture. The hashes are of 64 bits, a draw from one its first 24.
 
+// (REPEAT: as a texture that tiles has them, over repeat.glsl. A variant of its own: other bakes have none of it.)
+#ifdef REPEAT
+#define BY_SHIFT , const Shift by
+#define BY_CELL , const Repeat every
+#define BY_NUMBER , const int every
+#define EVERY , every
+#define CELL_HASH(X, Y, Z) CellHash(ivec3(X, Y, Z), every)
+#else
+#define BY_SHIFT
+#define BY_CELL
+#define BY_NUMBER
+#define EVERY
+#define CELL_HASH(X, Y, Z) Mix64(Wide(X) ^ Mix64(Wide(Y) ^ Mix64(Wide(Z))))
+#endif
+
 // Value noise, 0..1, smooth between the integer lattice.
-SHARED float ValueNoise(vec3 p, uint64_t seed) {
+SHARED float ValueNoise(vec3 p, uint64_t seed BY_CELL) {
     const vec3 f = floor(p), r = p - f;
     const vec3 t = r * r * r * (r * (r * 6.0f - 15.0f) + 10.0f);
     const int ix = int(f.x), iy = int(f.y), iz = int(f.z);
     float c[8];
+#ifdef REPEAT
+    for (int k = 0; k < 8; ++k)
+        c[k] = Unit(Mix64(seed ^ CELL_HASH(ix + k % 2, iy + k / 2 % 2, iz + k / 4)));
+#else
     UNROLL for (int z = 0; z < 2; ++z) {
         const uint64_t hz = Mix64(Wide(iz + z));
         UNROLL for (int y = 0; y < 2; ++y) {
@@ -16,20 +35,35 @@ SHARED float ValueNoise(vec3 p, uint64_t seed) {
                 c[4 * z + 2 * y + x] = Unit(Mix64(seed ^ Mix64(Wide(ix + x) ^ hy)));
         }
     }
+#endif
     return Mix(Mix(Mix(c[0], c[1], t.x), Mix(c[2], c[3], t.x), t.y), Mix(Mix(c[4], c[5], t.x), Mix(c[6], c[7], t.x), t.y), t.z);
 }
+SHARED vec3 OctaveTurn(vec3 p) { return vec3(p.x * 0.8f + p.z * 0.6f, p.y, p.z * 0.8f - p.x * 0.6f); }
 // Octaves of it, the first at `frequency` cycles per metre. 0..1, mean 0.5. Octaves finer than the texels can hold (a
 // wavelength under 2 texels: each texel would get an unrelated value, and a mask thresholded from them comes out in
 // blocks) are faded to their mean, fully from 4 texels down. `texel`: metres per texel, divided by the axes' largest
 // scale; 0 keeps every octave.
-SHARED float Fbm(vec3 at, float first, int octaves, uint64_t seed, float texel) {
+SHARED float Fbm(vec3 at, float first, int octaves, uint64_t seed, float texel BY_SHIFT) {
     vec3 p = at;
     float sum = 0.0f, amp = 1.0f, norm = 0.0f, frequency = first;
+#ifdef REPEAT
+    Shift on = by;
+#endif
     for (int o = 0; o < octaves; ++o) {
         // a turn between octaves keeps the lattice from lining up
-        p = vec3(p.x * 0.8f + p.z * 0.6f, p.y, p.z * 0.8f - p.x * 0.6f);
+        p = OctaveTurn(p);
         const float keep = texel > 0.0f ? Clamp01((Div(1.0f, frequency * texel) - 2.0f) * 0.5f) : 1.0f;
+#ifdef REPEAT
+        on = Shift(OctaveTurn(on.u), OctaveTurn(on.v), on.at);
+        float value = 0.5f;
+        if (keep > 0.0f) {
+            const Fitted f = FitTo(p, on, frequency);
+            value = keep * ValueNoise(f.at, Plus(seed, o * 7919), f.every) + (1.0f - keep) * 0.5f;
+        }
+        sum += amp * value;
+#else
         sum += amp * (keep > 0.0f ? keep * ValueNoise(p * frequency, Plus(seed, o * 7919)) + (1.0f - keep) * 0.5f : 0.5f);
+#endif
         norm += amp;
         amp *= 0.5f;
         frequency *= 2.03f;
@@ -38,7 +72,12 @@ SHARED float Fbm(vec3 at, float first, int octaves, uint64_t seed, float texel) 
 }
 // It at a point in a solid, turned first: the lattice's planes along no face a block is likely cut to.
 SHARED vec3 SolidTurn(vec3 p) { return vec3(0.36f * p.x + 0.48f * p.y - 0.8f * p.z, -0.8f * p.x + 0.6f * p.y, 0.48f * p.x + 0.64f * p.y + 0.6f * p.z); }
+#ifdef REPEAT
+SHARED Shift SolidShift(Shift by) { return Shift(SolidTurn(by.u), SolidTurn(by.v), by.at); }
+SHARED float SolidNoise(vec3 p, float frequency, int octaves, uint64_t salt, float texel, Shift by) { return Fbm(SolidTurn(p), frequency, octaves, Mix64(salt), texel, SolidShift(by)); }
+#else
 SHARED float SolidNoise(vec3 p, float frequency, int octaves, uint64_t salt, float texel) { return Fbm(SolidTurn(p), frequency, octaves, Mix64(salt), texel); }
+#endif
 // A cosine of f cycles a metre, faded where the texels can't hold the cycles met along the surface (normal n): straight
 // into it there are none.
 SHARED float WaveAt(vec3 p, vec3 f, vec3 n, float texel) {
@@ -72,17 +111,32 @@ SHARED float BallOver(float d, float high, float inner, float outer, float texel
 }
 // Scattered chips: in each cell of a 3D grid, with chance `density`, a chip of random size at a random point. How deep
 // into the nearest chip p is, 0..1, and whether it is a big one, through to the metal. n: the surface's normal there.
-SHARED vec2 Specks(vec3 p, float cell, float density, uint64_t seed, vec3 n, float texel) {
-    const vec3 u = Div3(p, cell), f = floor(u), r = u - f;   // in cells, from the cell's corner
+SHARED vec2 Specks(vec3 p, float cell, float density, uint64_t seed, vec3 n, float texel BY_SHIFT) {
+#ifdef REPEAT
+    const Fitted fit = FitTo(p, by, Div(1.0f, cell));
+    const Repeat every = fit.every;
+    const vec3 u = fit.at;
+#else
+    const vec3 u = Div3(p, cell);
+#endif
+    const vec3 f = floor(u), r = u - f;   // in cells, from the cell's corner
     const float fine = min(0.8f, Div(texel, cell));          // (so none reaches past the cells beside)
     const int cx = int(f.x), cy = int(f.y), cz = int(f.z);
     vec2 best = vec2(0.0f, 0.0f);
     for (int z = -1; z <= 1; ++z) {
+#ifndef REPEAT
         const uint64_t hz = Mix64(Wide(cz + z));
+#endif
         for (int y = -1; y <= 1; ++y) {
+#ifndef REPEAT
             const uint64_t hy = Mix64(Wide(cy + y) ^ hz);
+#endif
             for (int x = -1; x <= 1; ++x) {
+#ifdef REPEAT
+                const uint64_t state = Mix64(seed ^ CELL_HASH(cx + x, cy + y, cz + z));
+#else
                 const uint64_t state = Mix64(seed ^ Mix64(Wide(cx + x) ^ hy));
+#endif
                 if (Unit(Mix64(state)) > density)
                     continue;
                 const vec3 at = vec3(float(x) + Unit(Mix64(Plus(state, 1))), float(y) + Unit(Mix64(Plus(state, 2))), float(z) + Unit(Mix64(Plus(state, 3))));
@@ -99,20 +153,26 @@ SHARED vec2 Specks(vec3 p, float cell, float density, uint64_t seed, vec3 n, flo
 }
 // A number's own random number.
 SHARED float RandAt(float x, uint64_t seed) { return Unit(Mix64(seed ^ Mix64(Wide(int(floor(x))) ^ Mix64(Mix64(kZero64))))); }
+#ifdef REPEAT
+SHARED float RandEvery(float x, uint64_t seed, int every) { return RandAt(float(SameNumber(int(floor(x)), every)), seed); }
+#define ITS_RAND RandEvery
+#else
+#define ITS_RAND RandAt
+#endif
 // Layers laid one on another along z, about `thickness` each; `vary` 0 all the same, 1 from nearly nothing to twice
 // that. Its number (whole, up along z), how far up it (0 at its foot to 1 at its top), its thickness.
-SHARED float LayerFoot(float i, float thickness, float vary, uint64_t seed) { return (i + 0.98f * vary * (RandAt(i, seed) - 0.5f)) * thickness; }
-SHARED vec3 LayerAt(float z, float thickness, float vary, uint64_t seed) {
+SHARED float LayerFoot(float i, float thickness, float vary, uint64_t seed BY_NUMBER) { return (i + 0.98f * vary * (ITS_RAND(i, seed EVERY) - 0.5f)) * thickness; }
+SHARED vec3 LayerAt(float z, float thickness, float vary, uint64_t seed BY_NUMBER) {
     float i = floor(Div(z, thickness));
-    float a = LayerFoot(i, thickness, vary, seed), b = LayerFoot(i + 1.0f, thickness, vary, seed);
+    float a = LayerFoot(i, thickness, vary, seed EVERY), b = LayerFoot(i + 1.0f, thickness, vary, seed EVERY);
     if (z < a) {
         i = i - 1.0f;
         b = a;
-        a = LayerFoot(i, thickness, vary, seed);
+        a = LayerFoot(i, thickness, vary, seed EVERY);
     } else if (z >= b) {
         i = i + 1.0f;
         a = b;
-        b = LayerFoot(i + 1.0f, thickness, vary, seed);
+        b = LayerFoot(i + 1.0f, thickness, vary, seed EVERY);
     }
     return vec3(i, Div(z - a, b - a), b - a);
 }
@@ -129,9 +189,16 @@ struct Grain {
     vec3 off;     // the way the border falls away: how much edge grows a metre along each of p's axes
 };
 SHARED float GapTo(float r, int d) { return d < 0 ? r : d > 0 ? 1.0f - r : 0.0f; }   // to the cells beside, along an axis
-SHARED Grain GrainAt(vec3 p, float size, uint64_t seed, float start, vec3 speed, float facet) {
+SHARED Grain GrainAt(vec3 p, float size, uint64_t seed, float start, vec3 speed, float facet BY_SHIFT) {
     // (in cells)
-    const vec3 u = Div3(p, size), f = floor(u), r = u - f;
+#ifdef REPEAT
+    const Fitted fit = FitTo(p, by, Div(1.0f, size));
+    const Repeat every = fit.every;
+    const vec3 u = fit.at;
+#else
+    const vec3 u = Div3(p, size);
+#endif
+    const vec3 f = floor(u), r = u - f;
     const int cx = int(f.x), cy = int(f.y), cz = int(f.z);
     float best = 1e30f, second = 1e30f;
     uint64_t id = kZero64;
@@ -148,7 +215,7 @@ SHARED Grain GrainAt(vec3 p, float size, uint64_t seed, float start, vec3 speed,
             const vec3 gap = vec3(GapTo(r.x, dx), GapTo(r.y, dy), GapTo(r.z, dz));
             if (second < 1e30f && Dot(gap, gap) * soonest * soonest >= second * second)
                 continue;
-            const uint64_t state = Mix64(seed ^ Mix64(Wide(cx + dx) ^ Mix64(Wide(cy + dy) ^ Mix64(Wide(cz + dz)))));
+            const uint64_t state = Mix64(seed ^ CELL_HASH(cx + dx, cy + dy, cz + dz));
             vec3 l = r - vec3(float(dx) + Unit(Mix64(state)), float(dy) + Unit(Mix64(Plus(state, 1))), float(dz) + Unit(Mix64(Plus(state, 2))));
             const float begun = Unit(Mix64(Plus(state, 3))) * start, straight = Length(l);
             if (begun + straight * soonest >= second)
@@ -194,3 +261,9 @@ SHARED float GrainEdge(Grain g, vec3 n) {
     const vec3 along = g.off - n * Dot(g.off, n);
     return Div(g.at.x, max(0.02f, Length(along)));
 }
+#undef BY_SHIFT
+#undef BY_CELL
+#undef BY_NUMBER
+#undef EVERY
+#undef CELL_HASH
+#undef ITS_RAND

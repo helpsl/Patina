@@ -11,13 +11,13 @@
 
 namespace patina::detail {
 
-// Which way most scratches go, and how many there are to draw, for a part of so many texels of so many metres.
+// Which way most scratches go, and how many there are to draw, for a part of so many texels of so many metres (or a tile).
 struct ScratchSet {
     uint64_t stream;
     float sweep;
     uint32_t candidates;
 };
-ScratchSet ScratchesOf(uint64_t seed, float amount, size_t texels, float texel);
+ScratchSet ScratchesOf(uint64_t seed, float amount, size_t texels, float texel, const BakeOptions::Tile& tile);
 
 // How a stage's branches grow (branch_kind.glsl), and how many trees there are to draw, each of so many strokes.
 struct BranchSet {

@@ -2,6 +2,9 @@
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
 #include "read.glsl"
+#ifdef REPEAT
+#include "repeat.glsl"
+#endif
 #include "noise.glsl"
 #include "nodes.glsl"
 #include "keep.glsl"

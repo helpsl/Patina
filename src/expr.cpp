@@ -379,23 +379,40 @@ float TexelOf(const ExprContext& c) {
 // The same for noise (nodes.glsl's).
 float NoiseTexel(const ExprContext& c) { return c.point ? 0.0f : TexelOf(c); }
 
+// In a texture that repeats: how far what is looked up goes on over it (nodes.glsl's).
+bool Tiles(const ExprContext& c) { return c.maps && c.maps->tile.pixels; }
+shared::repeating::Shift ShiftBy(const ExprContext& c, const vec3& u, const vec3& v) {
+    return {u, v, {c.position.x / c.maps->tile.metres, c.position.z / c.maps->tile.metres}};
+}
+shared::repeating::Shift PartShift(const ExprContext& c, const vec3& scale) {
+    return ShiftBy(c, {c.maps->tile.metres * scale.x, 0, 0}, {0, 0, c.maps->tile.metres * scale.z});
+}
+shared::repeating::Shift StockShift(const ExprContext& c) {
+    return ShiftBy(c, StockTurned(*c.stock, {c.maps->tile.metres, 0, 0}) * c.stock->scale, StockTurned(*c.stock, {0, 0, c.maps->tile.metres}) * c.stock->scale);
+}
+
 // grains and grainPoint of the same arguments: one search.
-shared::Grain GrainsOnce(const vec3& p, float size, uint64_t seed, float start, const vec3& speed, float facet) {
+// (`by`: in a texture that repeats)
+shared::Grain GrainsOnce(const vec3& p, float size, uint64_t seed, float start, const vec3& speed, float facet, const shared::repeating::Shift* by) {
     struct Last {
-        float in[9] = {};
+        float in[17] = {};
         uint64_t seed = 0;
         shared::Grain out{vec3(0, 0, 0), vec3(0, 0, 0), vec3(0, 0, 0)};
     };
     static thread_local Last last[8];
     static thread_local unsigned next = 0;
-    const float in[9] = {p.x, p.y, p.z, size, start, speed.x, speed.y, speed.z, facet};
+    const vec3 u = by ? by->u : vec3(), v = by ? by->v : vec3();   // (and where on the tile: a point in steps is the same at several)
+    const float in[17] = {p.x, p.y, p.z, size, start, speed.x, speed.y, speed.z, facet, u.x, u.y, u.z, v.x, v.y, v.z, by ? by->at.x : 0, by ? by->at.y : 0};
     for (const Last& l : last)
-        if (l.seed == seed && std::equal(in, in + 9, l.in))
+        if (l.seed == seed && std::equal(in, in + 17, l.in))
             return l.out;
     Last& l = last[next++ % 8];
-    std::copy(in, in + 9, l.in);
+    std::copy(in, in + 17, l.in);
     l.seed = seed;
-    return l.out = shared::GrainAt(p, size, seed, start, speed, facet);
+    if (!by)
+        return l.out = shared::GrainAt(p, size, seed, start, speed, facet);
+    const auto g = shared::repeating::GrainAt(p, size, seed, start, speed, facet, *by);
+    return l.out = {g.at, g.local, g.off};
 }
 
 constexpr size_t kSlots = 128; // on the stack; a longer expression gets a vector
@@ -467,18 +484,20 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot, size_t first =
         auto a = [&](int j) -> const Val& { return slot[arg[j]]; };
         switch (n.fn) {
         case Node::Fbm: {
-            vec3 p = c.position;
+            vec3 p = c.position, scale(1, 1, 1);
             float texel = NoiseTexel(c);
             if (n.argCount == 6) {
-                const vec3 scale(a(3).v[0], a(4).v[0], a(5).v[0]);
+                scale = vec3(a(3).v[0], a(4).v[0], a(5).v[0]);
                 p = p * scale;
                 texel /= std::max(std::max(std::abs(scale.x), std::abs(scale.y)), std::abs(scale.z));
             }
-            out.v[0] = shared::Fbm(p, a(0).v[0], static_cast<int>(a(1).v[0]), c.seed ^ Whole(a(2)), texel);
+            out.v[0] = Tiles(c) ? shared::repeating::Fbm(p, a(0).v[0], static_cast<int>(a(1).v[0]), c.seed ^ Whole(a(2)), texel, PartShift(c, scale))
+                                : shared::Fbm(p, a(0).v[0], static_cast<int>(a(1).v[0]), c.seed ^ Whole(a(2)), texel);
             continue;
         }
         case Node::Specks: {
-            const shared::vec2 v = shared::Specks(c.position, a(0).v[0], a(1).v[0], c.seed ^ Whole(a(2)), c.normal, TexelOf(c));
+            const shared::vec2 v = Tiles(c) ? shared::repeating::Specks(c.position, a(0).v[0], a(1).v[0], c.seed ^ Whole(a(2)), c.normal, TexelOf(c), PartShift(c, {1, 1, 1}))
+                                            : shared::Specks(c.position, a(0).v[0], a(1).v[0], c.seed ^ Whole(a(2)), c.normal, TexelOf(c));
             out.v[0] = v.x, out.v[1] = v.y;
             continue;
         }
@@ -493,13 +512,17 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot, size_t first =
             out.v[0] = shared::Atan2(a(0).v[0], a(1).v[0]);
             continue;
         case Node::Rand:
-            out.v[0] = shared::RandAt(a(0).v[0], Mix64(Whole(a(1))));
+            out.v[0] = n.argCount > 2 ? shared::repeating::RandEvery(a(0).v[0], Mix64(Whole(a(1))), static_cast<int>(a(2).v[0]))
+                                      : shared::RandAt(a(0).v[0], Mix64(Whole(a(1))));
             continue;
         case Node::Layers:
-            Put(out, shared::LayerAt(a(0).v[0], a(1).v[0], a(2).v[0], Mix64(Whole(a(3)))));
+            Put(out, n.argCount > 4 ? shared::repeating::LayerAt(a(0).v[0], a(1).v[0], a(2).v[0], Mix64(Whole(a(3))), static_cast<int>(a(4).v[0]))
+                                    : shared::LayerAt(a(0).v[0], a(1).v[0], a(2).v[0], Mix64(Whole(a(3)))));
             continue;
         case Node::Noise:
-            out.v[0] = shared::SolidNoise(At3(a(0)), a(1).v[0], static_cast<int>(a(2).v[0]), Whole(a(3)), NoiseTexel(c));
+            out.v[0] = Tiles(c) ? shared::repeating::SolidNoise(At3(a(0)), a(1).v[0], static_cast<int>(a(2).v[0]), Whole(a(3)), NoiseTexel(c),
+                                                                n.argCount > 4 ? ShiftBy(c, At3(a(4)), At3(a(5))) : StockShift(c))
+                                : shared::SolidNoise(At3(a(0)), a(1).v[0], static_cast<int>(a(2).v[0]), Whole(a(3)), NoiseTexel(c));
             continue;
         case Node::Wave:
             out.v[0] = shared::WaveAt(At3(a(0)), {a(1).v[0], a(2).v[0], a(3).v[0]}, c.normal, TexelOf(c));
@@ -513,10 +536,11 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot, size_t first =
         case Node::Grains:
         case Node::GrainPoint:
         case Node::GrainEdge: {
-            const int own = n.argCount - (n.fn == Node::GrainEdge);
+            const int own = n.argCount - (n.fn == Node::GrainEdge);   // (10: with how far they go on over a tile)
+            const auto by = own > 8 ? ShiftBy(c, At3(a(8)), At3(a(9))) : shared::repeating::Shift{vec3(), vec3(), {0, 0}};
             const bool shape = own > 4;   // (else facet -1: none)
             const shared::Grain g = GrainsOnce(At3(a(0)), a(1).v[0], Mix64(Whole(a(2))), own > 3 ? a(3).v[0] : 0.0f,
-                                               shape ? vec3(a(4).v[0], a(5).v[0], a(6).v[0]) : vec3(1, 1, 1), shape ? a(7).v[0] : -1.0f);
+                                               shape ? vec3(a(4).v[0], a(5).v[0], a(6).v[0]) : vec3(1, 1, 1), shape ? a(7).v[0] : -1.0f, own > 8 ? &by : nullptr);
             if (n.fn == Node::GrainEdge)
                 out.v[0] = shared::GrainEdge(g, At3(a(own)));
             else
@@ -570,6 +594,13 @@ Expr Expr::Compile(const std::string& text, const ExprNames& names) {
     auto program = std::make_shared<Program>();
     program->add(*Parser(e.m_text, names).parse());
     e.m_program = std::move(program);
+    return e;
+}
+
+Expr Expr::Of(std::shared_ptr<const Program> program, const std::string& text) {
+    Expr e;
+    e.m_program = std::move(program);
+    e.m_text = text;
     return e;
 }
 

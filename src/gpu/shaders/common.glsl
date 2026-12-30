@@ -72,6 +72,9 @@ bool InsideFace(uint i) { return ChartOf(i) >= 0 && F1(P.dist).v[i] < kInside; }
 uint AtlasWidth() { return P.width; }
 uint AtlasHeight() { return P.height2; }
 float TexelSize() { return P.texel; }
+uint TilePixels() { return P.tilePixels; }
+uint TileMargin() { return P.tileMargin; }
+uint TileImages() { return P.tileImages; }
 float ChartScale(int chart) { return F1(P.chartScale).v[chart]; }
 float ChartAngle(int chart) { return F1(P.chartAngle).v[chart]; }
 // (points hashed by cell: `ends` has each bucket's end, its start the end of the one before)

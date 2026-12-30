@@ -9,6 +9,6 @@ Stroke Listed(uint n) {
     Stroke k;
     k.x = a.x, k.y = a.y, k.angle = a.z, k.len = a.w, k.bend = b.x, k.depth = b.y;
     k.pieces = int(texelFetch(tPieces, ListAt(n), 0).x);
-    k.face = k.pieces > 0 ? ChartOf(uint(a.y) * P.width + uint(a.x)) : -1;
+    k.face = k.pieces > 0 && TilePixels() > 0u ? 0 : k.pieces > 0 ? ChartOf(uint(a.y) * P.width + uint(a.x)) : -1;
     return k;
 }

@@ -543,6 +543,12 @@ Material Material::Load(const std::string& path) {
     }
 }
 
+Material Material::Of(std::shared_ptr<const Impl> impl) {
+    Material out;
+    out.m_impl = std::move(impl);
+    return out;
+}
+
 const Material* Material::Builtin(const std::string& name) {
     // each parsed once, when first asked for
     static detail::Mutex mutex;

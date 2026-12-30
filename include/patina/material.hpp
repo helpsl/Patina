@@ -38,6 +38,7 @@ public:
 
     struct Impl;
     const Impl& impl() const { return *m_impl; }
+    static Material Of(std::shared_ptr<const Impl> impl);   // (one made of another's)
 
 private:
     std::shared_ptr<const Impl> m_impl;

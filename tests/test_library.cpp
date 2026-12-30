@@ -6,6 +6,7 @@
 #include <patina/growth.hpp>
 #include <patina/stages.hpp>
 
+#include <cmath>
 #include <cstring>
 #include <set>
 
@@ -103,6 +104,59 @@ int main() {
     }
     CHECK(films == 7);
     CHECK(!Bake(R"({"material": {"layers": [{"film": 1}]}})", "", PATINA_POSED).baked);   // (no "film")
+
+    // Textures that repeat: each thing a pattern can be looked up by goes on at an edge from the opposite one as it does
+    // anywhere else (an edge no rougher than the roughest of the rows, all of them smooth), at any size and any way round.
+    const auto roughest = [&](const PatinaImage& m, bool edge) {
+        int most = 0;
+        const uint32_t n = m.width;
+        for (int way = 0; way < 2; ++way)
+            for (uint32_t i = edge ? n - 1 : 0; i < (edge ? n : n - 1); ++i)
+                for (uint32_t j = 0; j < n; ++j) {
+                    const uint32_t next = (i + 1) % n, one = way ? i * n + j : j * n + i, other = way ? next * n + j : j * n + next;
+                    most = std::max(most, std::abs(m.rgba[4 * one + 1] - m.rgba[4 * other + 1]));
+                }
+        return most;
+    };
+    const char* const kLooked[] = {"fbm(30, 3, 1)", "fbm(20, 2, 1, 0.3, 1, 2.2)", "noise(stock, 40, 3, 2)", "noise(vec(stock.x + stock.y, stock.z * 0.3, stock.y), 40, 2, 2)",
+        "noise(stock + 0.02 * (noise(position, 20, 2, 4) - 0.5), 30, 2, 2)", "0.5 + 0.5 * sin(61 * stock.z + 23 * stock.x)", "0.5 + 0.5 * wave(stock, 11.3, 7.1, 5.7)",
+        "20 * grains(stock, 0.05, 3, 0.8).x", "12 * grains(stock, 0.05, 3, 0.2, 1, 0.9, 0.8, 0.3).y", "20 * grainEdge(vec(stock.x, stock.z, stock.y * 0.4), 0.05, 3, 0.8)",
+        "pow(sin(3.14159265 * (stock.z / 0.013 - floor(stock.z / 0.013))), 2)", "sin(3.14159265 * layers(stock.z, 0.02, 0.8, 5).y)",
+        "sin(3.14159265 * layers(stock.z, 0.02, 0.8, 5).y) * rand(layers(stock.z, 0.02, 0.8, 5).x, 6)", "specks(0.03, 0.6, 3)"};
+    for (const char* looked : kLooked)
+        for (const char* axis : {"[0, 0, 1]", "[0.3, 0.5, 0.8]"})
+            for (const double metres : {0.17, 0.4}) {
+                const bool pair = !std::strncmp(looked, "specks", 6);
+                const std::string smart = std::string("{\"material\": {\"name\": \"looked\", \"stock\": {}, \"let\": {\"") + (pair ? "a, b" : "a") + "\": \"" + looked +
+                                          "\"}, \"layers\": [{\"name\": \"l\", \"albedo\": \"vec(a, a, a)\", \"roughness\": \"a\"}]}, \"stockAxis\": " + axis + "}";
+                char error[400] = "";
+                PatinaBaked* tile = patina_bake_repeating(smart.c_str(), "", metres, 256, error, sizeof error);
+                const PatinaImage m = patina_baked_image(tile, PATINA_PBR);
+                const bool fits = m.rgba && m.width == 256 && m.height == 256 && roughest(m, false) > 0 && roughest(m, true) <= roughest(m, false) + 2;
+                if (!fits)
+                    std::fprintf(stderr, "%s along %s over %g m: %d at the edges, %d inside %s\n", looked, axis, metres, m.rgba ? roughest(m, true) : -1, m.rgba ? roughest(m, false) : -1, error);
+                CHECK(fits);
+                patina_baked_free(tile);
+            }
+    // What can't says so, but not for what its parameters leave out; the library's that can't are these.
+    const auto tile = [](const std::string& smart) { return Bake(smart, "", kTile); };
+    CHECK(CantRepeat(tile(R"json({"material": {"stock": {}, "layers": [{"roughness": "sqrt(stock.x * stock.x + stock.y * stock.y)"}]}})json")));
+    CHECK(tile(R"json({"material": {"stock": {}, "params": {"rings": 0}, "layers": [{"roughness": "0.5 + $rings * sqrt(stock.x * stock.x + stock.y * stock.y)"}]}})json").baked);
+    std::set<std::string> cant;
+    for (const std::string& name : builtins)
+        if (const Baked b = tile("{\"material\": \"" + name + "\"}"); !b.baked) {
+            CHECK(CantRepeat(b));
+            cant.insert(name);
+        }
+    CHECK(cant == std::set<std::string>({"laminate", "printed", "sandstone", "stainless_heat", "tape", "wood"}));
+    CHECK(!patina_repeating_key("{}", "", 1, 256, nullptr, nullptr, 0) && !patina_bake_repeating("{}", "", std::nan(""), 256, nullptr, 0));
+    const auto tileKey = [](const char* smart, double metres, uint32_t pixels) {
+        char key[65] = "", error[300] = "";
+        return patina_repeating_key(smart, "", metres, pixels, key, error, sizeof error) ? std::string(key) : std::string(error);
+    };
+    CHECK(tileKey("{\"material\": \"rock\"}", 1, 512).size() == 64 && tileKey("{\"material\": \"rock\"}", 1, 512) == tileKey("{\"material\": \"rock\", \"texel\": 0.1}", 1, 512));
+    CHECK(tileKey("{\"material\": \"rock\"}", 1, 512) != tileKey("{\"material\": \"rock\"}", 2, 512) && tileKey("{\"material\": \"rock\"}", 1, 512) != tileKey("{\"material\": \"rock\"}", 1, 256));
+    CHECK(!tile("{\"material\": \"rock\", \"nothing\": 1}").baked && patina_bake_repeating("{}", "", 0, 256, nullptr, 0) == nullptr && patina_bake_repeating("{}", "", 1, 0, nullptr, 0) == nullptr);
 
     // A film beside a runtime detail: each in channels of its own, and what a chip or a scratch leaves of the film told.
     const std::string chips = std::string("{\"material\": ") + kFilmChips + ", \"normals\": true, \"height\": true, \"texel\": 0.002";

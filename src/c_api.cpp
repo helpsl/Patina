@@ -43,6 +43,10 @@ struct PatinaBaked {
     double mmPerTexel = 0;
 };
 
+namespace patina {
+Textures BakeAnywhere(const Mesh& mesh, const Atlas& atlas, const Look& look, const BakeOptions& options, bool normals);
+}
+
 namespace {
 
 using Box = PointCloud::Box;
@@ -414,13 +418,8 @@ std::string Key(const PatinaPartDesc& d) {
     return KeyOf(d, MeshKey(d.mesh), BoundsOf(ToMesh(d.mesh), ToPose(d.pose)));
 }
 
-std::string KeyOf(const PatinaPartDesc& d, const std::string& meshKey, const Box& whole) {
-    CheckPart(d);
-    const Spec spec = ParseSpec(d.smart, d.materialDir);
-    detail::ParamsOf(spec.look.material->impl(), spec.look);   // (throws for a parameter the material hasn't got)
-
-    Sha256 sha;
-    sha.add(std::string("patina part 3"));
+// The bake's version, the material and what the smart block says of it.
+void AddLook(Sha256& sha, const Spec& spec) {
     sha.add(std::string(kBakeVersion));
     sha.add(spec.name);
     if (!spec.grown.empty())   // (only then: other parts' keys stay as they were)
@@ -439,6 +438,16 @@ std::string KeyOf(const PatinaPartDesc& d, const std::string& meshKey, const Box
         sha.add(std::string("detail"));
     if (spec.height)
         sha.add(std::string("height"));
+}
+
+std::string KeyOf(const PatinaPartDesc& d, const std::string& meshKey, const Box& whole) {
+    CheckPart(d);
+    const Spec spec = ParseSpec(d.smart, d.materialDir);
+    detail::ParamsOf(spec.look.material->impl(), spec.look);   // (throws for a parameter the material hasn't got)
+
+    Sha256 sha;
+    sha.add(std::string("patina part 3"));
+    AddLook(sha, spec);
     sha.add(spec.texel);
     sha.add(spec.focus);
     sha.add(d.normals || spec.normals);
@@ -498,6 +507,33 @@ std::string KeyOf(const PatinaPartDesc& d, const std::string& meshKey, const Box
 
 // ---- bakes ------------------------------------------------------------------
 
+// On the graphics card, or else here. `unlaid`: the part's mesh before its layout.
+Textures BakeEither(const gpu::PartInput& in, const Mesh& unlaid, const Reach& enclosed) {
+    std::string why;
+    if (std::optional<Textures> baked = gpu::Bake(in, why))
+        return std::move(*baked);
+    static detail::Mutex one;   // (a part takes every core, and a big one gigabytes)
+    const detail::Locked lock(one);
+    detail::StageTimer timer{in.name};
+    const std::vector<Box> near = {in.near}, rays = {Grow(BoundsOf(unlaid, in.pose), in.reach)};
+    PointCloud cloud(enclosed.radius);
+    cloud.add(unlaid, in.pose, enclosed.spacing, in.nearSeed, &near);
+    cloud.build();
+    timer.lap("pointcloud");
+    BakeOptions options = in.options;
+    Occluders occluders;
+    if (in.reach > 0) {
+        occluders.add(unlaid, in.pose, &rays);
+        occluders.build();
+        options.occluders = &occluders;
+    }
+    timer.lap("occluders");
+    Textures baked = patina::Bake(in.mesh, in.atlas, in.pose, in.look, cloud, in.contacts, options);
+    if (baked.why.empty() && !std::strcmp(baked.by, "cpu"))
+        baked.why = why;
+    return baked;
+}
+
 PatinaBaked* Bake(const PatinaPartDesc& d) {
     CheckPart(d);
     const std::string name = d.name ? d.name : "";
@@ -549,7 +585,6 @@ PatinaBaked* Bake(const PatinaPartDesc& d) {
     const Reach enclosed = EnclosureReach(1 / atlas.texelsPerUnit * pose.scale);
     const std::vector<Box> near = {Grow(bounds, enclosed.radius)};
     const float reach = spec.look.material->reach();
-    const std::vector<Box> rays = {Grow(whole, reach)};
     const std::vector<Box> clip = {bounds};
     std::vector<Contact> contacts;
     for (uint32_t i = 0; i < (d.mode == PATINA_INTRINSIC ? 0u : d.contactCount); ++i) {   // (intrinsic: none)
@@ -565,33 +600,9 @@ PatinaBaked* Bake(const PatinaPartDesc& d) {
         std::copy(&pose.r[0][0], &pose.r[0][0] + 9, options.partTurn.begin());
 
     auto out = std::make_unique<PatinaBaked>();
-    const uint64_t nearSeed = 0x9000 ^ NameHash(seedOf);
-    std::string why;
-    std::optional<Textures> baked =
-        gpu::Bake({.name = name.c_str(), .mesh = part, .atlas = atlas, .pose = pose, .look = spec.look, .clip = bounds, .near = near[0],
-                   .nearSeed = nearSeed, .reach = reach, .normals = d.normals || spec.normals, .contacts = contacts, .options = options}, why);
-    if (!baked) {
-        static detail::Mutex one;   // (a part takes every core, and a big one gigabytes)
-        const detail::Locked lock(one);
-        timer = {name};
-        PointCloud cloud(enclosed.radius);
-        cloud.add(unlaid, pose, enclosed.spacing, nearSeed, &near);
-        cloud.build();
-        timer.lap("pointcloud");
-        Occluders occluders;
-        if (reach > 0) {
-            occluders.add(unlaid, pose, &rays);
-            occluders.build();
-        }
-        timer.lap("occluders");
-        if (reach > 0)
-            options.occluders = &occluders;
-        baked = patina::Bake(part, atlas, pose, spec.look, cloud, contacts, options);
-        if (baked->why.empty() && !std::strcmp(baked->by, "cpu"))
-            baked->why = why;
-    }
-    out->textures = std::move(*baked);
-    timer = {name};
+    out->textures = BakeEither({.name = name.c_str(), .mesh = part, .atlas = atlas, .pose = pose, .look = spec.look, .clip = bounds, .near = near[0],
+                                .nearSeed = 0x9000 ^ NameHash(seedOf), .reach = reach, .normals = d.normals || spec.normals, .contacts = contacts,
+                                .options = options}, unlaid, enclosed);
     if (!(d.normals || spec.normals)) {
         out->textures.normal = {}, out->textures.variantNormal = {};
         // (a variant that differed only in its normals: none)
@@ -605,7 +616,6 @@ PatinaBaked* Bake(const PatinaPartDesc& d) {
     out->copiedFrom = atlas.copiedFrom;
     out->indices = part.indices;
     out->mmPerTexel = 1000.0 / atlas.texelsPerUnit * pose.scale;
-    timer.lap("copy out");
     return out.release();
 }
 
@@ -675,6 +685,48 @@ char* OfMaterial(const char* material, const char* dir, char* error, uint32_t er
 } // namespace
 
 extern "C" {
+
+PatinaBaked* patina_bake_repeating(const char* smart, const char* materialDir, double metres, uint32_t pixels, char* error, uint32_t errorSize) {
+    try {
+        Spec spec = ParseSpec(smart ? smart : "{}", materialDir);
+        spec.look.seed = static_cast<uint32_t>(NameHash("tile|" + spec.name));
+        auto out = std::make_unique<PatinaBaked>();
+        out->textures = BakeRepeating(spec.look, float(metres), pixels, spec.normals, spec.height);
+        if (!spec.normals)
+            out->textures.normal = {};
+        out->mmPerTexel = 1000.0 * metres / pixels;
+        return out.release();
+    } catch (const std::exception& e) {
+        Report(error, errorSize, e.what());
+    } catch (...) {
+        Report(error, errorSize, "unknown error");
+    }
+    return nullptr;
+}
+
+int patina_repeating_key(const char* smart, const char* materialDir, double metres, uint32_t pixels, char key[65], char* error, uint32_t errorSize) {
+    if (!key) {
+        Report(error, errorSize, "no key");
+        return 0;
+    }
+    try {
+        const Spec spec = ParseSpec(smart ? smart : "{}", materialDir);
+        detail::ParamsOf(spec.look.material->impl(), spec.look);
+        Sha256 sha;
+        sha.add(std::string("patina tile 1"));
+        AddLook(sha, spec);
+        sha.add(spec.normals);
+        sha.add(metres);
+        sha.add(double(pixels));
+        std::strcpy(key, sha.hex().c_str());
+        return 1;
+    } catch (const std::exception& e) {
+        Report(error, errorSize, e.what());
+    } catch (...) {
+        Report(error, errorSize, "unknown error");
+    }
+    return 0;
+}
 
 PatinaBaked* patina_bake_part(const PatinaPartDesc* part, char* error, uint32_t errorSize) {
     if (!part) {
@@ -1064,3 +1116,15 @@ char* patina_material_graph(const char* material, const char* materialDir, char*
 }
 
 } // extern "C"
+
+// (repeating.cpp's bake)
+Textures patina::BakeAnywhere(const Mesh& mesh, const Atlas& atlas, const Look& look, const BakeOptions& options, bool normals) {
+    const Pose pose;
+    const Box bounds = BoundsOf(mesh, pose);
+    const std::vector<Box> clip = {bounds};
+    const Reach enclosed = EnclosureReach(1 / atlas.texelsPerUnit);
+    BakeOptions with = options;
+    with.clip = &clip;
+    return BakeEither({.name = options.name, .mesh = mesh, .atlas = atlas, .pose = pose, .look = look, .clip = bounds, .near = Grow(bounds, enclosed.radius),
+                       .nearSeed = 0x9000, .reach = look.material->reach(), .normals = normals, .contacts = {}, .options = with}, mesh, enclosed);
+}

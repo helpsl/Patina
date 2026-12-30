@@ -82,6 +82,7 @@ struct Baked {
     std::string by() const { return patina_baked_by(baked.get()); }
     std::string why() const { return patina_baked_why(baked.get()); }
 };
+constexpr int kTile = 3;   // (beside PatinaBakeMode's: as a texture that repeats)
 inline Baked Bake(const std::string& smart, const std::string& dir, int mode, const char* name = "gpu_test",
                   const Part* other = nullptr, const PatinaPose* pose = nullptr) {
     static const Part block;
@@ -98,6 +99,13 @@ inline Baked Bake(const std::string& smart, const std::string& dir, int mode, co
         d.pose = *pose;
     d.smart = smart.c_str();
     d.materialDir = dir.c_str();
+    if (mode == kTile) {
+        char error[512] = "";
+        Baked out;
+        out.baked.reset(patina_bake_repeating(smart.c_str(), dir.c_str(), 0.21, 200, error, sizeof error));
+        out.error = error;
+        return out;
+    }
     d.mode = mode;
     d.contacts = &contact, d.contactCount = 1;
     char error[512] = "";
@@ -132,6 +140,8 @@ struct Case {
     std::string smart() const { return "{\"material\": " + (name[0] == '{' ? name : "\"" + name + "\"") + ", \"texel\": 0.001, \"normals\": " + (normals ? "true" : "false") + more + "}"; }
     std::string what() const { return (name[0] == '{' ? name.substr(10, name.find('"', 10) - 10) : name) + more + (normals ? "" : ", no normals"); }
 };
+// (one that says so itself)
+inline bool CantRepeat(const Baked& b) { return !b.baked && b.error.find("can't repeat") != std::string::npos; }
 // Every built-in, and every growth: baked in, and by itself.
 inline std::vector<Case> BuiltinCases() {
     std::vector<Case> out;
@@ -189,8 +199,9 @@ inline bool Same(const Baked& a, const Baked& b) {
 }
 
 // The same images, but for 1 texel in `one` that may differ by 1 of 255, and 1 in 5 of those by more (the other side of a
-// border: a grain's, a layer's). `oneMask`: the same for the debug values, which can be lines far finer than a texel.
-inline void Compare(const std::string& what, const Baked& cpu, const Baked& other, size_t one, size_t oneMask = 0) {
+// border: a grain's, a layer's). `oneMask`: how many debug values may differ, which can be lines far finer than a texel;
+// `oneMaskFar`: 1 in 5 of these by more (`one` if not given).
+inline void Compare(const std::string& what, const Baked& cpu, const Baked& other, size_t one, size_t oneMask = 0, size_t oneMaskFar = 0) {
     for (int kind = PATINA_ALBEDO; kind <= PATINA_VARIANT_FILM; ++kind) {
         const PatinaImage a = cpu.image(kind), b = other.image(kind);
         CHECK(a.width == b.width && a.height == b.height && !a.rgba == !b.rgba);
@@ -211,7 +222,8 @@ inline void Compare(const std::string& what, const Baked& cpu, const Baked& othe
             any += d > 0, over += d > 1;
         }
         const size_t allowed = kind == PATINA_MASKS && oneMask ? oneMask : one;
-        if (any * allowed > n || over * one * 5 > n) {
+        const size_t far = kind == PATINA_MASKS && oneMaskFar ? oneMaskFar : one;
+        if (any * allowed > n || over * far * 5 > n) {
             std::fprintf(stderr, "%s, image %d: %zu of %zu texels differ, %zu by more than 1, by up to %d\n", what.c_str(), kind, any, n,
                          over, worst);
             ++g_failures;
