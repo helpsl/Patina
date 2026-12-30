@@ -176,6 +176,7 @@ DetailLook GetDetailLook(const Look& look) {
         o.albedo[0] = f.albedoBrush.eval(c).v[0], o.albedo[1] = f.albedoGrain.eval(c).v[0];
         o.scratch[0] = f.scratchAlbedo.eval(c).v[0], o.scratch[1] = f.scratchAdd.eval(c).v[0];
         o.scratch[2] = f.scratchRough.eval(c).v[0], o.scratch[3] = f.scratchStrength.eval(c).v[0];
+        o.scratchFilm = f.scratchFilm.eval(c).v[0];
         o.anisotropy = Clamp01(f.anisotropy.eval(c).v[0]);
         return out;
     }
@@ -188,6 +189,7 @@ DetailLook GetDetailLook(const Look& look) {
             l.albedo[k] = a.v[a.n == 1 ? 0 : k];
         l.roughness = d.roughness.eval(c).v[0];
         l.metalness = d.metalness.eval(c).v[0];
+        l.film = d.film.eval(c).v[0], l.filmThickness = d.thickness.eval(c).v[0];
         out.layers.push_back(l);
     }
     return out;
@@ -402,19 +404,32 @@ float detail::OfParams(const Expr& e, const std::vector<Val>& params) {
     return e.eval(c).v[0];
 }
 
-void detail::SplitExtra(const Material::Impl& m, Textures& t) {
-    if (m.extra.what == Material::Impl::Extra_::None)
+void detail::KeepHeights(Textures& t, const std::vector<float>& own, const std::vector<float>& variant, const std::vector<uint8_t>& valid,
+                         uint32_t w, uint32_t h) {
+    // One range for both, so that a renderer can go from one to the other.
+    float least = 1e30f, most = -1e30f;
+    for (const std::vector<float>* heights : {&own, &variant})
+        for (size_t i = 0; i < heights->size(); ++i)
+            if (valid[i])
+                least = std::min(least, (*heights)[i]), most = std::max(most, (*heights)[i]);
+    if (!(least <= most))
         return;
-    const auto split = [](Image& from, Image& to) {
-        if (from.rgba.empty())
-            return;
-        to = {from.width, from.height, std::vector<uint8_t>(from.rgba.size())};
-        for (size_t i = 0; i < from.rgba.size(); i += 4) {
-            to.rgba[i] = from.rgba[i], to.rgba[i + 1] = from.rgba[i + 3], to.rgba[i + 3] = 255;
-            from.rgba[i] = from.rgba[i + 3] = 255;
-        }
+    const auto kept = [&](const std::vector<float>& heights) {
+        HeightImage out{w, h, {}, least, most};
+        if (heights.empty())
+            return HeightImage{};
+        std::vector<std::array<float, 4>> filled(heights.size());
+        for (size_t i = 0; i < heights.size(); ++i)
+            filled[i] = {valid[i] ? heights[i] : 0.0f, 0, 0, 0};
+        Fill(filled, valid, w, h, false);
+        out.values.resize(heights.size());
+        ParallelBlocks(heights.size(), 65536, [&](size_t from, size_t to) {
+            for (size_t i = from; i < to; ++i)
+                out.values[i] = most > least ? static_cast<uint16_t>(shared::Clamp01(shared::Div(filled[i][0] - least, most - least)) * 65535.0f + 0.5f) : 0;
+        });
+        return out;
     };
-    split(t.pbr, t.extra), split(t.variantPbr, t.variantExtra);
+    t.height = kept(own), t.variantHeight = kept(variant);
 }
 
 FilmLook GetFilmLook(const Look& look) {
@@ -552,15 +567,19 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
             Textures out;
             out.by = "webgl2";
             out.albedo = std::move(baked->albedo), out.pbr = std::move(baked->pbr), out.masks = std::move(baked->masks);
-            out.normal = std::move(baked->normal);
+            out.normal = std::move(baked->normal), out.extra = std::move(baked->extra);
+            std::vector<uint8_t> valid(N);
+            for (size_t i = 0; i < N; ++i)
+                valid[i] = surface.chart[i] >= 0;
             if (split && !(baked->variantAlbedo.rgba == out.albedo.rgba && baked->variantPbr.rgba == out.pbr.rgba &&
-                           baked->variantNormal.rgba == out.normal.rgba)) {
+                           baked->variantNormal.rgba == out.normal.rgba && baked->variantExtra.rgba == out.extra.rgba)) {
                 out.variantAlbedo = std::move(baked->variantAlbedo), out.variantPbr = std::move(baked->variantPbr);
-                out.variantNormal = std::move(baked->variantNormal);
+                out.variantNormal = std::move(baked->variantNormal), out.variantExtra = std::move(baked->variantExtra);
             }
             if (split && m.mask.on)
                 out.placementMask = HalfMask(surface, baked->placement);
-            detail::SplitExtra(m, out);
+            if (!baked->height.empty())
+                detail::KeepHeights(out, baked->height, out.variantAlbedo.rgba.empty() ? std::vector<float>{} : baked->variantHeight, valid, W, H);
             timer.lap("placement mask");
             return out;
         }
@@ -572,11 +591,11 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
     const float extraLeast = extra ? detail::OfParams(m.extra.least, params) : 0, extraMost = extra ? detail::OfParams(m.extra.most, params) : 1;
     // A texel's whole material, from its lets.
     struct Texel {
-        std::array<float, 4> albedo, rough, mask;
+        std::array<float, 4> albedo, rough, mask, extra;   // (extra: two numbers, 0 and 1)
         float height = 0;
     };
     auto shade = [&](ExprContext& c, const Val* lets) {
-        Texel t;
+        Texel t{};
         c.lets = lets;
         Val channel[Material::Impl::kChannels] = {Val{{0, 0, 0}, 3}, Val{{1, 0, 0}, 1}, Val{{0, 0, 0}, 1},
                                                   Val{{0, 0, 0}, 1}, Val{{0, 0, 0}, 1}, Val{{extraLeast, 0, 0}, 1}};
@@ -617,8 +636,9 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
         if (fine)
             t.rough[0] = shared::Clamp01(m.fine.amount.eval(c).v[0]);
         if (extra) {
-            t.rough[0] = shared::Clamp01(channel[Material::Impl::Extra].v[0]);
-            t.rough[3] = shared::Clamp01(shared::Div(channel[Material::Impl::ExtraDepth].v[0] - extraLeast, extraMost - extraLeast));
+            t.extra[3] = 1;
+            t.extra[0] = shared::Clamp01(channel[Material::Impl::Extra].v[0]);
+            t.extra[1] = shared::Clamp01(shared::Div(channel[Material::Impl::ExtraDepth].v[0] - extraLeast, extraMost - extraLeast));
         }
         if (hasHeight)
             t.height = channel[Material::Impl::Height].v[0];
@@ -674,7 +694,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
                     }
                     const Texel t = shade(c, lets);
                     for (int k = 0; k < 4; ++k)
-                        sum.albedo[k] += share * t.albedo[k], sum.rough[k] += share * t.rough[k], sum.mask[k] += share * t.mask[k];
+                        sum.albedo[k] += share * t.albedo[k], sum.rough[k] += share * t.rough[k], sum.mask[k] += share * t.mask[k], sum.extra[k] += share * t.extra[k];
                     sum.height += share * t.height;
                 }
             c.position = FromFloat(centre), c.samples = m.samples, c.point = false;
@@ -688,7 +708,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
         if (plan.neutral[i] != PlannedStage::Same)
             placedIndices.push_back(static_cast<int>(i));
 
-    std::vector<std::array<float, 4>> albedo(N), rough(N), mask(N);
+    std::vector<std::array<float, 4>> albedo(N), rough(N), mask(N), extras(extra ? N : 0), vExtras(extra && split ? N : 0);
     std::vector<float> height(hasHeight ? N : 0, 0.0f);
     std::vector<uint8_t> valid(N, 0);
     // split: the variant (placed, below the mask) where it differs, and the mask's placement
@@ -717,6 +737,8 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
                 albedo[idx] = t.albedo, rough[idx] = t.rough, mask[idx] = t.mask;
                 if (hasHeight)
                     height[idx] = t.height;
+                if (extra)
+                    extras[idx] = t.extra;
                 continue;
             }
             // the placement reaches this texel (else the two looks are the same, bit for bit)
@@ -736,6 +758,8 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
             if (m.mask.on)
                 placement[idx] = shared::Clamp01(placed);
             vAlbedo[idx] = tf.albedo, vRough[idx] = tf.rough;
+            if (extra)
+                extras[idx] = ti.extra, vExtras[idx] = tf.extra;
             if (hasHeight)
                 vHeight[idx] = tf.height;
             differs[idx] = reached;
@@ -769,6 +793,8 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
                 albedo[i] = {mask[i][0] * 0.8f, mask[i][1] * 0.8f, mask[i][2] * 0.8f, 1};
     Fill(albedo, valid, W, H);
     Fill(rough, valid, W, H);
+    if (extra)
+        Fill(extras, valid, W, H);
 
     auto toAlbedo = [&](const std::vector<std::array<float, 4>>& a) {
         Image img{W, H, std::vector<uint8_t>(N * 4)};
@@ -793,6 +819,8 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
     out.masks = toLinear(mask);
     if (hasHeight)
         out.normal = toLinear(normal);
+    if (extra)
+        out.extra = toLinear(extras);
     // roughness and metalness at the albedo's size: thin chips along the
     // edges are a texel or two wide (R: 1 (255) without a detail layer)
     out.pbr = toLinear(rough);
@@ -802,24 +830,31 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
         if (std::find(differs.begin(), differs.end(), 1) != differs.end()) {
             Fill(vAlbedo, valid, W, H);
             Fill(vRough, valid, W, H);
-            Image va = toAlbedo(vAlbedo), vp = toLinear(vRough), vn;
+            Image va = toAlbedo(vAlbedo), vp = toLinear(vRough), vn, ve;
             bool same = va.rgba == out.albedo.rgba && vp.rgba == out.pbr.rgba;
             if (hasHeight) {
                 vn = toLinear(normalOf(vHeight));
                 same = same && vn.rgba == out.normal.rgba;
+            }
+            if (extra) {
+                Fill(vExtras, valid, W, H);
+                ve = toLinear(vExtras);
+                same = same && ve.rgba == out.extra.rgba;
             }
             if (!same) {
                 out.variantAlbedo = std::move(va);
                 out.variantPbr = std::move(vp);
                 if (hasHeight)
                     out.variantNormal = std::move(vn);
+                out.variantExtra = std::move(ve);
             }
         }
         if (m.mask.on)
             out.placementMask = HalfMask(surface, placement);
     }
     out.why = std::move(why);
-    detail::SplitExtra(m, out);
+    if (hasHeight && options.height)
+        detail::KeepHeights(out, height, out.variantAlbedo.rgba.empty() ? std::vector<float>{} : vHeight, valid, W, H);
     timer.lap("normal + 8-bit");
     return out;
 }

@@ -100,8 +100,7 @@ struct Material::Impl {
     bool readsUnder = false; // a layer reads underAlbedo, underRoughness, underMetalness or underHeight
     // What the Extra channels are, if anything: a clear film whose colour goes with the angle ("film": layers set "film" 0 to
     // 1 and "filmThickness" nm), or a growth baked by itself ("arrival": layers set "arrival" 0 to 1 and "thickness" m).
-    // They go through every bake in the roughness image's R and A (the depth from least to most as 0 to 1), which a runtime
-    // detail has otherwise, and are taken out into an image of their own at the end (SplitExtra).
+    // An image of their own holds them (the depth from least to most as 0 to 1), of the materials that have them alone.
     struct Extra_ {
         enum { None, Film, Growth } what = None;
         detail::Expr index, least, most;   // params only; index: a film's index of refraction
@@ -139,6 +138,7 @@ struct Material::Impl {
         detail::Expr others;     // per texel: what it covers whatever the noise (0..1)
         double at = 0.5;         // field + noise above it: the layer
         detail::Expr albedo, roughness, metalness;   // params only: the layer as the renderer draws it
+        detail::Expr film, thickness;                // likewise, over a film (its amount, 0 unless it says, and nm)
     };
     std::vector<DetailNoise> detailNoise;
     std::vector<DetailLayer> detailLayers;   // at most 2: the pbr texture's R and A
@@ -161,7 +161,7 @@ struct Material::Impl {
         int scratchCount = 0;
         double scratchLength[2] = {0.004, 0.03}, scratchWidth[2] = {0.0001, 0.0002};
         detail::Expr roughBrush, roughGrain, albedoBrush, albedoGrain;          // params only
-        detail::Expr scratchAlbedo, scratchAdd, scratchRough, scratchStrength;  // params only
+        detail::Expr scratchAlbedo, scratchAdd, scratchRough, scratchStrength, scratchFilm;  // params only
         detail::Expr amount;   // per texel: the scratches' amount, 0..1
         detail::Expr anisotropy;   // params only: the brushing's highlights (KHR_materials_anisotropy's strength)
         std::vector<std::pair<int, detail::Expr>> standIns;   // a let (its index in lets) and its value in the bake
@@ -171,8 +171,9 @@ struct Material::Impl {
 
 namespace detail {
 
-// The Extra channels out of the roughness image into their own: R the first, G the depth from least to most.
-void SplitExtra(const Material::Impl& m, Textures& textures);
+// The heights (metres) as 16 bits, with their range; `variant` empty: none. Not `valid`: filled from those round it.
+void KeepHeights(Textures& textures, const std::vector<float>& own, const std::vector<float>& variant, const std::vector<uint8_t>& valid,
+                 uint32_t width, uint32_t height);
 // A number of a material's that reads only its parameters.
 float OfParams(const Expr& e, const std::vector<Val>& params);
 

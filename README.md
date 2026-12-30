@@ -169,7 +169,11 @@ A film a few hundred nanometres thick over a surface colours what it reflects, a
 
 `film` is how much of it there is, 0 to 1, so wear can rub it off; `filmThickness` is in nanometres. They come out as an image of their own (`PATINA_FILM`: R how much, G the thickness from `least` to `most`), and `patina_film_look` gives the three numbers. That is what glTF's `KHR_materials_iridescence` takes: the image as both `iridescenceTexture` and `iridescenceThicknessTexture`, `index` as `iridescenceIor`, `least` and `most` as the thickness limits. The colour itself is the renderer's to work out, since it depends on the view. A material without `film` has no such image, and costs nothing more.
 
-The film travels in the pbr image's R and A while it is baked, where the runtime `detail` also goes: a material can't have both.
+A film goes with a runtime detail too (`"detail": true` in the smart block), which has the pbr image's R and A as it does without one. A chip layer that the renderer cuts can say what it has of the film (`film`, 0 unless given, and `filmThickness`, in its entry under `detail`), and the scratches of a `fine` detail how much of it they leave (`film` under `scratch`, 1 unless given): `patina_detail_look` gives both. In the library, `titanium_heat` and `anodised_titanium` are scratched through their oxide this way, and `stainless_heat` is brushed.
+
+### Heights
+
+With `"height": true` in the smart block, a bake also gives the heights its normals come from: `patina_baked_height`, one image of 16 bits a texel, in metres along the normal (outward is more; 0 is the mesh itself), with the least and the most of the part (`least + value / 65535 * (most - least)`). A split bake's variant has them in the same range, so a renderer can blend the two. A material that sets no height has none; nor has a part baked for a `fine` detail that leaves the height to the renderer.
 
 ### Sub-flows
 

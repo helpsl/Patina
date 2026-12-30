@@ -136,6 +136,14 @@ public:
             m_copies.push_back(out);
         return out;
     }
+    // Numbers that stay where they are, copied for the CPU at the end.
+    Out copied(uint64_t address, uint64_t bytes) {
+        readbackSize = (readbackSize + 63) / 64 * 64;
+        const Out out{address, readbackSize, bytes};
+        readbackSize += bytes;
+        m_copies.push_back(out);
+        return out;
+    }
 
     void begin(uint64_t uploadBytes) {
         if (!g.uploadIsLocal)
@@ -443,7 +451,7 @@ struct Prepared {
     uint64_t binned = 0;                 // (tile, triangle) pairs
     std::vector<Occluders::Node> nodes;  // for a device with no rays
     std::vector<Occluders::Tri> tris;
-    bool split = false, masked = false, hasHeight = false;
+    bool split = false, masked = false, hasHeight = false, extra = false;
     GraphOptions graph;
     Shader material;
     struct Generator {
@@ -505,7 +513,8 @@ Prepared Prepare(const Device& g, const PartInput& in) {
     out.split = options.split;
     const bool fine = in.look.detail && m.fine.on;
     out.masked = (options.split || options.neutral) && m.mask.on;
-    out.hasHeight = m.hasHeight && in.normals && !(fine && !m.fine.normals);
+    out.extra = m.extra.what != Material::Impl::Extra_::None;
+    out.hasHeight = m.hasHeight && (in.normals || options.height) && !(fine && !m.fine.normals);
     out.graph = {.detailed = in.look.detail && !m.detailLayers.empty(), .fine = fine, .masked = out.masked, .height = out.hasHeight};
     const auto written = [](auto&& write) {
         try {
@@ -568,7 +577,7 @@ Prepared Prepare(const Device& g, const PartInput& in) {
 }
 
 struct Outputs {
-    Recording::Out albedo, rough, mask, normal, vAlbedo, vRough, vNormal, placement, flags;
+    Recording::Out albedo, rough, mask, normal, vAlbedo, vRough, vNormal, placement, flags, extra, vExtra, height, vHeight;
     uint32_t halfWidth = 0, halfHeight = 0;
 };
 
@@ -621,11 +630,15 @@ public:
         p.flags = out.flags.address, p.outAlbedo = out.albedo.address, p.outRough = out.rough.address, p.outMask = out.mask.address;
         if (pre.hasHeight)
             out.normal = r.readback(N * 4), p.outNormal = out.normal.address;
+        if (pre.extra)
+            out.extra = r.readback(N * 4), p.outExtra = out.extra.address;
         if (pre.split) {
             out.vAlbedo = r.readback(N * 4), out.vRough = r.readback(N * 4);
             p.outVAlbedo = out.vAlbedo.address, p.outVRough = out.vRough.address;
             if (pre.hasHeight)
                 out.vNormal = r.readback(N * 4), p.outVNormal = out.vNormal.address;
+            if (pre.extra)
+                out.vExtra = r.readback(N * 4), p.outVExtra = out.vExtra.address;
             if (m.mask.on) {
                 out.halfWidth = std::max(1u, W / 2), out.halfHeight = std::max(1u, H / 2);
                 out.placement = r.readback(uint64_t(out.halfWidth) * out.halfHeight * 4);
@@ -1038,19 +1051,28 @@ private:
     }
 
     // bake.cpp's steps 3 and 4, the fill and the 8 bits.
-    void shade(const Outputs& out) {
+    void shade(Outputs& out) {
         const Material::Impl& m = pre.m;
         const uint64_t N = this->N();
         data.albedo16 = r.memory(N * 8), data.rough16 = r.memory(N * 8);
         const uint64_t normal16 = pre.hasHeight ? r.memory(N * 8) : 0;
         if (pre.hasHeight)
             data.height = r.memory(N * 4);
+        if (pre.extra)
+            data.extra16 = r.memory(N * 8);
         if (pre.split) {
             data.vAlbedo16 = r.memory(N * 8), data.vRough16 = r.memory(N * 8);
             if (pre.hasHeight)
                 data.vHeight = r.memory(N * 4);
+            if (pre.extra)
+                data.vExtra16 = r.memory(N * 8);
             if (m.mask.on)
                 data.placement = r.memory(N * 4);
+        }
+        if (pre.hasHeight && in.options.height) {
+            out.height = r.copied(data.height, N * 4);
+            if (pre.split)
+                out.vHeight = r.copied(data.vHeight, N * 4);
         }
         const Push draw = With(partFor(pre.material), NoParameters{});
         r.texels(std::format("material {} {}{}{}", m.name, pre.graph.detailed, pre.graph.fine, pre.graph.masked), spirv(pre.material), draw, W(), H(), Always, 65536);
@@ -1071,6 +1093,8 @@ private:
         };
         fill(data.albedo16, out.albedo, true, Always);
         fill(data.rough16, out.rough, false, Always);
+        if (pre.extra)
+            fill(data.extra16, out.extra, false, Always);
         const auto normals = [&](uint64_t height, const Recording::Out& to, uint64_t compare, Condition when) {
             r.texels("normals", kNormal, with(NormalParameters{height, to.address, normal16, compare}), W(), H(), when);
             r.barrier();
@@ -1092,6 +1116,8 @@ private:
             when(Differs);
             fill(data.vAlbedo16, out.vAlbedo, true, Differs);
             fill(data.vRough16, out.vRough, false, Differs);
+            if (pre.extra)
+                fill(data.vExtra16, out.vExtra, false, Differs);
             if (pre.hasHeight)
                 fill(normal16, out.vNormal, false, Differs);
             r.lap("variant");
@@ -1177,15 +1203,31 @@ Textures BakeWith(const std::shared_ptr<Device>& device, const PartInput& in) {
     t.masks = ImageFrom(r, out.mask, W, H);
     if (pre.hasHeight)
         t.normal = ImageFrom(r, out.normal, W, H);
+    if (pre.extra)
+        t.extra = ImageFrom(r, out.extra, W, H);
     if (flags.variant) {
         t.variantAlbedo = ImageFrom(r, out.vAlbedo, W, H);
         t.variantPbr = ImageFrom(r, out.vRough, W, H);
         if (pre.hasHeight)
             t.variantNormal = ImageFrom(r, out.vNormal, W, H);
+        if (pre.extra)
+            t.variantExtra = ImageFrom(r, out.vExtra, W, H);
     }
     if (flags.placement && flags.placed8)
         t.placementMask = ImageFrom(r, out.placement, out.halfWidth, out.halfHeight);
-    detail::SplitExtra((in.look.material ? in.look.material : Material::Builtin("worn_paint"))->impl(), t);
+    if (out.height.size) {
+        const auto heights = [&](const Recording::Out& o) {
+            std::vector<float> to(o.size / 4);
+            if (o.size)
+                std::memcpy(to.data(), r.read(o), o.size);
+            return to;
+        };
+        const std::vector<float> own = heights(out.height), variant = heights(flags.variant ? out.vHeight : Recording::Out{});
+        std::vector<uint8_t> valid(own.size());
+        for (size_t i = 0; i < own.size(); ++i)
+            valid[i] = own[i] < 1e29f;   // (material.comp's kNoHeight)
+        detail::KeepHeights(t, own, variant, valid, W, H);
+    }
     timer.lap("gpu:read");
     return t;
 }

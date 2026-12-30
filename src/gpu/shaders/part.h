@@ -14,8 +14,9 @@ struct PartData {
     uint64_t contacts;        // ContactMark each
     uint64_t height, vHeight;
     uint64_t albedo16, rough16, vAlbedo16, vRough16;   // what the fill reads: four halves
+    uint64_t extra16, vExtra16;   // likewise: a film's or a growth's two numbers, 0 and 1 (0: the material has neither)
     uint64_t placement;       // float a texel
-    uint64_t outAlbedo, outRough, outMask, outNormal, outVAlbedo, outVRough, outVNormal, outPlacement;   // 8-bit, read back
+    uint64_t outAlbedo, outRough, outMask, outNormal, outVAlbedo, outVRough, outVNormal, outPlacement, outExtra, outVExtra;   // 8-bit, read back
     uint64_t flags;           // FlagData, read back
     uint64_t maps[32];        // the material's scalar maps, and what they are with the placement neutral (0: 0 everywhere)
     uint64_t neutral[32];

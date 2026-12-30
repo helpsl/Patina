@@ -40,6 +40,13 @@ struct Look {
     bool detail = false;
 };
 
+// Heights in 16 bits: metres along the normal, least where a value is 0 and most where it is 65535.
+struct HeightImage {
+    uint32_t width = 0, height = 0;
+    std::vector<uint16_t> values;
+    float least = 0, most = 0;
+};
+
 struct Textures {
     Image albedo; // sRGB
     Image pbr;    // linear: roughness in G, metalness in B (the albedo's size)
@@ -57,6 +64,9 @@ struct Textures {
     // KHR_materials_iridescence has its textures: R how much of it, G its thickness from the least to the most (FilmLook).
     // A growth: R when it arrives, G how thick it gets, of the most (GrowthLook).
     Image extra, variantExtra;
+    // The heights the normals come from, if asked for (BakeOptions.height) and the material sets any; the variant's in the
+    // same range, where there is one.
+    HeightImage height, variantHeight;
     // What baked it: "vulkan", "webgl2" or "cpu". By the CPU: why no graphics card did, if one was asked ("" if not).
     const char* by = "cpu";
     std::string why;
@@ -88,6 +98,7 @@ struct BakeOptions {
     // Generator vectors (row-major 3 x 3) into the bake's frame: a body-frame one's (posed: identity;
     // split: the part's turn undone) and a part-frame one's ("frame": "part"; posed: the part's turn).
     std::array<float, 9> bodyTurn{1, 0, 0, 0, 1, 0, 0, 0, 1}, partTurn{1, 0, 0, 0, 1, 0, 0, 0, 1};
+    bool height = false;     // the heights are wanted too (Textures.height)
     const char* name = "";   // the part's, for PATINA_STAGE_TIMES
 };
 
@@ -112,6 +123,7 @@ struct DetailLook {
     std::vector<std::array<double, 3>> noise;
     struct Layer {
         double albedo[3] = {0, 0, 0}, roughness = 0.5, metalness = 0;
+        double film = 0, filmThickness = 0;   // what is left of the material's film where it is cut, and nm
     };
     std::vector<Layer> layers;
     // The fine detail (Material::Impl::Fine), from the look's parameters.
@@ -124,6 +136,7 @@ struct DetailLook {
         double albedo[2] = {0, 0};     // albedo likewise
         double anisotropy = 0;         // the brushing's highlights, 0..1 (KHR_materials_anisotropy's strength)
         double scratch[4] = {1, 0, 1, 1};   // albedo * mul + add, roughness * mul, the amount's scale (the share drawn)
+        double scratchFilm = 1;            // the film's amount * this, under a scratch
     } fine;
 };
 DetailLook GetDetailLook(const Look& look);

@@ -116,12 +116,21 @@ inline const char* const kFlows = R"({"name": "flows", "conditions": {"wetness":
     {"type": "limescale", "name": "marks", "where": "wetted"},
     {"type": "moss", "name": "inside", "where": "(1 - up) * in", "seed": 3, "wetness": "0.3 + 0.7 * wetted", "colour": [0.3, 0.1, 0.02]}]})";
 
+// A film over a metal, chipped where a renderer would cut it, more of it where the part is placed.
+inline const char* const kFilmChips = R"json({"name": "film_chips", "params": {"least": 40}, "film": {"index": 1.9, "least": "$least", "most": 300},
+  "generators": [{"type": "facing", "name": "above", "direction": "up"}],
+  "let": {"rough": "fbm(90, 3, 4)", "chips": "smooth(0.5, 0.6, convex + rough - 0.4)"},
+  "layers": [{"name": "metal", "albedo": "vec(0.6, 0.55, 0.5)", "roughness": 0.35, "metalness": 1, "film": "0.4 + 0.6 * clamp01(above)", "filmThickness": "mix($least, 300, rough)", "height": "0.0004 * rough"},
+    {"name": "chips", "albedo": {"to": "vec(0.1, 0.1, 0.1)", "mask": "chips"}, "roughness": {"to": 0.8, "mask": "chips"}, "film": {"to": 0.2, "mask": "chips"}, "height": {"to": "below - 0.0003", "mask": "chips"}}],
+  "detail": {"noise": [{"frequency": 700, "octaves": 3, "amount": 0.5}],
+    "layers": [{"layer": "chips", "field": "convex + rough - 0.4", "others": 0, "at": 0.55, "albedo": "vec(0.1, 0.1, 0.1)", "roughness": 0.8, "metalness": 1, "film": 0.2, "filmThickness": "$least + 10"}]}})json";
+
 // What to bake: a material's name, where its file is, and what else its smart block says.
 struct Case {
     std::string name, dir, more;
     bool normals = true;
     std::string smart() const { return "{\"material\": " + (name[0] == '{' ? name : "\"" + name + "\"") + ", \"texel\": 0.001, \"normals\": " + (normals ? "true" : "false") + more + "}"; }
-    std::string what() const { return (name[0] == '{' ? "flows" : name) + more + (normals ? "" : ", no normals"); }
+    std::string what() const { return (name[0] == '{' ? name.substr(10, name.find('"', 10) - 10) : name) + more + (normals ? "" : ", no normals"); }
 };
 // Every built-in, and every growth: baked in, and by itself.
 inline std::vector<Case> BuiltinCases() {
@@ -143,17 +152,37 @@ inline std::vector<Case> BuiltinCases() {
         out.push_back({"bare_metal", "", ", \"growth\": " + one});
         out.push_back({"bare_metal", "", ", \"growth\": " + one, false});   // (it reads the heights under it all the same)
     }
+    // The heights too; and a film beside a runtime detail: chips that let one of its own through, and a fine one.
+    out.push_back({"worn_paint", "", ", \"height\": true"});
+    out.push_back({"bare_metal", "", ", \"height\": true", false});
+    out.push_back({kFilmChips, "", ", \"height\": true, \"detail\": true"});
+    out.push_back({kFilmChips, "", ""});
+    if (all.find("\"chipped_paint\"") != std::string::npos)
+        out.push_back({"titanium_heat", "", ", \"detail\": true"});
     // Sub-flows, one in another, and growths where a mask says, two of one kind.
     if (all.find("\"chipped_paint\"") != std::string::npos)
         out.push_back({std::string(kFlows), "", ""});
     return out;
 }
 
+struct Heights {
+    uint32_t width, height;
+    double least, most;
+    const uint16_t* values;
+    Heights(const Baked& of, int variant) : values(patina_baked_height(of.baked.get(), variant, &width, &height, &least, &most)) { }
+    double at(size_t i) const { return least + values[i] / 65535.0 * (most - least); }
+};
 inline bool Same(const Baked& a, const Baked& b) {
     for (int kind = PATINA_ALBEDO; kind <= PATINA_VARIANT_FILM; ++kind) {
         const PatinaImage x = a.image(kind), y = b.image(kind);
         if (x.width != y.width || x.height != y.height || !x.rgba != !y.rgba ||
             (x.rgba && !std::equal(x.rgba, x.rgba + size_t(x.width) * x.height * 4, y.rgba)))
+            return false;
+    }
+    for (int variant = 0; variant < 2; ++variant) {
+        const Heights x(a, variant), y(b, variant);
+        if (x.width != y.width || x.height != y.height || x.least != y.least || x.most != y.most || !x.values != !y.values ||
+            (x.values && !std::equal(x.values, x.values + size_t(x.width) * x.height, y.values)))
             return false;
     }
     return true;
@@ -185,6 +214,24 @@ inline void Compare(const std::string& what, const Baked& cpu, const Baked& othe
         if (any * allowed > n || over * one * 5 > n) {
             std::fprintf(stderr, "%s, image %d: %zu of %zu texels differ, %zu by more than 1, by up to %d\n", what.c_str(), kind, any, n,
                          over, worst);
+            ++g_failures;
+        }
+    }
+    // (heights: as many by a 255th of their range, or a micrometre if that is more)
+    for (int variant = 0; variant < 2; ++variant) {
+        const Heights a(cpu, variant), b(other, variant);
+        CHECK(a.width == b.width && a.height == b.height && !a.values == !b.values);
+        if (!a.values || !b.values || a.width != b.width || a.height != b.height)
+            continue;
+        const size_t n = size_t(a.width) * a.height;
+        size_t over = 0;
+        double worst = 0;
+        for (size_t i = 0; i < n; ++i) {
+            const double d = std::abs(a.at(i) - b.at(i));
+            worst = std::max(worst, d), over += d > std::max(1e-6, (a.most - a.least) / 255);
+        }
+        if (over * one * 5 > n) {
+            std::fprintf(stderr, "%s, heights %d: %zu of %zu texels differ, by up to %g m\n", what.c_str(), variant, over, n, worst);
             ++g_failures;
         }
     }

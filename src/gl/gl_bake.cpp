@@ -749,8 +749,15 @@ private:
 
     Baked finish(const gpu::ShaderText& look) {
         const bool split = in.options.split, placed = split && in.m.mask.on;
-        enum { Albedo, Rough, Masks, Normal, kOwn };   // then the variant's (of each but Masks), and the placement
-        const size_t images = kOwn + (split ? 4 : 0);
+        const bool extra = in.m.extra.what != Material::Impl::Extra_::None, heights = in.height && in.options.height;
+        // Where each image is of those read back, for the part by itself and for its variant.
+        struct Places {
+            size_t albedo, rough, normal, extra, height, last;   // (last: the masks; the variant's: the placement)
+        } places[2]{};
+        size_t images = 0;
+        const auto place = [&](bool wanted) { return wanted ? images++ : 0; };
+        for (int pass = 0; pass < (split ? 2 : 1); ++pass)
+            places[pass] = {place(true), place(true), place(in.height), place(extra), place(heights), place(!pass || placed)};
         m_across = std::min<size_t>(images, size_t(g.maxSize) / W);
         const size_t down = (images + m_across - 1) / m_across;
         if (down * H > size_t(g.maxSize))
@@ -763,20 +770,26 @@ private:
         const int band = std::min(H, 256);
         Texture drawn[4];
         for (Texture& t : drawn)
-            t = image(&t == &drawn[3] ? R32F : RGBA32F, W, band);   // (the last: the placement)
-        Texture albedo = image(RGBA16F, W, H), rough = image(RGBA16F, W, H), height = image(R32F, W, H), normal = image(RGBA16F, W, H);
+            t = image(&t == &drawn[3] && !extra ? R32F : RGBA32F, W, band);   // (the last: the placement, and what a film or a growth has)
+        Texture albedo = image(RGBA16F, W, H), rough = image(RGBA16F, W, H), height = image(R32F, W, H), normal = image(RGBA16F, W, H), extras;
+        if (extra)
+            extras = image(RGBA16F, W, H);
         const std::vector<Part> body = {{"material.glsl", "void material_() {\n" + look.body + "}\n"}, {"gl/material.frag"}};
         for (int pass = 0; pass < (split ? 2 : 1); ++pass) {
-            const size_t first = pass ? size_t(kOwn) : 0;
+            const Places& to = places[pass];
             for (int y = 0; y < H; y += band) {
                 const int rows = std::min(band, H - y);
                 use(look, body);
                 set("uPass", pass), set("uFirstRow", y);
                 into({drawn[0], drawn[1], drawn[2], drawn[3]});
                 cover(0, 0, W, rows, rows);
-                use("", {{"gl/keep.frag"}});
+                use(extra ? "#define EXTRA\n" : "", {{"gl/keep.frag"}});
                 set("tAlbedo", drawn[0]), set("tRough", drawn[1]), set("tMaskHeight", drawn[2]), set("uFirstRow", y);
-                into({albedo, rough, height});
+                if (extra) {
+                    set("tPlacedExtra", drawn[3]);
+                    into({albedo, rough, height, extras});
+                } else
+                    into({albedo, rough, height});
                 cover(0, y, W, rows, rows);
                 into({m_out});
                 const auto bytes = [&](const Texture& from, size_t to, const char* defines, const char* shader, bool srgb) {
@@ -784,26 +797,32 @@ private:
                     set("tSource", from), set("uOrigin", slot(to).x, slot(to).y), set("uFirstRow", y), set("uSrgb", srgb);
                     cover(slot(to).x, slot(to).y + y, W, rows, rows);
                 };
-                bytes(drawn[0], first + Albedo, "", "gl/bytes.frag", true);
-                bytes(drawn[1], first + Rough, "", "gl/bytes.frag", false);
+                bytes(drawn[0], to.albedo, "", "gl/bytes.frag", true);
+                bytes(drawn[1], to.rough, "", "gl/bytes.frag", false);
+                if (extra)
+                    bytes(drawn[3], to.extra, "#define EXTRA\n", "gl/bytes.frag", false);
+                if (heights)
+                    bytes(drawn[2], to.height, "#define HEIGHT\n", "gl/float_bytes.frag", false);
                 if (!pass)
-                    bytes(drawn[2], Masks, "#define OPAQUE\n", "gl/bytes.frag", false);
+                    bytes(drawn[2], to.last, "#define OPAQUE\n", "gl/bytes.frag", false);
                 else if (placed)
-                    bytes(drawn[3], first + Masks, "", "gl/float_bytes.frag", false);   // (the variant's has no masks: the placement there)
+                    bytes(drawn[3], to.last, "", "gl/float_bytes.frag", false);
             }
-            fill(albedo, first + Albedo, true);
-            fill(rough, first + Rough, false);
+            fill(albedo, to.albedo, true);
+            fill(rough, to.rough, false);
+            if (extra)
+                fill(extras, to.extra, false);
             if (in.height) {
                 use("#define HALVES\n", {{"gl/normal.frag"}});
                 set("tHeight", height);
                 into({normal});
                 coverAll(normal);
                 use("", {{"gl/bytes.glsl"}, {"gl/normal.frag"}});
-                const Slot at = slot(first + Normal);
+                const Slot at = slot(to.normal);
                 set("tHeight", height), set("uOrigin", at.x, at.y), set("uSrgb", false);
                 into({m_out});
                 cover(at.x, at.y, W, H, H);
-                fill(normal, first + Normal, false);
+                fill(normal, to.normal, false);
             }
         }
 
@@ -824,19 +843,25 @@ private:
             copy(i, out.rgba.data());
             return out;
         };
+        const auto numbers = [&](size_t i) {
+            std::vector<float> out(N);
+            copy(i, reinterpret_cast<uint8_t*>(out.data()));
+            return out;
+        };
         Baked out;
-        out.albedo = image8(Albedo), out.pbr = image8(Rough), out.masks = image8(Masks);
-        if (in.height)
-            out.normal = image8(Normal);
-        if (split) {
-            out.variantAlbedo = image8(kOwn + Albedo), out.variantPbr = image8(kOwn + Rough);
+        for (int pass = 0; pass < (split ? 2 : 1); ++pass) {
+            const Places& from = places[pass];
+            (pass ? out.variantAlbedo : out.albedo) = image8(from.albedo), (pass ? out.variantPbr : out.pbr) = image8(from.rough);
             if (in.height)
-                out.variantNormal = image8(kOwn + Normal);
+                (pass ? out.variantNormal : out.normal) = image8(from.normal);
+            if (extra)
+                (pass ? out.variantExtra : out.extra) = image8(from.extra);
+            if (heights)
+                (pass ? out.variantHeight : out.height) = numbers(from.height);
         }
-        if (placed) {
-            out.placement.resize(N);
-            copy(kOwn + Masks, reinterpret_cast<uint8_t*>(out.placement.data()));
-        }
+        out.masks = image8(places[0].last);
+        if (placed)
+            out.placement = numbers(places[1].last);
         return out;
     }
 

@@ -173,7 +173,7 @@ struct Spec {
     std::string text;         // that of one in the block itself ("": none)
     std::shared_ptr<const Material> own = {};   // it
     double texel = 0.00125;
-    bool focus = false, normals = false;
+    bool focus = false, normals = false, height = false;
     std::string grown;        // the material's text with its growths ("": it has none)
     GrowthLook growth;        // of one baked by itself
 };
@@ -261,8 +261,8 @@ Spec ParseSpec(const std::string& text, const char* materialDir) {
             spec.look.detail = value.type == json::Value::Bool ? value.b : value.n != 0;
             continue;
         }
-        if (key == "focus" || key == "normals") {
-            (key == "focus" ? spec.focus : spec.normals) = value.type == json::Value::Bool ? value.b : value.n != 0;
+        if (key == "focus" || key == "normals" || key == "height") {
+            (key == "focus" ? spec.focus : key == "normals" ? spec.normals : spec.height) = value.type == json::Value::Bool ? value.b : value.n != 0;
             continue;
         }
         std::vector<double>& v = spec.look.params[key];
@@ -437,6 +437,8 @@ std::string KeyOf(const PatinaPartDesc& d, const std::string& meshKey, const Box
     }
     if (spec.look.detail)   // only when asked for: other parts' keys stay as they were
         sha.add(std::string("detail"));
+    if (spec.height)
+        sha.add(std::string("height"));
     sha.add(spec.texel);
     sha.add(spec.focus);
     sha.add(d.normals || spec.normals);
@@ -556,7 +558,7 @@ PatinaBaked* Bake(const PatinaPartDesc& d) {
         contacts.push_back({at, float(c.radius), float(c.strength)});
     }
     BakeOptions options{.clip = &clip, .weathering = weathering,
-                        .neutral = d.mode == PATINA_INTRINSIC, .split = d.mode == PATINA_SPLIT, .name = name.c_str()};
+                        .neutral = d.mode == PATINA_INTRINSIC, .split = d.mode == PATINA_SPLIT, .height = spec.height, .name = name.c_str()};
     if (own)
         std::ranges::transform(frame.turn(), options.bodyTurn.begin(), [](double v) { return float(v); });
     else
@@ -594,8 +596,8 @@ PatinaBaked* Bake(const PatinaPartDesc& d) {
         out->textures.normal = {}, out->textures.variantNormal = {};
         // (a variant that differed only in its normals: none)
         if (out->textures.variantAlbedo.rgba == out->textures.albedo.rgba && out->textures.variantPbr.rgba == out->textures.pbr.rgba)
-            if (out->textures.variantExtra.rgba == out->textures.extra.rgba)
-                out->textures.variantAlbedo = {}, out->textures.variantPbr = {}, out->textures.variantExtra = {};
+            if (out->textures.variantExtra.rgba == out->textures.extra.rgba && out->textures.variantHeight.values == out->textures.height.values)
+                out->textures.variantAlbedo = {}, out->textures.variantPbr = {}, out->textures.variantExtra = {}, out->textures.variantHeight = {};
     }
     out->uvs.reserve(2 * part.vertices.size());
     for (const Vertex& v : part.vertices)
@@ -808,6 +810,19 @@ PatinaImage patina_baked_image(const PatinaBaked* b, int kind) {
     return out;
 }
 
+const uint16_t* patina_baked_height(const PatinaBaked* b, int variant, uint32_t* width, uint32_t* height, double* least, double* most) {
+    const HeightImage none, &image = !b ? none : variant ? b->textures.variantHeight : b->textures.height;
+    if (width)
+        *width = image.width;
+    if (height)
+        *height = image.height;
+    if (least)
+        *least = image.least;
+    if (most)
+        *most = image.most;
+    return image.values.empty() ? nullptr : image.values.data();
+}
+
 double patina_baked_mm_per_texel(const PatinaBaked* b) { return b ? b->mmPerTexel : 0; }
 
 int patina_smart_block(const char* materialJson, char* block, uint32_t blockSize, char* material, uint32_t materialSize) {
@@ -971,6 +986,7 @@ int patina_detail_look(const char* smart, const char* materialDir, PatinaDetailL
             for (int i = 0; i < 4; ++i)
                 out->fineScratch[i] = d.fine.scratch[i];
             out->fineAnisotropy = d.fine.anisotropy;
+            out->fineScratchFilm = d.fine.scratchFilm;
             return 1;
         }
         if (d.layers.empty() || d.layers.size() > 2)
@@ -982,6 +998,8 @@ int patina_detail_look(const char* smart, const char* materialDir, PatinaDetailL
                 out->albedo[k][i] = d.layers[k].albedo[i];
             out->roughness[k] = d.layers[k].roughness;
             out->metalness[k] = d.layers[k].metalness;
+            out->film[k] = d.layers[k].film;
+            out->filmThickness[k] = d.layers[k].filmThickness;
         }
         out->noiseCount = static_cast<uint32_t>(std::min<size_t>(d.noise.size(), 4));
         for (uint32_t g = 0; g < out->noiseCount; ++g)

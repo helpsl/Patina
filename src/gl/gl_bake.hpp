@@ -41,8 +41,9 @@ struct Input {
     bool detailed, fine, masked, height;
 };
 struct Baked {
-    Image albedo, pbr, masks, normal, variantAlbedo, variantPbr, variantNormal;   // (the variant's: with a split)
+    Image albedo, pbr, masks, normal, extra, variantAlbedo, variantPbr, variantNormal, variantExtra;   // (the variant's: with a split)
     std::vector<float> placement;                                                 // the mask's, texel by texel
+    std::vector<float> height, variantHeight;                                     // likewise, if they are wanted
 };
 // Nothing if there is no context for this thread, or it can't (said on stderr): the CPU is to do it.
 std::optional<Baked> Bake(const Input& in, std::string& why);

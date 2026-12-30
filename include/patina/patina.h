@@ -32,7 +32,7 @@
 extern "C" {
 #endif
 
-#define PATINA_C_API 12u  /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split; 7: bakes at once; 8: WebGL2; 9: stages; 10: the library, films, growths; 11: what baked a part; 12: the pace on the card */
+#define PATINA_C_API 13u  /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split; 7: bakes at once; 8: WebGL2; 9: stages; 10: the library, films, growths; 11: what baked a part; 12: the pace on the card; 13: heights, a film with runtime detail */
 
 /* How a part is baked (PatinaPartDesc.mode). */
 enum PatinaBakeMode {
@@ -182,6 +182,10 @@ const float* patina_baked_uvs(const PatinaBaked* baked);
 const uint32_t* patina_baked_copied_from(const PatinaBaked* baked, uint32_t* count);
 const uint32_t* patina_baked_indices(const PatinaBaked* baked, uint32_t* count);
 PatinaImage patina_baked_image(const PatinaBaked* baked, int kind);
+/* (C API 13) The heights the normals come from, if the smart block asks for them ("height": true) and the material sets any:
+ * width x height values of 16 bits in metres along the normal (outward is more, 0 the mesh itself), least + value / 65535 * (most - least). variant (SPLIT): the
+ * bake's with its placement, in the same range; none where PATINA_VARIANT_ALBEDO has none. NULL: none. The bake's own. */
+const uint16_t* patina_baked_height(const PatinaBaked* baked, int variant, uint32_t* width, uint32_t* height, double* least, double* most);
 double patina_baked_mm_per_texel(const PatinaBaked* baked);
 
 /* A material's smart block (its "smart" or else its "wear" member) as JSON,
@@ -221,6 +225,10 @@ typedef struct PatinaDetailLook {
   double fineRoughness[2], fineAlbedo[2];
   double fineScratch[4];
   double fineAnisotropy;         /* the brushing's highlights drawn out across the part's x, 0..1 (KHR_materials_anisotropy's strength) */
+  /* (C API 13) Over a film (PATINA_FILM): what a chip layer has of it where it is drawn, 0 to 1, and how thick, in nm;
+   * and under a fine scratch, film = mix(film, film * fineScratchFilm, s). */
+  double film[2], filmThickness[2];
+  double fineScratchFilm;
 } PatinaDetailLook;
 int patina_detail_look(const char* smart, const char* materialDir, PatinaDetailLook* out);
 

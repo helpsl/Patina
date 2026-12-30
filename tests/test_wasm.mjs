@@ -63,6 +63,12 @@ const own = { name: 'own', subflows: { half: { inputs: { x: 1 }, stages: [], out
 assert.equal(patina.subflows(own).subflows[0].type, 'half');
 assert(patina.bake(mesh, { material: own, texel: 0.004 }).images.pbr);
 assert(patina.bake(mesh, { material: 'titanium_heat', texel: 0.004 }).images.film);
+{
+  const { height, images } = patina.bake(mesh, { material: 'worn_paint', texel: 0.004, normals: true, height: true });
+  assert(height && height.values.length === height.width * height.height && height.width === images.albedo.width);
+  assert(height.least < height.most && Math.max(...height.values) === 65535 && Math.min(...height.values) === 0);
+  assert(!patina.bake(mesh, { material: 'worn_paint', texel: 0.004 }).height);
+}
 assert.equal(patina.filmLook({ material: 'titanium_heat', thickest: 90 }).most, 90);
 assert.equal(patina.filmLook({ material: 'worn_paint' }), null);
 for (const [growth, { sample }] of Object.entries(growths)) {

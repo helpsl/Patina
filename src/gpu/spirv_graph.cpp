@@ -607,8 +607,8 @@ void WriteLook(Writer& w, const Material::Impl& m, const GraphOptions& o) {
         w.output(1, w.clamp01(w.expression(m.fine.amount, lets)));
     if (extra) {
         const Value least = w.expression(m.extra.least, {}), most = w.expression(m.extra.most, {});
-        w.output(1, w.clamp01(channel[Material::Impl::Extra]));
-        w.output(4, w.clamp01(w.over(w.binary(OpFSub, channel[Material::Impl::ExtraDepth], least), w.binary(OpFSub, most, least))));
+        w.output(10, w.clamp01(channel[Material::Impl::Extra]));
+        w.output(11, w.clamp01(w.over(w.binary(OpFSub, channel[Material::Impl::ExtraDepth], least), w.binary(OpFSub, most, least))));
     }
     if (m.mask.on)
         w.output(6, lets[m.mask.placement]);

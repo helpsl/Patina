@@ -214,8 +214,8 @@ Material::Impl Build(const json::Value& given) {
         const std::string at = where + (film ? ": film" : ": arrival");
         if (film && arrival)
             Fail(where, "a film or a growth's arrival, not both");
-        if (root.get("detail") || root.get("fine"))
-            Fail(at, "not beside a runtime detail (\"detail\" or \"fine\"): both use the roughness image's spare channels");
+        if (arrival && (root.get("detail") || root.get("fine")))
+            Fail(at, "not beside a runtime detail (\"detail\" or \"fine\"): the renderer would draw it over the growth");
         const json::Value& from = film ? *film : *arrival;
         if (from.type != json::Value::Object)
             Fail(at, "an object expected");
@@ -364,7 +364,9 @@ Material::Impl Build(const json::Value& given) {
         ExprNames once = names;
         once.texel = false;
         for (const json::Value& l : layers->a) {
-            OnlyKeys(l, {"layer", "field", "others", "at", "albedo", "roughness", "metalness"}, at + ".layers");
+            OnlyKeys(l, {"layer", "field", "others", "at", "albedo", "roughness", "metalness", "film", "filmThickness"}, at + ".layers");
+            if (!film && (l.get("film") || l.get("filmThickness")))
+                Fail(at + ".layers", "a film's channel, but the material has no \"film\"");
             Material::Impl::DetailLayer dl;
             const json::Value* name = l.get("layer");
             for (size_t i = 0; name && i < m.layers.size(); ++i)
@@ -391,6 +393,8 @@ Material::Impl Build(const json::Value& given) {
             dl.albedo = need("albedo", once, 3);
             dl.roughness = need("roughness", once, 1);
             dl.metalness = need("metalness", once, 1);
+            const auto orNone = [&](const char* key) { return l.get(key) ? need(key, once, 1) : Compile(json::Value(0.0), once, here + "." + key); };
+            dl.film = orNone("film"), dl.thickness = orNone("filmThickness");
             m.detailLayers.push_back(std::move(dl));
         }
     }
@@ -461,7 +465,7 @@ Material::Impl Build(const json::Value& given) {
         if (a)
             OnlyKeys(*a, {"brush", "grain"}, at + ".albedo");
         if (sc)
-            OnlyKeys(*sc, {"amount", "albedo", "add", "roughness", "strength"}, at + ".scratch");
+            OnlyKeys(*sc, {"amount", "albedo", "add", "roughness", "strength", "film"}, at + ".scratch");
         fine.roughBrush = expr(r, "brush", at + ".roughness", once, 0);
         fine.roughGrain = expr(r, "grain", at + ".roughness", once, 0);
         fine.albedoBrush = expr(a, "brush", at + ".albedo", once, 0);
@@ -470,6 +474,7 @@ Material::Impl Build(const json::Value& given) {
         fine.scratchAdd = expr(sc, "add", at + ".scratch", once, 0);
         fine.scratchRough = expr(sc, "roughness", at + ".scratch", once, 1);
         fine.scratchStrength = expr(sc, "strength", at + ".scratch", once, 1);
+        fine.scratchFilm = expr(sc, "film", at + ".scratch", once, 1);
         fine.amount = expr(sc, "amount", at + ".scratch", names, 0);
         fine.anisotropy = expr(f, "anisotropy", at, once, 0);
         if (const json::Value* s = f->get("standIns")) {

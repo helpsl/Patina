@@ -63,4 +63,10 @@ EXPORT(baked_image) void BakedImage(const PatinaBaked* baked, int kind, uint32_t
     out[0] = i.width, out[1] = i.height, out[2] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(i.rgba));
 }
 
+// Likewise its heights: and the least and the most of them.
+EXPORT(baked_height) void BakedHeight(const PatinaBaked* baked, int variant, uint32_t out[3], double range[2]) {
+    const uint16_t* at = patina_baked_height(baked, variant, &out[0], &out[1], &range[0], &range[1]);
+    out[2] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(at));
+}
+
 } // extern "C"

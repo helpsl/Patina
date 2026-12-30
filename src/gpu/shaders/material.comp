@@ -8,6 +8,7 @@
 #include "material.glsl"
 // The material, texel by texel: its lets, then its layers bottom to top (bake.cpp's step 3).
 TEXELS
+const float kNoHeight = 1e30;   // where there is no chart (gpu_bake.cpp)
 void material_() { out3_(vec3(KeepNodes())); out1_(0, 1.0); }
 
 uint Srgb8(vec4 v) { return Byte(ToSrgb(v.x)) | Byte(ToSrgb(v.y)) << 8 | Byte(ToSrgb(v.z)) << 16 | Byte(v.w) << 24; }
@@ -22,6 +23,11 @@ void main() {
         U1(P.outMask).v[idx] = 0;
         if (P.placement != 0UL)
             F1(P.placement).v[idx] = 0;
+        if (P.hasHeight != 0) {
+            F1(P.height).v[idx] = kNoHeight;
+            if (P.outVAlbedo != 0UL)
+                F1(P.vHeight).v[idx] = kNoHeight;
+        }
         return;
     }
     bool reached = false;
@@ -37,6 +43,11 @@ void main() {
     U1(P.outMask).v[idx] = Linear8(vec4(cLooks[0].mask, 1));
     H4(P.albedo16).v[idx] = PackHalf(cLooks[0].albedo);
     H4(P.rough16).v[idx] = PackHalf(cLooks[0].rough);
+    const uint extra = Linear8(vec4(cLooks[0].extra, 0, 1));
+    if (P.extra16 != 0UL) {
+        U1(P.outExtra).v[idx] = extra;
+        H4(P.extra16).v[idx] = PackHalf(vec4(cLooks[0].extra, 0, 1));
+    }
     if (P.hasHeight != 0)
         F1(P.height).v[idx] = cLooks[0].height;
     if (P.placement != 0UL) {
@@ -52,11 +63,16 @@ void main() {
         U1(P.outVRough).v[idx] = vr;
         H4(P.vAlbedo16).v[idx] = PackHalf(v.albedo);
         H4(P.vRough16).v[idx] = PackHalf(v.rough);
+        const uint ve = Linear8(vec4(v.extra, 0, 1));
+        if (P.extra16 != 0UL) {
+            U1(P.outVExtra).v[idx] = ve;
+            H4(P.vExtra16).v[idx] = PackHalf(vec4(v.extra, 0, 1));
+        }
         if (P.hasHeight != 0)
             F1(P.vHeight).v[idx] = v.height;
         if (passes == 2 && FlagRef(P.flags).v[0].reached == 0)
             atomicOr(FlagRef(P.flags).v[0].reached, 1);
-        if ((va != albedo || vr != rough) && (FlagRef(P.flags).v[0].variant & 1) == 0)
+        if ((va != albedo || vr != rough || ve != extra) && (FlagRef(P.flags).v[0].variant & 1) == 0)
             atomicOr(FlagRef(P.flags).v[0].variant, 1);
     }
 }

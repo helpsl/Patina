@@ -104,6 +104,32 @@ int main() {
     CHECK(films == 7);
     CHECK(!Bake(R"({"material": {"layers": [{"film": 1}]}})", "", PATINA_POSED).baked);   // (no "film")
 
+    // A film beside a runtime detail: each in channels of its own, and what a chip or a scratch leaves of the film told.
+    const std::string chips = std::string("{\"material\": ") + kFilmChips + ", \"normals\": true, \"height\": true, \"texel\": 0.002";
+    const Baked whole = Bake(chips + "}", "", PATINA_POSED), cut = Bake(chips + ", \"detail\": true}", "", PATINA_POSED);
+    CHECK(whole.baked && cut.baked && cut.image(PATINA_FILM).rgba);
+    PatinaDetailLook detail;
+    CHECK(patina_detail_look((chips + ", \"detail\": true, \"least\": 50}").c_str(), "", &detail) && detail.layerCount == 1);
+    CHECK(detail.film[0] == 0.2f && detail.filmThickness[0] == 60);
+    if (whole.baked && cut.baked) {
+        const PatinaImage pbr = cut.image(PATINA_PBR), without = whole.image(PATINA_PBR), film = cut.image(PATINA_FILM), filmed = whole.image(PATINA_FILM);
+        size_t field = 0, spare = 0, more = 0, less = 0;
+        for (size_t i = 0; i < size_t(pbr.width) * pbr.height; ++i) {
+            field += pbr.rgba[4 * i] != 255, spare += without.rgba[4 * i] != 255 || pbr.rgba[4 * i + 3] != 255;
+            more += film.rgba[4 * i] > filmed.rgba[4 * i], less += film.rgba[4 * i] < filmed.rgba[4 * i];
+        }
+        CHECK(field > 0 && spare == 0 && more > 0 && less == 0);   // (uncut: what is under the chips)
+        // The heights: with the chips' (they stay), and what they are made of.
+        const Heights high(cut, 0), same(whole, 0);
+        CHECK(high.values && same.values && high.width == pbr.width && high.height == pbr.height);
+        CHECK(high.least > -0.0004 && high.least < -0.00005 && high.most > 0.0002 && high.most < 0.0004);
+        CHECK(high.values && *std::min_element(high.values, high.values + size_t(high.width) * high.height) == 0);
+        CHECK(high.values && *std::max_element(high.values, high.values + size_t(high.width) * high.height) == 65535);
+    }
+    CHECK(patina_detail_look(R"({"material": "titanium_heat", "detail": true})", "", &detail) && detail.fine && detail.fineScratchFilm == 0.1f);
+    CHECK(!Heights(Bake(R"({"material": "worn_paint", "normals": true, "texel": 0.004})", "", PATINA_POSED), 0).values);   // (not asked for)
+    CHECK(!Bake(R"({"material": {"arrival": {"most": 0.01}, "fine": {}, "layers": [{"arrival": 1}]}})", "", PATINA_POSED).baked);
+
     // Growths: none where nothing lets them, and then the material's own bytes; some where the catalogue's sample does.
     const std::string plain = Smart(Block("worn_paint"));
     const Baked bare = Bake(plain, "", PATINA_POSED);
