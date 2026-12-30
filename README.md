@@ -91,6 +91,7 @@ A material has these parts:
   - `facing`: the cosine between the texel's normal and a `direction` (as for `exposure`, but not `"normal"`), from -1 to 1.
   - `flow`: water running down the part. Drops start over the surface, `seeds` per square centimetre (default 4) where the per-texel `source` is 1 (for rain, an exposure toward it). They run downhill (against the weather's up, across the surface, or along a `direction` given as for `facing`: airflow for scorch streaks), wandering by `meander` (default 0.3), and dry out over `length` metres (default 0.1). A drop pools and stops on a level face (spreading over `spread` metres, default 4 mm), and hangs and drips off an underside, landing lower on the part if anything is there. It draws two maps: `<name>`, the water that passed (trails `width` metres wide, default a texel), and `<name>Deposit`, what it left where it slowed, pooled or dripped. Both are 0 to 1. The water is added up as integers, so the maps are the same whatever order the threads run in. Drops run on the part only; water from the parts above it does not arrive yet.
   - `flecks`: dots, `amount` per square centimetre (parameters only, default 1) where the per-texel `density` is 1, from `size: [smallest, largest]` metres across (default 0.5 to 4 mm, mostly small). With a `smear` (0 to 4) each is drawn out that many times longer again along a `direction` (as for `facing`) across the surface, and some throw satellite droplets ahead. Coverage 0 to 1. For spatter, make the density an exposure toward where it comes from.
+  - `branches`: stems that start somewhere, branch, and branch again: frost, cracks, roots, veins. `amount` a square centimetre (parameters only, default 1) start where the per-texel `source` is 1, and set out away from where the source is (down its slope), or along a `direction` (as for `facing`), or any way where it has no slope. Where the source changes over about 2 mm or more they follow it. A stem is `length: [shortest, longest]` metres (default 1 to 3 cm) with `splits` branches (6), each with `twigs` of its own (3); a branch leaves at `angle` degrees (60) and is `side` as long as what is left of what it leaves (0.5). `spread` is how unevenly stems set out (0.1; 1: any way), `wander` how much all of them bend and differ (0.5; 0: a feather's even comb; 1 or more: a root), `width` a stem's where it starts, in metres (0: a texel). The map is how early each texel is reached: 1 where a stem starts, falling to 0 at its end, and 0 where none goes, so `smooth(1 - $grown, 1.1 - $grown, name)` makes them grow. They stay on the face they start on, as scratches do.
   - `blur`: a per-texel `source` averaged over the surface within `radius` metres (default 5 mm), across the charts' seams and round edges but not into faces turned away. A painted mask blurred and taken from itself is overspray; a blurred mask is a softer one. It costs about (radius / texel)² per texel, so keep it to millimetres.
 
 Drips are a `flow` started where paint gathers (a top edge, from `convex` and a `facing` up), with a short `length` and no `meander`.
@@ -135,7 +136,7 @@ The expressions are evaluated in float, one operation at a time, in the order th
 
 ### The library
 
-`materials/library` has 46 more, compiled in like the others (`-DPATINA_LIBRARY=OFF` leaves them out; embedded, they are out unless asked for): stones, woods, laminates, castings, printed parts, foams, ice, outdoor panels, things aged for decades, cloths, foils, tapes, and finishes whose colour goes with the angle. Most of the first are solids, with a `stock`.
+`materials/library` has 50 more, compiled in like the others (`-DPATINA_LIBRARY=OFF` leaves them out; embedded, they are out unless asked for): stones, woods, laminates, castings, printed parts, foams, ice, outdoor panels, things aged for decades, cloths, foils, tapes, and finishes whose colour goes with the angle. Most of the first are solids, with a `stock`.
 
 `catalogue.json` (`patina_catalogue`) goes with them, for whatever lets a person choose: the materials by group, each one's named presets (a description and the parameters to set: marble's `carrara`, wood's `walnut`), and two things for a renderer that no texture says, the index of refraction and how far light spreads inside, in metres for red, green and blue. They are hints from general knowledge, not measurements. [SOURCES.md](materials/library/SOURCES.md) says what the patterns are based on.
 
@@ -180,7 +181,7 @@ A pattern worth having twice is a sub-flow: stages with inputs and outputs, used
 
 `patina_subflows` lists them as `patina_stage_types` lists the stages, and `SubflowTypes()` in C++.
 
-There are looks (`chipped_paint`), wear (`edge_wear`, `hand_wear`, `grime`, `scratched`), masks that say where (`tops`, `corners`, `runs`, `patches`, `spot`) and growths.
+There are looks (`chipped_paint`), wear (`edge_wear`, `hand_wear`, `grime`, `scratched`), masks that say where (`tops`, `corners`, `runs`, `patches`, `spot`), patterns that paint nothing (`feathers`, `facets`, `lava_skin`, `ropes`, `driblets`, `stones`), loose ground (`broken_stone`, `soil`) and growths.
 
 ### Growths
 

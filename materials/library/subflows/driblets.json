@@ -1,0 +1,28 @@
+{
+  "name": "driblets",
+  "description": "What ran down a wall and froze: driblets side by side, some run together, each a rounded rib that swells and thins and ends in a bead. Made of upright rods that the surface cuts, so they need no UVs, and run on across faces; on what lies level they are only spots, so say where. It paints nothing: `there` (0 to 1), `height` (metres) and `foot` (its shadowed border, 0 to 1).",
+  "inputs": {
+    "at": {"default": "vec(position.x, 0 - position.z, position.y)", "description": "the point it is looked up at, metres, z up: a solid's own is `stock`"},
+    "where": {"default": 1, "description": "where they are, 0 to 1: any value"},
+    "width": {"default": 0.024, "description": "of the widest, metres", "least": 0.0005, "most": 5},
+    "length": {"default": 0.45, "description": "metres, about", "least": 0.002, "most": 50},
+    "seed": {"default": 0, "description": "another number, another pattern"}
+  },
+  "stages": [
+    {"type": "value", "name": "place", "expression": "at + $seed * vec(3.7, 5.3, 7.1)"},
+    {"type": "value", "name": "sway", "expression": "vec(noise(place, 0.2 / $width, 2, 251), noise(place, 0.2 / $width, 2, 252), 0.5) - 0.5"},
+    {"type": "value", "name": "squat", "expression": "vec(place.x, place.y, place.z * 2.1 * $width / $length) + (1.8 * $width) * sway"},
+    {"type": "value", "name": "rod", "expression": "grains(squat, 2.1 * $width, 253, 0)"},
+    {"type": "value", "name": "rodAt", "expression": "grainPoint(squat, 2.1 * $width, 253, 0)"},
+    {"type": "value", "name": "up", "expression": "$length * (rodAt.z / (2.1 * $width) + 0.4 - 0.35 * rand(rod.z * 9973, 254))"},
+    {"type": "value", "name": "wide", "expression": "0.5 * $width * (0.5 + 0.6 * rand(rod.z * 9973, 255)) * (0.8 + 0.4 * noise(place, 0.9 / $width, 2, 256)) * (1 + 0.5 * (1 - smooth(0, 1.6 * $width, up))) * (1 - 0.8 * smooth(0.25 * $length, 0.75 * $length, up))"},
+    {"type": "value", "name": "below0", "expression": "min(up - 0.5 * $width, 0)"},
+    {"type": "value", "name": "in", "expression": "max(0, 1 - (rodAt.x * rodAt.x + rodAt.y * rodAt.y + below0 * below0) / max(wide * wide, 0.00000001))"},
+    {"type": "value", "name": "live", "expression": "smooth(0, 0.08, clamp01(where) - rand(rod.z * 9973, 257))"}
+  ],
+  "outputs": {
+    "there": "live * smooth(0, 0.12, in)",
+    "height": "0.75 * live * wide * sqrt(in)",
+    "foot": "live * smooth(0, 0.02, in) * (1 - smooth(0.1, 0.5, in))"
+  }
+}

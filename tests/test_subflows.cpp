@@ -111,6 +111,21 @@ int main() {
     }
     CHECK(!same(one, up) && !same(one, other) && !same(up, two));
 
+    // Feathers: none at 0, and at 1 all that was there at a half, and more.
+    const auto feathers = [](const char* amount) {
+        return BakeOf(R"({"name": "f", "stages": [{"type": "feathers", "name": "it", "from": "smooth(0.012, 0, position.x) * 1", "amount": )" + std::string(amount) +
+                      R"(}, {"type": "layer", "albedo": "1 * vec(0.5, 0.5, 0.5) * 1", "roughness": 0.5, "metalness": "1 * it"}]})");
+    };
+    const Baked none = feathers("0"), half = feathers("0.5"), all = feathers("1");
+    const PatinaImage a = none.image(PATINA_PBR), b = half.image(PATINA_PBR), d = all.image(PATINA_PBR);
+    CHECK(a.rgba && b.rgba && d.rgba);
+    size_t inNone = 0, inHalf = 0, inAll = 0, lost = 0;
+    for (size_t i = 0; a.rgba && b.rgba && d.rgba && i < size_t(a.width) * a.height; ++i) {
+        const int x = a.rgba[4 * i + 2], y = b.rgba[4 * i + 2], z = d.rgba[4 * i + 2];
+        inNone += x > 0, inHalf += y > 0, inAll += z > 0, lost += y > z;
+    }
+    CHECK(inNone == 0 && inHalf > 100 && inAll > inHalf && lost == 0);
+
     // The same by the smart block.
     const std::string base = R"({"name": "g", "stages": [{"type": "layer", "albedo": "1 * vec(0.5, 0.5, 0.5) * 1", "roughness": 0.5}]})";
     CHECK(same(BakeOf(base, R"(, "growths": [{"growth": "moss", "amount": 0.7}], "conditions": {"wetness": 0.6})"),

@@ -1,0 +1,30 @@
+{
+  "name": "ropes",
+  "description": "Ropy folds: a skin still soft, pushed up into folds by what ran on under it, in lobes side by side, each bowed the way it ran, their folds drawn out into strands. Across the flow is y, along it x. It paints nothing: `folds` (where they are, 0 to 1), `height` (metres) and `crease` (between two folds, 0 to 1).",
+  "inputs": {
+    "at": {"default": "position", "description": "the point it is looked up at, metres, x the way it ran: a solid's own is `stock`"},
+    "spacing": {"default": 0.1, "description": "from fold to fold, metres", "least": 0.001, "most": 10},
+    "lobe": {"default": 0.9, "description": "how wide a lobe is, metres", "least": 0.005, "most": 50},
+    "bow": {"default": 0.7, "description": "how far a fold is bowed, of its lobe's width", "least": -3, "most": 3},
+    "cover": {"default": 0.6, "description": "how much of it is folded, 0 to 1; the rest set smooth", "least": 0, "most": 1},
+    "steep": {"default": 1, "description": "how high the folds stand, 0 to 2", "least": 0, "most": 2},
+    "seed": {"default": 0, "description": "another number, another pattern"}
+  },
+  "stages": [
+    {"type": "value", "name": "place", "expression": "at + $seed * vec(3.7, 5.3, 7.1)"},
+    {"type": "value", "name": "slow", "expression": "noise(place, 0.6 / $lobe, 2, 241) - 0.5"},
+    {"type": "value", "name": "wander", "expression": "noise(place, 3.1 / $lobe, 3, 242) - 0.5"},
+    {"type": "value", "name": "lane", "expression": "layers(place.y + $lobe * (1.3 * slow + 0.3 * wander), $lobe, 0.75, 243)"},
+    {"type": "value", "name": "across", "expression": "2 * lane.y - 1"},
+    {"type": "value", "name": "along", "expression": "place.x + 41 * $spacing * rand(lane.x, 244) - $bow * (0.5 + rand(lane.x, 245)) * lane.z * (1 - across * across) + $lobe * (0.4 * slow + 0.12 * wander)"},
+    {"type": "value", "name": "fold", "expression": "layers(along, $spacing, 0.85, 246)"},
+    {"type": "value", "name": "round", "expression": "sqrt(max(0, 4 * fold.y * (1 - fold.y)))"},
+    {"type": "value", "name": "strand", "expression": "noise(vec(along + 0.12 * $spacing * across, 0.09 * place.y, 0.09 * place.z), 5 / $spacing, 3, 247) - 0.5"},
+    {"type": "value", "name": "field", "expression": "smooth(-0.05, 0.05, noise(place, 0.45 / $lobe, 3, 248) - 0.75 + 0.5 * $cover) * smooth(0, 0.12, min(lane.y, 1 - lane.y))"}
+  ],
+  "outputs": {
+    "folds": "field",
+    "height": "$steep * field * fold.z * (0.3 * round * (0.55 + 0.45 * rand(fold.x, 249)) + 0.09 * strand)",
+    "crease": "field * (1 - smooth(0, 0.55, round))"
+  }
+}

@@ -41,15 +41,15 @@ vec3 WayOut(uint idx, vec3 way, float scale) {
 Branch SideOf(Branch from, uint64_t state, int b, int of, BranchKind kind) {
     const float r1 = Unit(Mix64(state)), r2 = Unit(Mix64(Plus(state, 1))), r3 = Unit(Mix64(Plus(state, 2))), r4 = Unit(Mix64(Plus(state, 3)));
     const float t = 0.06f + 0.9f * Div(float(b) + 0.15f + 0.7f * r1, float(of));   // (how far along it)
-    const float a = from.line.angle + from.line.bend * t;
+    const float a = from.line.angle + from.line.bend * t, gone = from.line.len * t;
     Branch k = from;
-    k.line.x = from.line.x + Cos(a) * from.line.len * t;
-    k.line.y = from.line.y + Sin(a) * from.line.len * t;
+    k.line.x = from.line.x + Cos(a) * gone;
+    k.line.y = from.line.y + Sin(a) * gone;
     k.line.angle = a + from.line.bend * t + (b % 2 == 0 ? 1.0f : -1.0f) * kind.turn * (1.0f + (r2 - 0.5f) * min(1.0f, kind.wander));
     k.line.len = from.line.len * (1.0f - t) * kind.side * (1.0f - 0.6f * min(1.0f, kind.wander) * r3);
     k.line.bend = (r4 - 0.5f) * kind.wander;
     k.line.steps = int(k.line.len * 2.0f) + 1;
-    k.early = from.early - Div(from.line.len * t, from.whole);
+    k.early = from.early - Div(gone, from.whole);
     return k;
 }
 // Stroke `j` of tree `s`. No steps: none. (The draws are made before any test: a tree kept or dropped leaves the others.)
@@ -101,16 +101,17 @@ Reached BranchAt(Branch k, int i, int lane, float width) {
     r.at = -1;
     r.early = 0.0f;
     const float t = Div(float(i), float(k.line.steps)), a = k.line.angle + k.line.bend * t, along = a + k.line.bend * t;
-    const float cx = k.line.x + Cos(a) * k.line.len * t, cy = k.line.y + Sin(a) * k.line.len * t;
+    const float gone = k.line.len * t;   // (once: of a product of three, a driver may take another two first)
+    const float cx = k.line.x + Cos(a) * gone, cy = k.line.y + Sin(a) * gone;
     const float px = cx - Sin(along) * float(lane), py = cy + Cos(along) * float(lane);
     if (px < 0.0f || py < 0.0f || px >= float(AtlasWidth()) || py >= float(AtlasHeight()))
         return r;
     const uint x = uint(px), y = uint(py), at = y * AtlasWidth() + x;
     if (ChartOf(at) != k.line.face)
         return r;
-    const float early = k.early - Div(k.line.len * t, k.whole);
+    const float early = k.early - Div(gone, k.whole);
     const float off = abs((float(y) + 0.5f - cy) * Cos(along) - (float(x) + 0.5f - cx) * Sin(along));
-    const float reach = BranchHalf(k, width) * (0.25f + 0.75f * Root(max(0.0f, 1.0f - t)));
+    const float reach = BranchHalf(k, width) * (1.0f - 0.75f * t);
     r.at = int(at);
     r.early = Clamp01(early) * Clamp01(reach + 0.5f - off);
     return r;
