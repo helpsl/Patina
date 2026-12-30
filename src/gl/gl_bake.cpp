@@ -752,7 +752,7 @@ private:
 
     Baked finish(const gpu::ShaderText& look) {
         const bool split = in.options.split, placed = split && in.m.mask.on;
-        const bool extra = in.m.extra.what != Material::Impl::Extra_::None, heights = in.height && in.options.height;
+        const bool extra = in.m.extra.what != Material::Impl::SecondLook::None, heights = in.height && in.options.height;
         // Where each image is of those read back, for the part by itself and for its variant.
         struct Places {
             size_t albedo, rough, normal, extra, height, last;   // (last: the masks; the variant's: the placement)

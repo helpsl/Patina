@@ -572,7 +572,7 @@ void WriteLook(Writer& w, const Material::Impl& m, const GraphOptions& o) {
     }
 
     Value channel[Material::Impl::kChannels] = {w.know(Val{{0, 0, 0}, 3}, false), w.number(1), w.number(0), w.number(0), w.number(0), w.number(0)};
-    const bool extra = m.extra.what != Material::Impl::Extra_::None;
+    const bool extra = m.extra.what != Material::Impl::SecondLook::None;
     if (extra)
         channel[Material::Impl::ExtraDepth] = w.expression(m.extra.least, {});
     for (size_t li = 0; li < m.layers.size(); ++li) {

@@ -435,7 +435,7 @@ void detail::KeepHeights(Textures& t, const std::vector<float>& own, const std::
 FilmLook GetFilmLook(const Look& look) {
     const Material* material = look.material ? look.material : Material::Builtin("worn_paint");
     const Material::Impl& m = material->impl();
-    if (m.extra.what != Material::Impl::Extra_::Film)
+    if (m.extra.what != Material::Impl::SecondLook::Film)
         return {};
     const std::vector<Val> params = ParamsOf(m, look);
     return {true, detail::OfParams(m.extra.index, params), detail::OfParams(m.extra.least, params), detail::OfParams(m.extra.most, params)};
@@ -588,7 +588,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
 #endif
     drawAll(nullptr);
 
-    const bool extra = m.extra.what != Material::Impl::Extra_::None;
+    const bool extra = m.extra.what != Material::Impl::SecondLook::None;
     const float extraLeast = extra ? detail::OfParams(m.extra.least, params) : 0, extraMost = extra ? detail::OfParams(m.extra.most, params) : 1;
     // A texel's whole material, from its lets.
     struct Texel {

@@ -56,21 +56,76 @@ std::string Trim(const std::string& s) {
     return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
 }
 
-Material::Impl Build(const json::Value& given) {
-    const json::Value root = given.get("stages") ? detail::ByKind(given) : given;
-    Material::Impl m;
-    if (root.type != json::Value::Object)
-        Fail("material", "an object expected");
-    OnlyKeys(root, {"name", "description", "params", "generators", "let", "layers", "mask", "debug", "detail", "fine", "samples", "stock", "film", "arrival"}, "material");
-    if (const json::Value* name = root.get("name"); name && name->type == json::Value::String)
-        m.name = name->s;
-    const std::string where = m.name.empty() ? "material" : m.name;
+// Reads a material's JSON. The keys are read in an order that lets each use the names of those before it.
+class MaterialReader {
+public:
+    explicit MaterialReader(const json::Value& root)
+      : root(root) { }
 
-    ExprNames names;
-    if (const json::Value* params = root.get("params")) {
-        for (const auto& [key, v] : params->o) {
+    Material::Impl read() {
+        if (root.type != json::Value::Object)
+            Fail("material", "an object expected");
+        OnlyKeys(root, {"name", "description", "params", "generators", "let", "layers", "mask", "debug", "detail", "fine", "samples", "stock", "film", "arrival"}, "material");
+        if (const json::Value* name = root.get("name"); name && name->type == json::Value::String)
+            m.name = name->s;
+        where = m.name.empty() ? "material" : m.name;
+        film = root.get("film"), arrival = root.get("arrival");
+
+        readIfGiven("params", &MaterialReader::readParams);
+        for (const char* map : detail::kSurfaceMaps)
+            names.maps.push_back(map);
+        readIfGiven("samples", &MaterialReader::readSamples);
+        readIfGiven("stock", &MaterialReader::readStock);
+        readIfGiven("generators", &MaterialReader::readGenerators);
+        readIfGiven("let", &MaterialReader::readLets);
+        if (film || arrival)
+            readFilmOrArrival();
+        readIfGiven("layers", &MaterialReader::readLayers);
+        readIfGiven("mask", &MaterialReader::readMask);
+        readIfGiven("detail", &MaterialReader::readDetail);
+        readIfGiven("fine", &MaterialReader::readFine);
+        readIfGiven("debug", &MaterialReader::readDebug);
+        return std::move(m);
+    }
+
+private:
+    const json::Value& root;
+    const json::Value *film = nullptr, *arrival = nullptr;
+    Material::Impl m;
+    ExprNames names;     // what an expression may use so far
+    std::string where;   // for errors
+
+    void readIfGiven(const char* key, void (MaterialReader::*readValue)(const json::Value&)) {
+        if (const json::Value* given = root.get(key))
+            (this->*readValue)(*given);
+    }
+    // For an expression worked out once, from the parameters alone.
+    ExprNames parameterNames() const {
+        ExprNames out = names;
+        out.texel = false;
+        return out;
+    }
+    void addParam(Material::Param param) {
+        detail::Val val{};
+        val.n = static_cast<uint8_t>(param.value.size());
+        for (size_t k = 0; k < param.value.size(); ++k)
+            val.v[k] = param.value[k];
+        names.params.push_back(param.name);
+        names.paramSizes.push_back(val.n);
+        m.defaults.push_back(val);
+        m.params.push_back(std::move(param));
+    }
+    // The index of the last let's value of that name (-1: none).
+    int findLet(const std::string& name) const {
+        for (size_t i = names.lets.size(); i-- > 0;)
+            if (names.lets[i] == name)
+                return static_cast<int>(i);
+        return -1;
+    }
+
+    void readParams(const json::Value& params) {
+        for (const auto& [key, v] : params.o) {
             Material::Param p{key, {}};
-            detail::Val val{};
             if (v.type == json::Value::Number)
                 p.value = {v.n};
             else if (v.type == json::Value::Array && v.a.size() == 3)
@@ -81,27 +136,21 @@ Material::Impl Build(const json::Value& given) {
                 }
             else
                 Fail(where + ": params." + key, "a number or a colour [r, g, b] expected");
-            val.n = static_cast<uint8_t>(p.value.size());
-            for (size_t k = 0; k < p.value.size(); ++k)
-                val.v[k] = p.value[k];
-            names.params.push_back(key);
-            names.paramSizes.push_back(val.n);
-            m.params.push_back(std::move(p));
-            m.defaults.push_back(val);
+            addParam(std::move(p));
         }
     }
-    for (const char* map : detail::kSurfaceMaps)
-        names.maps.push_back(map);
 
-    if (const json::Value* s = root.get("samples")) {
-        if (s->type != json::Value::Number || !(s->n == 1 || s->n == 2 || s->n == 3 || s->n == 4))
+    void readSamples(const json::Value& samples) {
+        if (samples.type != json::Value::Number || !(samples.n == 1 || samples.n == 2 || samples.n == 3 || samples.n == 4))
             Fail(where + ": samples", "1, 2, 3 or 4 expected");
-        m.samples = static_cast<int>(s->n);
+        m.samples = static_cast<int>(samples.n);
     }
-    if (const json::Value* stock = root.get("stock")) {
-        if (stock->type != json::Value::Object)
+
+    // The solid the part was cut from: its frame becomes four more parameters.
+    void readStock(const json::Value& stock) {
+        if (stock.type != json::Value::Object)
             Fail(where + ": stock", "an object expected");
-        OnlyKeys(*stock, {"description", "at", "axis", "along", "scale"}, where + ": stock");
+        OnlyKeys(stock, {"description", "at", "axis", "along", "scale"}, where + ": stock");
         m.stock = static_cast<int>(m.params.size());
         names.stock = true;
         const std::pair<const char*, std::vector<double>> frame[] = {
@@ -110,7 +159,7 @@ Material::Impl Build(const json::Value& given) {
             std::string param = std::string("stock") + key;
             param[5] = static_cast<char>(std::toupper(static_cast<unsigned char>(param[5])));
             Material::Param p{param, standard};
-            if (const json::Value* v = stock->get(key)) {
+            if (const json::Value* v = stock.get(key)) {
                 p.value.clear();
                 if (v->type == json::Value::Number)
                     p.value.push_back(v->n);
@@ -122,74 +171,69 @@ Material::Impl Build(const json::Value& given) {
             }
             if (std::find(names.params.begin(), names.params.end(), param) != names.params.end())
                 Fail(where + ": params." + param, "the stock's own parameter");
-            detail::Val val{};
-            val.n = static_cast<uint8_t>(p.value.size());
-            for (size_t k = 0; k < p.value.size(); ++k)
-                val.v[k] = p.value[k];
-            names.params.push_back(param);
-            names.paramSizes.push_back(val.n);
-            m.defaults.push_back(val);
-            m.params.push_back(std::move(p));
+            addParam(std::move(p));
         }
     }
 
-    if (const json::Value* generators = root.get("generators")) {
-        for (size_t i = 0; i < generators->a.size(); ++i) {
-            const std::string at = where + ": generators[" + std::to_string(i) + "]";
-            const json::Value* type = generators->a[i].get("type");
-            // (its properties, limits and defaults: stages.cpp)
-            const Stage s = detail::ReadStage(type ? type->s : "", generators->a[i], at);
-            Material::Impl::Generator gen;
-            gen.type = s.type();
-            gen.name = s.name;
-            const auto toward = [&](const stage::Direction& d) { gen.direction = d.toward, gen.vector = d.vector, gen.partFrame = d.ofPart; };
-            const auto expression = [&](const char* key, const std::string& text, bool texel) {
-                ExprNames own = names;
-                own.texel = own.texel && texel;
-                Expr e = Compile(json::Value(text), own, at + "." + key);
-                if (e.size() != 1)
-                    Fail(at + "." + key, "a number expected");
-                return e;
-            };
-            if (const auto* d = std::get_if<stage::Scratches>(&s.does)) {
-                gen.width = d->width;
-                gen.amount = expression("amount", d->amount, false), gen.density = expression("density", d->density, true);
-            } else if (const auto* d = std::get_if<stage::Flecks>(&s.does)) {
-                gen.amount = expression("amount", d->amount, false), gen.density = expression("density", d->density, true);
-                gen.sizeMin = d->smallest, gen.sizeMax = d->largest, gen.smear = d->smear;
-                toward(d->direction);
-            } else if (const auto* d = std::get_if<stage::Flow>(&s.does)) {
-                gen.density = expression("source", d->source, true);
-                gen.seeds = d->seeds, gen.length = d->length, gen.width = d->width, gen.meander = d->meander, gen.spread = d->spread;
-                toward(d->direction);
-            } else if (const auto* d = std::get_if<stage::Branches>(&s.does)) {
-                gen.amount = expression("amount", d->amount, false), gen.density = expression("source", d->source, true);
-                gen.sizeMin = d->shortest, gen.sizeMax = d->longest, gen.width = d->width, gen.meander = d->wander;
-                gen.angle = d->angle, gen.uneven = d->spread, gen.sideways = d->side, gen.jagged = d->jagged, gen.splits = d->splits, gen.twigs = d->twigs;
-                if (!d->imperfections.empty())
-                    gen.imperfections = expression("imperfections", d->imperfections, true), gen.follow = d->follow;
-                if (!d->growth.empty())
-                    gen.growth = expression("growth", d->growth, true);
-                toward(d->direction);
-            } else if (const auto* d = std::get_if<stage::Blur>(&s.does)) {
-                gen.density = expression("source", d->source, true), gen.radius = d->radius;
-            } else if (const auto* d = std::get_if<stage::Exposure>(&s.does)) {
-                gen.cone = d->cone, gen.reach = d->reach, gen.rays = d->rays;
-                toward(d->direction);
-            } else if (const auto* d = std::get_if<stage::Facing>(&s.does)) {
-                gen.side = d->side;
-                toward(d->direction);
-            } else
-                Fail(at, "a stage that draws a map expected");
-            names.maps.push_back(gen.name);
-            if (const char* second = detail::SecondMap(gen.type))
-                names.maps.push_back(gen.name + second); // the bake adds it next
-            m.generators.push_back(std::move(gen));
-        }
+    void readGenerators(const json::Value& generators) {
+        for (size_t i = 0; i < generators.a.size(); ++i)
+            readGenerator(generators.a[i], where + ": generators[" + std::to_string(i) + "]");
     }
 
-    if (const json::Value* lets = root.get("let")) {
-        for (const auto& [key, v] : lets->o) {
+    void readGenerator(const json::Value& given, const std::string& at) {
+        const json::Value* type = given.get("type");
+        // (its properties, limits and defaults: stages.cpp)
+        const Stage s = detail::ReadStage(type ? type->s : "", given, at);
+        Material::Impl::Generator gen;
+        gen.type = s.type();
+        gen.name = s.name;
+        const auto toward = [&](const stage::Direction& d) { gen.direction = d.toward, gen.vector = d.vector, gen.partFrame = d.ofPart; };
+        const auto expression = [&](const char* key, const std::string& text, bool texel) {
+            ExprNames own = names;
+            own.texel = own.texel && texel;
+            Expr e = Compile(json::Value(text), own, at + "." + key);
+            if (e.size() != 1)
+                Fail(at + "." + key, "a number expected");
+            return e;
+        };
+        if (const auto* d = std::get_if<stage::Scratches>(&s.does)) {
+            gen.width = d->width;
+            gen.amount = expression("amount", d->amount, false), gen.density = expression("density", d->density, true);
+        } else if (const auto* d = std::get_if<stage::Flecks>(&s.does)) {
+            gen.amount = expression("amount", d->amount, false), gen.density = expression("density", d->density, true);
+            gen.sizeMin = d->smallest, gen.sizeMax = d->largest, gen.smear = d->smear;
+            toward(d->direction);
+        } else if (const auto* d = std::get_if<stage::Flow>(&s.does)) {
+            gen.density = expression("source", d->source, true);
+            gen.seeds = d->seeds, gen.length = d->length, gen.width = d->width, gen.meander = d->meander, gen.spread = d->spread;
+            toward(d->direction);
+        } else if (const auto* d = std::get_if<stage::Branches>(&s.does)) {
+            gen.amount = expression("amount", d->amount, false), gen.density = expression("source", d->source, true);
+            gen.sizeMin = d->shortest, gen.sizeMax = d->longest, gen.width = d->width, gen.meander = d->wander;
+            gen.angle = d->angle, gen.uneven = d->spread, gen.sideways = d->side, gen.jagged = d->jagged, gen.splits = d->splits, gen.twigs = d->twigs;
+            if (!d->imperfections.empty())
+                gen.imperfections = expression("imperfections", d->imperfections, true), gen.follow = d->follow;
+            if (!d->growth.empty())
+                gen.growth = expression("growth", d->growth, true);
+            toward(d->direction);
+        } else if (const auto* d = std::get_if<stage::Blur>(&s.does)) {
+            gen.density = expression("source", d->source, true), gen.radius = d->radius;
+        } else if (const auto* d = std::get_if<stage::Exposure>(&s.does)) {
+            gen.cone = d->cone, gen.reach = d->reach, gen.rays = d->rays;
+            toward(d->direction);
+        } else if (const auto* d = std::get_if<stage::Facing>(&s.does)) {
+            gen.side = d->side;
+            toward(d->direction);
+        } else
+            Fail(at, "a stage that draws a map expected");
+        names.maps.push_back(gen.name);
+        if (const char* second = detail::SecondMap(gen.type))
+            names.maps.push_back(gen.name + second); // the bake adds it next
+        m.generators.push_back(std::move(gen));
+    }
+
+    void readLets(const json::Value& lets) {
+        for (const auto& [key, v] : lets.o) {
             const std::string at = where + ": let." + key;
             std::vector<std::string> bound;
             std::stringstream s(key);
@@ -209,8 +253,7 @@ Material::Impl Build(const json::Value& given) {
         }
     }
 
-    const json::Value *film = root.get("film"), *arrival = root.get("arrival");
-    if (film || arrival) {
+    void readFilmOrArrival() {
         const std::string at = where + (film ? ": film" : ": arrival");
         if (film && arrival)
             Fail(where, "a film or a growth's arrival, not both");
@@ -220,9 +263,8 @@ Material::Impl Build(const json::Value& given) {
         if (from.type != json::Value::Object)
             Fail(at, "an object expected");
         film ? OnlyKeys(from, {"description", "index", "least", "most"}, at) : OnlyKeys(from, {"description", "most"}, at);
-        m.extra.what = film ? Material::Impl::Extra_::Film : Material::Impl::Extra_::Growth;
-        ExprNames once = names;
-        once.texel = false;
+        m.extra.what = film ? Material::Impl::SecondLook::Film : Material::Impl::SecondLook::Growth;
+        const ExprNames once = parameterNames();
         const auto number = [&](const char* key, double otherwise) {
             const json::Value* v = from.get(key);
             Expr e = Compile(v ? *v : json::Value(otherwise), once, at + "." + key);
@@ -233,57 +275,59 @@ Material::Impl Build(const json::Value& given) {
         m.extra.index = number("index", 1.3), m.extra.least = number("least", film ? 100 : 0), m.extra.most = number("most", film ? 400 : 0.01);
     }
 
-    if (const json::Value* layers = root.get("layers")) {
-        const char* channels[] = {"albedo", "roughness", "metalness", "height", arrival ? "arrival" : "film", arrival ? "thickness" : "filmThickness"};
-        const int sizes[] = {3, 1, 1, 1, 1, 1};
-        for (size_t i = 0; i < layers->a.size(); ++i) {
-            const json::Value& l = layers->a[i];
-            Material::Impl::Layer layer;
-            if (const json::Value* name = l.get("name"))
-                layer.name = name->s;
-            const std::string at = where + ": " + (layer.name.empty() ? "layers[" + std::to_string(i) + "]" : layer.name);
-            OnlyKeys(l, {"name", "description", "albedo", "roughness", "metalness", "height", channels[4], channels[5]}, at);
-            if (!film && !arrival && (l.get("film") || l.get("filmThickness")))
-                Fail(at, "a film's channel, but the material has no \"film\" (its index, least and most)");
-            for (int c = 0; c < Material::Impl::kChannels; ++c) {
-                const json::Value* v = l.get(channels[c]);
-                if (!v)
-                    continue;
-                ExprNames here = names;
-                here.belowSize = sizes[c];
-                Material::Impl::Op op;
-                op.channel = static_cast<Material::Impl::Channel>(c);
-                const std::string ch = at + "." + channels[c];
-                if (v->type == json::Value::Object) {
-                    OnlyKeys(*v, {"to", "mask"}, ch);
-                    const json::Value* to = v->get("to");
-                    const json::Value* mask = v->get("mask");
-                    if (!to || !mask)
-                        Fail(ch, "\"to\" and \"mask\" expected");
-                    op.to = Compile(*to, here, ch + ".to");
-                    op.mask = Compile(*mask, here, ch + ".mask");
-                    op.blend = true;
-                    if (op.mask.size() != 1)
-                        Fail(ch + ".mask", "a number expected");
-                } else {
-                    op.to = Compile(*v, here, ch);
-                }
-                if (op.to.size() != 1 && op.to.size() != sizes[c])
-                    Fail(ch, sizes[c] == 3 ? "a colour or a number expected" : "a number expected");
-                m.hasHeight = m.hasHeight || c == Material::Impl::Height;
-                m.readsUnder = m.readsUnder || op.to.readsUnder() || (op.blend && op.mask.readsUnder());
-                layer.ops.push_back(std::move(op));
-            }
-            m.layers.push_back(std::move(layer));
-        }
+    void readLayers(const json::Value& layers) {
+        for (size_t i = 0; i < layers.a.size(); ++i)
+            readLayer(layers.a[i], "layers[" + std::to_string(i) + "]");
     }
 
-    if (const json::Value* k = root.get("mask")) {
+    void readLayer(const json::Value& l, const std::string& unnamed) {
+        const char* channels[] = {"albedo", "roughness", "metalness", "height", arrival ? "arrival" : "film", arrival ? "thickness" : "filmThickness"};
+        const int sizes[] = {3, 1, 1, 1, 1, 1};
+        Material::Impl::Layer layer;
+        if (const json::Value* name = l.get("name"))
+            layer.name = name->s;
+        const std::string at = where + ": " + (layer.name.empty() ? unnamed : layer.name);
+        OnlyKeys(l, {"name", "description", "albedo", "roughness", "metalness", "height", channels[4], channels[5]}, at);
+        if (!film && !arrival && (l.get("film") || l.get("filmThickness")))
+            Fail(at, "a film's channel, but the material has no \"film\" (its index, least and most)");
+        for (int c = 0; c < Material::Impl::kChannels; ++c)
+            if (const json::Value* v = l.get(channels[c]))
+                layer.ops.push_back(readChannel(*v, static_cast<Material::Impl::Channel>(c), sizes[c], at + "." + channels[c]));
+        m.layers.push_back(std::move(layer));
+    }
+
+    Material::Impl::Op readChannel(const json::Value& given, Material::Impl::Channel channel, int size, const std::string& at) {
+        ExprNames here = names;
+        here.belowSize = size;
+        Material::Impl::Op op;
+        op.channel = channel;
+        if (given.type == json::Value::Object) {
+            OnlyKeys(given, {"to", "mask"}, at);
+            const json::Value* to = given.get("to");
+            const json::Value* mask = given.get("mask");
+            if (!to || !mask)
+                Fail(at, "\"to\" and \"mask\" expected");
+            op.to = Compile(*to, here, at + ".to");
+            op.mask = Compile(*mask, here, at + ".mask");
+            op.blend = true;
+            if (op.mask.size() != 1)
+                Fail(at + ".mask", "a number expected");
+        } else {
+            op.to = Compile(given, here, at);
+        }
+        if (op.to.size() != 1 && op.to.size() != size)
+            Fail(at, size == 3 ? "a colour or a number expected" : "a number expected");
+        m.hasHeight = m.hasHeight || channel == Material::Impl::Height;
+        m.readsUnder = m.readsUnder || op.to.readsUnder() || (op.blend && op.mask.readsUnder());
+        return op;
+    }
+
+    void readMask(const json::Value& mask) {
         const std::string at = where + ": mask";
-        OnlyKeys(*k, {"description", "layer", "placement", "noise", "noiseMax", "albedo", "roughness", "metalness", "weight"}, at);
+        OnlyKeys(mask, {"description", "layer", "placement", "noise", "noiseMax", "albedo", "roughness", "metalness", "weight"}, at);
         Material::Impl::Mask& mk = m.mask;
         auto str = [&](const char* key) {
-            const json::Value* v = k->get(key);
+            const json::Value* v = mask.get(key);
             if (!v || v->type != json::Value::String || v->s.empty())
                 Fail(at + "." + key, "a name expected");
             return v->s;
@@ -301,25 +345,24 @@ Material::Impl Build(const json::Value& given) {
         };
         mk.placement = letIndex(placement, "placement");
         mk.noise = letIndex(noise, "noise");
-        if (const json::Value* v = k->get("noiseMax"); v && v->type == json::Value::Number && v->n > 0)
+        if (const json::Value* v = mask.get("noiseMax"); v && v->type == json::Value::Number && v->n > 0)
             mk.noiseMax = v->n;
         else
             Fail(at + ".noiseMax", "a number above 0 expected (the noise let's largest value)");
         for (const Material::Impl::Layer& l : m.layers)
             if (l.name == layerName)
                 Fail(at + ".layer", "a new layer's name expected (the mask adds it, last)");
-        ExprNames once = names;
-        once.texel = false;
+        const ExprNames once = parameterNames();
         const char* channels[] = {"albedo", "roughness", "metalness"};
         const int sizes[] = {3, 1, 1};
         Expr* targets[] = {&mk.albedo, &mk.roughness, &mk.metalness};
-        const json::Value* weight = k->get("weight");
+        const json::Value* weight = mask.get("weight");
         if (!weight || weight->type != json::Value::Array || weight->a.size() != 3)
             Fail(at + ".weight", "three expected: the albedo's, the roughness's and the metalness's");
         Material::Impl::Layer layer;
         layer.name = layerName;
         for (int c = 0; c < 3; ++c) {
-            const json::Value* v = k->get(channels[c]);
+            const json::Value* v = mask.get(channels[c]);
             if (!v)
                 Fail(at, std::string("\"") + channels[c] + "\" expected");
             *targets[c] = Compile(*v, once, at + "." + channels[c]);
@@ -343,11 +386,11 @@ Material::Impl Build(const json::Value& given) {
         mk.on = true;
     }
 
-    if (const json::Value* d = root.get("detail")) {
+    void readDetail(const json::Value& detail) {
         const std::string at = where + ": detail";
-        OnlyKeys(*d, {"description", "noise", "layers"}, at);
-        const json::Value* noise = d->get("noise");
-        const json::Value* layers = d->get("layers");
+        OnlyKeys(detail, {"description", "noise", "layers"}, at);
+        const json::Value* noise = detail.get("noise");
+        const json::Value* layers = detail.get("layers");
         if (!noise || noise->type != json::Value::Array || noise->a.empty())
             Fail(at + ".noise", "its octave groups expected: [{frequency, octaves, amount}, ...]");
         for (const json::Value& n : noise->a) {
@@ -361,8 +404,7 @@ Material::Impl Build(const json::Value& given) {
         }
         if (!layers || layers->type != json::Value::Array || layers->a.empty() || layers->a.size() > 2)
             Fail(at + ".layers", "one or two layers expected");
-        ExprNames once = names;
-        once.texel = false;
+        const ExprNames once = parameterNames();
         for (const json::Value& l : layers->a) {
             OnlyKeys(l, {"layer", "field", "others", "at", "albedo", "roughness", "metalness", "film", "filmThickness"}, at + ".layers");
             if (!film && (l.get("film") || l.get("filmThickness")))
@@ -399,11 +441,11 @@ Material::Impl Build(const json::Value& given) {
         }
     }
 
-    if (const json::Value* f = root.get("fine")) {
+    void readFine(const json::Value& given) {
         const std::string at = where + ": fine";
         if (!m.detailLayers.empty())
             Fail(at, "a material has chip layers (\"detail\") or a fine detail, not both");
-        OnlyKeys(*f, {"description", "brush", "grain", "scratches", "roughness", "albedo", "scratch", "anisotropy", "standIns", "normals"}, at);
+        OnlyKeys(given, {"description", "brush", "grain", "scratches", "roughness", "albedo", "scratch", "anisotropy", "standIns", "normals"}, at);
         Material::Impl::Fine& fine = m.fine;
         fine.on = true;
         auto number = [&](const json::Value& o, const char* key, const std::string& here, bool need) -> double {
@@ -426,8 +468,7 @@ Material::Impl Build(const json::Value& given) {
                 Fail(here + "." + key, "[least, most] expected");
             out[0] = v->a[0].n, out[1] = v->a[1].n;
         };
-        ExprNames once = names;
-        once.texel = false;
+        const ExprNames once = parameterNames();
         auto expr = [&](const json::Value* o, const char* key, const std::string& here, const ExprNames& n, double otherwise) {
             const json::Value* v = o ? o->get(key) : nullptr;
             if (!v) {
@@ -441,25 +482,25 @@ Material::Impl Build(const json::Value& given) {
                 Fail(here + "." + key, "a number expected");
             return e;
         };
-        if (const json::Value* b = f->get("brush")) {
+        if (const json::Value* b = given.get("brush")) {
             OnlyKeys(*b, {"frequency", "octaves", "stretch"}, at + ".brush");
             fine.brushFrequency = number(*b, "frequency", at + ".brush", true);
             fine.brushOctaves = std::max(1, static_cast<int>(number(*b, "octaves", at + ".brush", true)));
             if (b->get("stretch"))
                 fine.brushStretch = number(*b, "stretch", at + ".brush", true);
         }
-        if (const json::Value* g = f->get("grain")) {
+        if (const json::Value* g = given.get("grain")) {
             OnlyKeys(*g, {"frequency", "octaves"}, at + ".grain");
             fine.grainFrequency = number(*g, "frequency", at + ".grain", true);
             fine.grainOctaves = std::max(1, static_cast<int>(number(*g, "octaves", at + ".grain", true)));
         }
-        if (const json::Value* s = f->get("scratches")) {
+        if (const json::Value* s = given.get("scratches")) {
             OnlyKeys(*s, {"count", "length", "width"}, at + ".scratches");
             fine.scratchCount = std::max(0, static_cast<int>(number(*s, "count", at + ".scratches", true)));
             range(*s, "length", at + ".scratches", fine.scratchLength);
             range(*s, "width", at + ".scratches", fine.scratchWidth);
         }
-        const json::Value *r = f->get("roughness"), *a = f->get("albedo"), *sc = f->get("scratch");
+        const json::Value *r = given.get("roughness"), *a = given.get("albedo"), *sc = given.get("scratch");
         if (r)
             OnlyKeys(*r, {"brush", "grain"}, at + ".roughness");
         if (a)
@@ -476,13 +517,10 @@ Material::Impl Build(const json::Value& given) {
         fine.scratchStrength = expr(sc, "strength", at + ".scratch", once, 1);
         fine.scratchFilm = expr(sc, "film", at + ".scratch", once, 1);
         fine.amount = expr(sc, "amount", at + ".scratch", names, 0);
-        fine.anisotropy = expr(f, "anisotropy", at, once, 0);
-        if (const json::Value* s = f->get("standIns")) {
+        fine.anisotropy = expr(&given, "anisotropy", at, once, 0);
+        if (const json::Value* s = given.get("standIns")) {
             for (const auto& [key, v] : s->o) {
-                int found = -1;
-                for (size_t i = 0; i < names.lets.size(); ++i)
-                    if (names.lets[i] == key)
-                        found = static_cast<int>(i);
+                const int found = findLet(key);
                 int let = -1;
                 for (size_t i = 0; found >= 0 && i < m.lets.size(); ++i)
                     if (m.lets[i].first == found && m.lets[i].count == 1)
@@ -495,25 +533,26 @@ Material::Impl Build(const json::Value& given) {
                 fine.standIns.emplace_back(let, std::move(e));
             }
         }
-        if (const json::Value* n = f->get("normals"))
+        if (const json::Value* n = given.get("normals"))
             fine.normals = n->type == json::Value::Bool ? n->b : n->n != 0;
     }
 
-    if (const json::Value* debug = root.get("debug")) {
-        if (debug->a.size() > 3)
+    void readDebug(const json::Value& debug) {
+        if (debug.a.size() > 3)
             Fail(where + ": debug", "three lets at most (R, G, B)");
-        for (size_t k = 0; k < debug->a.size(); ++k) {
-            const std::string& name = debug->a[k].s;
-            int found = -1;
-            for (size_t i = 0; i < names.lets.size(); ++i)
-                if (names.lets[i] == name)
-                    found = static_cast<int>(i);
+        for (size_t k = 0; k < debug.a.size(); ++k) {
+            const std::string& name = debug.a[k].s;
+            const int found = findLet(name);
             if (found < 0 || names.letSizes[found] != 1)
                 Fail(where + ": debug", "no let that is a number named \"" + name + "\"");
             m.debug[k] = found;
         }
     }
-    return m;
+};
+
+Material::Impl Build(const json::Value& given) {
+    const json::Value root = given.get("stages") ? detail::ByKind(given) : given;
+    return MaterialReader(root).read();
 }
 
 } // namespace

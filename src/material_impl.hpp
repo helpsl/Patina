@@ -101,7 +101,7 @@ struct Material::Impl {
     // What the Extra channels are, if anything: a clear film whose colour goes with the angle ("film": layers set "film" 0 to
     // 1 and "filmThickness" nm), or a growth baked by itself ("arrival": layers set "arrival" 0 to 1 and "thickness" m).
     // An image of their own holds them (the depth from least to most as 0 to 1), of the materials that have them alone.
-    struct Extra_ {
+    struct SecondLook {
         enum { None, Film, Growth } what = None;
         detail::Expr index, least, most;   // params only; index: a film's index of refraction
     } extra;

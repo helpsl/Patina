@@ -513,7 +513,7 @@ Prepared Prepare(const Device& g, const PartInput& in) {
     out.split = options.split;
     const bool fine = in.look.detail && m.fine.on;
     out.masked = (options.split || options.neutral) && m.mask.on;
-    out.extra = m.extra.what != Material::Impl::Extra_::None;
+    out.extra = m.extra.what != Material::Impl::SecondLook::None;
     // (bake.cpp keeps heights it isn't asked for as well: only time is lost there)
     out.hasHeight = m.hasHeight && (in.normals || options.height) && !(fine && !m.fine.normals);
     out.graph = {.detailed = in.look.detail && !m.detailLayers.empty(), .fine = fine, .masked = out.masked, .height = out.hasHeight};
