@@ -92,61 +92,39 @@ std::string Trimmed(const std::string& s) {
     return a == std::string::npos ? "" : s.substr(a, b - a + 1);
 }
 
-std::vector<std::string>& Open() {   // the definitions being read, each inside the one before
+// Each inside the one before.
+std::vector<std::string>& DefinitionsBeingRead() {
     static thread_local std::vector<std::string> open;
     return open;
 }
 
-std::shared_ptr<const Definition> Read(const std::string& name, const std::string& text, bool builtin, const MaterialChain* in) {
-    const std::string where = "sub-flow " + name;
-    if (std::find(Open().begin(), Open().end(), name) != Open().end())
-        Fail(where, "it is made of itself");
-    Open().push_back(name);
-    struct Close {
-        ~Close() { Open().pop_back(); }
-    } close;
-    const Value root = json::parse(text);
-    if (root.type != Value::Object)
-        Fail(where, "an object expected");
-    auto d = std::make_shared<Definition>();
-    d->name = name, d->text = text, d->builtin = builtin;
-    const auto called = [&](const std::string& what, const std::string& n) {
-        if (!Word(n) || n == "type" || n == "name" || n == "description")
-            Fail(where + ": " + what, "\"" + n + "\" can't be a name here");
-    };
-    for (const auto& [key, v] : root.o) {
-        if (key == "description")
-            d->description = v.s;
-        else if (key == "inputs" && v.type == Value::Object) {
-            for (const auto& [n, x] : v.o) {
-                called("inputs", n);
-                Definition::Input i{n, {}, x};
-                if (x.type == Value::Object) {
-                    const Value *standard = x.get("default"), *about = x.get("description"), *least = x.get("least"), *most = x.get("most");
-                    if (!standard)
-                        Fail(where + ": inputs." + n, "a \"default\" expected");
-                    i.standard = *standard;
-                    i.description = about ? about->s : "";
-                    i.limited = least && most;
-                    i.least = least ? least->n : 0, i.most = most ? most->n : 0;
-                }
-                const Value& s = i.standard;
-                if (s.type != Value::Number && s.type != Value::String && !(s.type == Value::Array && s.a.size() == 3))
-                    Fail(where + ": inputs." + n, "a number, a colour or an expression expected");
-                d->inputs.push_back(std::move(i));
-            }
-        } else if (key == "outputs" && v.type == Value::Object) {
-            for (const auto& [n, x] : v.o) {
-                called("outputs", n);
-                d->outputs.push_back({n, x.type == Value::Number ? json::number(x.n) : Trimmed(x.s)});
-            }
-        } else if (key == "stages" && v.type == Value::Array)
-            d->stages = v.a;
-        else if (key != "name")
-            Fail(where, "\"" + key + "\" isn't known here, or isn't what it should be");
+void CheckName(const std::string& where, const std::string& name) {
+    if (!Word(name) || name == "type" || name == "name" || name == "description")
+        Fail(where, "\"" + name + "\" can't be a name here");
+}
+
+Definition::Input ReadInput(const std::string& where, const std::string& name, const Value& given) {
+    CheckName(where + ": inputs", name);
+    Definition::Input input{name, {}, given};
+    if (given.type == Value::Object) {
+        const Value *standard = given.get("default"), *about = given.get("description"), *least = given.get("least"), *most = given.get("most");
+        if (!standard)
+            Fail(where + ": inputs." + name, "a \"default\" expected");
+        input.standard = *standard;
+        input.description = about ? about->s : "";
+        input.limited = least && most;
+        input.least = least ? least->n : 0, input.most = most ? most->n : 0;
     }
+    const Value& s = input.standard;
+    if (s.type != Value::Number && s.type != Value::String && !(s.type == Value::Array && s.a.size() == 3))
+        Fail(where + ": inputs." + name, "a number, a colour or an expression expected");
+    return input;
+}
+
+// Whether its stages paint or grow, and which of its outputs are maps.
+void LookThroughStages(Definition& d, const std::string& where, const MaterialChain* in) {
     std::set<std::string> maps, made;
-    for (const Value& v : d->stages) {
+    for (const Value& v : d.stages) {
         const Value *t = v.get("type"), *n = v.get("name");
         if (!t || t->type != Value::String)
             Fail(where + ": stages", "a type expected");
@@ -157,9 +135,9 @@ std::shared_ptr<const Definition> Read(const std::string& name, const std::strin
         if (type == "mask")
             Fail(where, "a mask is a material's own, not a sub-flow's");
         if (type == "layer" || type == "growth")
-            d->look = true, d->growth = d->growth || type == "growth";
+            d.look = true, d.growth = d.growth || type == "growth";
         else if (const auto inner = DefinitionOf(type, in)) {
-            d->look = d->look || inner->look, d->growth = d->growth || inner->growth;
+            d.look = d.look || inner->look, d.growth = d.growth || inner->growth;
             for (size_t i = 0; i < inner->outputs.size(); ++i)
                 if (inner->outputs[i].map)
                     maps.insert(inner->called(i, own));
@@ -169,8 +147,40 @@ std::shared_ptr<const Definition> Read(const std::string& name, const std::strin
                 maps.insert(own + second);
         }
     }
-    for (Definition::Output& o : d->outputs)
+    for (Definition::Output& o : d.outputs)
         o.map = maps.contains(o.expression);
+}
+
+std::shared_ptr<const Definition> ReadDefinition(const std::string& name, const std::string& text, bool builtin, const MaterialChain* in) {
+    const std::string where = "sub-flow " + name;
+    if (std::find(DefinitionsBeingRead().begin(), DefinitionsBeingRead().end(), name) != DefinitionsBeingRead().end())
+        Fail(where, "it is made of itself");
+    DefinitionsBeingRead().push_back(name);
+    struct Close {
+        ~Close() { DefinitionsBeingRead().pop_back(); }
+    } close;
+    const Value root = json::parse(text);
+    if (root.type != Value::Object)
+        Fail(where, "an object expected");
+    auto d = std::make_shared<Definition>();
+    d->name = name, d->text = text, d->builtin = builtin;
+    for (const auto& [key, v] : root.o) {
+        if (key == "description")
+            d->description = v.s;
+        else if (key == "inputs" && v.type == Value::Object) {
+            for (const auto& [n, x] : v.o)
+                d->inputs.push_back(ReadInput(where, n, x));
+        } else if (key == "outputs" && v.type == Value::Object) {
+            for (const auto& [n, x] : v.o) {
+                CheckName(where + ": outputs", n);
+                d->outputs.push_back({n, x.type == Value::Number ? json::number(x.n) : Trimmed(x.s)});
+            }
+        } else if (key == "stages" && v.type == Value::Array)
+            d->stages = v.a;
+        else if (key != "name")
+            Fail(where, "\"" + key + "\" isn't known here, or isn't what it should be");
+    }
+    LookThroughStages(*d, where, in);
     return d;
 }
 
@@ -180,10 +190,10 @@ std::shared_ptr<const Definition> DefinitionOf(const std::string& name, const Ma
     if (in)
         for (const auto& [own, text] : in->subflows)
             if (own == name)
-                return Read(name, text, false, in);
+                return ReadDefinition(name, text, false, in);
     for (size_t i = 0; i < kBuiltinSubflowCount; ++i)
         if (name == kBuiltinSubflows[i].name)
-            return Read(name, kBuiltinSubflows[i].json, true, in);
+            return ReadDefinition(name, kBuiltinSubflows[i].json, true, in);
     return nullptr;
 }
 
@@ -210,7 +220,7 @@ struct Climate {
 class Expander {
 public:
     Expander(const MaterialChain& c, bool alone, GrowthLook* look)
-      : m_in(c), m_out(c), m_alone(alone), m_look(look), m_named(c.name.empty() ? "material" : c.name) { }
+      : m_in(c), m_out(c), m_growthOnly(alone), m_look(look), m_named(c.name.empty() ? "material" : c.name) { }
 
     // Whether it is as plain as it stands: no sub-flow or growth, and nothing that reads a condition.
     bool plain() const {
@@ -236,7 +246,7 @@ public:
         if (Grows(m_in))
             keep();
         Names names;
-        const Climate climate = here();
+        const Climate climate = materialClimate();
         apply(climate, names);
         // (a material's own names come before a condition's)
         for (const Stage& s : m_in.stages)
@@ -244,7 +254,7 @@ public:
                 for (const std::string& n : Listed(s.name))
                     names.texel.erase(n), names.once.erase(n);
         for (size_t i = 0; i < m_in.stages.size(); ++i)
-            stage(m_in.stages[i], "", names, climate, m_alone && i + 1 == m_in.stages.size());
+            stage(m_in.stages[i], "", names, climate, m_growthOnly && i + 1 == m_in.stages.size());
         for (std::string& d : m_out.debug)
             d = named(d, names);
         prune();
@@ -257,9 +267,9 @@ private:
         const Value more = m_in.more.empty() ? Value::object() : json::parse(m_in.more);
         Value kept = Value::object();
         for (const auto& [key, v] : more.o)
-            if (key == "stock" || (key == "film" && !m_alone))
+            if (key == "stock" || (key == "film" && !m_growthOnly))
                 kept.set(key, v), m_film = m_film || key == "film";
-        if (m_alone) {
+        if (m_growthOnly) {
             Value map = Value::object();
             map.set("most", "1");
             kept.set("arrival", map);
@@ -288,7 +298,7 @@ private:
 
     // ---- the conditions
 
-    static double within(const std::string& at, const std::string& key, const Value& v) {
+    static double conditionNumber(const std::string& at, const std::string& key, const Value& v) {
         for (const Condition& k : Conditions())
             if (key == k.name) {
                 if (v.type != Value::Number || !(v.n >= k.least && v.n <= k.most))
@@ -297,7 +307,7 @@ private:
             }
         Fail(at, "no condition \"" + key + "\"");
     }
-    Climate here() {
+    Climate materialClimate() {
         const std::string at = m_named + ": conditions";
         const Value given = m_in.conditions.empty() ? Value::object() : json::parse(m_in.conditions);
         Climate c;
@@ -312,7 +322,7 @@ private:
             if (key == "description")
                 continue;
             if (key != "spots") {
-                c.number[key] = within(at, key, v);
+                c.number[key] = conditionNumber(at, key, v);
                 continue;
             }
             if (v.type != Value::Array || v.a.size() > 16)
@@ -328,7 +338,7 @@ private:
                 Spot spot{"smooth(0, 1, 1 - sqrt(dot(" + away + ", " + away + ")) / " + json::number(radius->n) + ")", {}};
                 for (const auto& [name, x] : s.o)
                     if (name != "at" && name != "radius" && name != "description")
-                        spot.values[name] = within(at, name, x);
+                        spot.values[name] = conditionNumber(at, name, x);
                 spots.push_back(std::move(spot));
             }
         }
@@ -375,8 +385,8 @@ private:
         const std::vector<std::string> made = Listed(s.name);
         EachText(s, [&](const char*, std::string& t) { t = text(t, names, DrawsMap(s)); });
         if (const auto* g = std::get_if<stage::Growth>(&s.does))
-            return growth(*g, own + s.name, names, alone);
-        if (m_alone) {
+            return growth(*g, own + s.name, alone);
+        if (m_growthOnly) {
             if (std::holds_alternative<stage::Mask>(s.does))
                 return;
             if (auto* l = std::get_if<stage::Layer>(&s.does))
@@ -404,48 +414,67 @@ private:
         m_out.stages.push_back(std::move(s));
     }
 
+    // A sub-flow as it is used at one place.
+    struct Use {
+        const Definition& of;
+        const stage::Subflow& stage;
+        std::string name, where;   // the stage's; and as an error names it
+        std::string before, own;   // what goes before the names round it, and before those in it
+
+        const stage::Subflow::Input* given(const std::string& input) const {
+            for (const auto& i : stage.inputs)
+                if (i.name == input)
+                    return &i;
+            return nullptr;
+        }
+    };
+    using Numbers = std::map<std::string, Value>;   // the inputs that are numbers or colours, for a stage's own numbers: a radius
+
     void subflow(const Stage& s, const stage::Subflow& f, const std::string& before, Names& outer, const Climate& around, bool alone) {
         const auto d = DefinitionOf(f.of, &m_in);
-        const std::string where = m_named + ": " + s.name, own = before + s.name + "_";
+        const std::string where = m_named + ": " + s.name;
         if (!d)
             Fail(where, "there is no \"" + f.of + "\" stage");
         if (before.size() > 200)
             Fail(where, "sub-flows too deep in each other");
-        const auto given = [&](const std::string& name) -> const stage::Subflow::Input* {
-            for (const auto& i : f.inputs)
-                if (i.name == name)
-                    return &i;
-            return nullptr;
-        };
+        const Use flow{*d, f, s.name, where, before, before + s.name + "_"};
+        const Climate climate = climateIn(flow, outer, around);
+        Names names;
+        apply(climate, names);
+        const Numbers numbers = takeInputs(flow, outer, names);
+        for (size_t k = 0; k < d->stages.size(); ++k)
+            stage(withNumbers(flow, d->stages[k], numbers), flow.own, names, climate, alone && k + 1 == d->stages.size());
+        giveOutputs(flow, names, outer);
+    }
 
-        // The conditions, where this one is told others.
+    // The conditions, where this one is told others.
+    Climate climateIn(const Use& flow, const Names& outer, const Climate& around) {
         Climate climate = around;
         bool changed = false;
         for (const Condition& k : Conditions()) {
-            const auto* i = given(k.name);
-            if (!i || std::any_of(d->inputs.begin(), d->inputs.end(), [&](const auto& x) { return x.name == k.name; }))
+            const auto* i = flow.given(k.name);
+            if (!i || std::any_of(flow.of.inputs.begin(), flow.of.inputs.end(), [&](const auto& x) { return x.name == k.name; }))
                 continue;
             changed = true;
             if (i->value.size() == 1) {
-                climate.number[k.name] = within(where, k.name, Value(double(i->value[0])));
-                climate.texel[k.name] = climate.once[k.name] = param(own + k.name, i->value);
+                climate.number[k.name] = conditionNumber(flow.where, k.name, Value(double(i->value[0])));
+                climate.texel[k.name] = climate.once[k.name] = param(flow.own + k.name, i->value);
             } else {
                 climate.number.erase(k.name);
-                climate.texel[k.name] = value(own + k.name, text(i->expression, outer));
+                climate.texel[k.name] = value(flow.own + k.name, text(i->expression, outer));
                 climate.once[k.name] = In(text(i->expression, outer, true));
             }
         }
         if (changed)
-            derive(climate, own);
-        Names names;
-        apply(climate, names);
+            derive(climate, flow.own);
+        return climate;
+    }
 
-        // Its inputs, "x" or "$x" inside: a number or a colour is a parameter, anything else a value worked out once.
-        std::map<std::string, const Value*> numbers;   // (for a stage's own numbers: a radius)
-        std::vector<Value> kept;
-        kept.reserve(d->inputs.size());
-        for (const Definition::Input& i : d->inputs) {
-            const auto* g = given(i.name);
+    // Its inputs, "x" or "$x" inside: a number or a colour is a parameter, anything else a value worked out once.
+    Numbers takeInputs(const Use& flow, const Names& outer, Names& names) {
+        Numbers numbers;
+        for (const Definition::Input& i : flow.of.inputs) {
+            const auto* g = flow.given(i.name);
             std::vector<float> v = g ? g->value : std::vector<float>{};
             if (!g && i.standard.type == Value::Number)
                 v = {static_cast<float>(i.standard.n)};
@@ -455,49 +484,51 @@ private:
             std::string t, once;
             if (!v.empty()) {
                 if (i.limited && v.size() == 1 && !(v[0] >= static_cast<float>(i.least) && v[0] <= static_cast<float>(i.most)))
-                    Fail(where + "." + i.name, "a number from " + json::number(i.least) + " to " + json::number(i.most) + " expected");
+                    Fail(flow.where + "." + i.name, "a number from " + json::number(i.least) + " to " + json::number(i.most) + " expected");
                 Value n = v.size() == 1 ? Value(double(v[0])) : Value::array();
                 for (size_t k = 0; v.size() > 1 && k < v.size(); ++k)
                     n.push(double(v[k]));
-                kept.push_back(std::move(n));
-                numbers[i.name] = &kept.back();
-                t = once = param(own + i.name, std::move(v));
+                numbers[i.name] = std::move(n);
+                t = once = param(flow.own + i.name, std::move(v));
             } else {
                 const std::string from = g ? g->expression : i.standard.s;
                 const Names& reads = g ? outer : names;
                 t = Trimmed(text(from, reads)), once = In(text(from, reads, true));
                 if (!Plain(t))
-                    t = value(own + i.name, t);
+                    t = value(flow.own + i.name, t);
             }
             names.texel[i.name] = names.params[i.name] = t;
             names.once[i.name] = names.paramsOnce[i.name] = once;
         }
+        return numbers;
+    }
 
-        for (size_t k = 0; k < d->stages.size(); ++k) {
-            Value v = d->stages[k];
-            const std::string type = v.get("type")->s;
-            const bool handed = DefinitionOf(type, &m_in) != nullptr;
-            for (auto& [key, x] : v.o)
-                if (x.type == Value::String && x.s.starts_with("$") && (handed || !IsExpression(type, key))) {
-                    const auto it = numbers.find(x.s.substr(1));   // (handed on as the number it is, for a radius further in)
-                    if (it == numbers.end() && handed)
-                        continue;
-                    if (it == numbers.end())
-                        Fail(where, "its " + key + " takes a number, not an expression");
-                    x = *it->second;
-                }
-            stage(ReadStage(type, v, where, &m_in), own, names, climate, alone && k + 1 == d->stages.size());
-        }
+    // A stage of it, with the inputs that its own numbers are ("$radius") put in.
+    Stage withNumbers(const Use& flow, Value v, const Numbers& numbers) const {
+        const std::string type = v.get("type")->s;
+        const bool handed = DefinitionOf(type, &m_in) != nullptr;
+        for (auto& [key, x] : v.o)
+            if (x.type == Value::String && x.s.starts_with("$") && (handed || !IsExpression(type, key))) {
+                const auto it = numbers.find(x.s.substr(1));   // (handed on as the number it is, for a radius further in)
+                if (it == numbers.end() && handed)
+                    continue;
+                if (it == numbers.end())
+                    Fail(flow.where, "its " + key + " takes a number, not an expression");
+                x = it->second;
+            }
+        return ReadStage(type, v, flow.where, &m_in);
+    }
 
-        for (size_t k = 0; k < d->outputs.size(); ++k) {
-            const Definition::Output& o = d->outputs[k];
-            const std::string as = d->called(k, s.name), t = Trimmed(text(o.expression, names));
-            outer.texel[as] = Word(t) ? t : value(before + as + (before.empty() ? "" : "_out"), t);
+    void giveOutputs(const Use& flow, const Names& names, Names& outer) {
+        for (size_t k = 0; k < flow.of.outputs.size(); ++k) {
+            const Definition::Output& o = flow.of.outputs[k];
+            const std::string as = flow.of.called(k, flow.name), t = Trimmed(text(o.expression, names));
+            outer.texel[as] = Word(t) ? t : value(flow.before + as + (flow.before.empty() ? "" : "_out"), t);
             outer.once[as] = o.map ? outer.texel[as] : In(text(o.expression, names, true));
         }
     }
 
-    void growth(const stage::Growth& g, const std::string& name, const Names&, bool alone) {
+    void growth(const stage::Growth& g, const std::string& name, bool alone) {
         const std::string where = m_named + ": " + name;
         std::string own;
         for (const char ch : name.empty() ? "growth" + std::to_string(m_out.stages.size()) : name)
@@ -565,7 +596,7 @@ private:
 
     const MaterialChain& m_in;
     MaterialChain m_out;
-    const bool m_alone;
+    const bool m_growthOnly;
     GrowthLook* const m_look;
     const std::string m_named;
     bool m_film = false;
