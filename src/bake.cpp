@@ -477,7 +477,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
         const auto into = [&](const ExprContext& ctx, bool neutral, std::vector<float>& out, std::vector<float>* second) {
             const Vec3 toward = Normalised(g.type == "flow" && g.direction.empty() ? w.up : DirectionOf(g, options));
             if (g.type == "scratches")
-                DrawScratches(surface, atlas, g.amount.eval(base).v[0], g.density, ctx, out);
+                DrawScratches(surface, atlas, g.amount.eval(base).v[0], g.density, g.width, ctx, out);
             else if (g.type == "branches")
                 DrawBranches(surface, atlas, g.density, ctx, BranchesOf(g, options, base), out, *second);
             else if (g.type == "blur")

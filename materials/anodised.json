@@ -18,6 +18,7 @@
     {
       "type": "scratches",
       "name": "scratch",
+      "width": 0.0005,
       "amount": "$scratches",
       "density": "0.15 + 0.9 * contact + 0.3 * smooth(0.08, 0.3, convex)"
     }
@@ -54,10 +55,10 @@
     },
     {
       "name": "bare metal",
-      "albedo": {"to": "$metal * (0.95 + 0.1 * (grain - 0.5))", "mask": "max(bare, smooth(0.5, 0.9, sc) * 0.8)"},
-      "roughness": {"to": "$metalRoughness", "mask": "max(bare, smooth(0.5, 0.9, sc) * 0.8)"},
-      "metalness": {"to": 1, "mask": "max(bare, smooth(0.5, 0.9, sc) * 0.8)"},
-      "height": {"to": 0, "mask": "max(bare, smooth(0.5, 0.9, sc))"}
+      "albedo": {"to": "$metal * (0.95 + 0.1 * (grain - 0.5))", "mask": "max(bare, 0.38 * sc * pow(smooth(0.0, 0.5, hand + edgeMask), 2) * 0.8)"},
+      "roughness": {"to": "$metalRoughness", "mask": "max(bare, 0.38 * sc * pow(smooth(0.0, 0.5, hand + edgeMask), 2) * 0.8)"},
+      "metalness": {"to": 1, "mask": "max(bare, 0.38 * sc * pow(smooth(0.0, 0.5, hand + edgeMask), 2) * 0.8)"},
+      "height": {"to": 0, "mask": "max(bare, 0.38 * sc * pow(smooth(0.0, 0.5, hand + edgeMask), 2))"}
     }
   ],
   "debug": ["edgeMask", "bare", "hand"]

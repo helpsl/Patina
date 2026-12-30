@@ -39,7 +39,8 @@
     "g": "grains(stock, $grain * (0.8 + 0.4 * floor(1.5 * coarse)), 16, 0.3)",
     "dirt": "rand(g.z * 9973, 17)",
     "sand": "0.7 + 0.5 * rand(g.z * 9973, 18) - 0.55 * smooth(0.955, 0.96, dirt) + 0.3 * smooth(0.93, 0.935, 1 - dirt)",
-    "gap": "1 - smooth(0, 0.00005, g.x)",
+    "border": "grainEdge(stock, $grain * (0.8 + 0.4 * floor(1.5 * coarse)), 16, 0.3)",
+    "gap": "line(border, 0.00005, 1)",
 
     "front": "noise(vec(stock.x, stock.y, stock.z * 1.6), 5.5, 3, 19) + 0.02 * noise(stock, 90, 2, 20)",
     "ring": "front * 26",
@@ -56,7 +57,7 @@
       "albedo": "mix(mix($pale, ($colour * vec(1.184, 1.154, 1.102)), smooth(0.15, 0.75, tone)), $ochre, 0.75 * ochred) * sand * (1 - 0.35 * gap)",
       "roughness": "$roughness + 0.1 * (coarse - 0.5)",
       "metalness": 0,
-      "height": "0.00006 * smooth(0, 0.00015, g.x) + 0.00005 * (1 - coarse)"
+      "height": "0.00006 * (1 - line(border, 0.00015, 1)) + 0.00005 * (1 - coarse)"
     },
     {
       "name": "dark sand and the sets' feet",

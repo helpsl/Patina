@@ -140,6 +140,29 @@ int main() {
     const size_t sound = covered(R"(, "follow": 1)"), flawed = covered(R"(, "follow": 1, "imperfections": 1)");
     CHECK(warm == 0 && parched == 0 && cool > 0 && cool < cold && sound < cold / 2 && flawed > sound * 2);
 
+    // Every stage that draws lines draws some as it comes, with no width said, and with one: how much of the part, of 255.
+    const auto drawn = [&](const std::string& stage, const char* map, const char* more = "") {
+        const Baked baked = BakeOf(R"({"name": "f", "stages": [{"name": "it", )" + stage + R"(}, {"type": "layer", "albedo": "1 * vec(0.5, 0.5, 0.5) * 1", "roughness": 0.5, "metalness": "1 * )" + map + R"("}]})", more);
+        const PatinaImage image = baked.image(PATINA_PBR);
+        CHECK(image.rgba);
+        double sum = 0;
+        for (size_t i = 0; image.rgba && i < size_t(image.width) * image.height; ++i)
+            sum += image.rgba[4 * i + 2];
+        return image.rgba ? sum / image.width / image.height : 0;
+    };
+    const std::string stems = R"("type": "branches", "amount": 2)", strokes = R"("type": "scratches", "amount": 3)";
+    const double early = drawn(stems, "it"), cover = drawn(stems, "itCover"), thin = drawn(stems + R"(, "width": 0.0002)", "itCover"),
+                 thick = drawn(stems + R"(, "width": 0.003)", "itCover");
+    CHECK(early > 0.5 && cover > 0.5 && thin > 0 && thin < cover && thick > thin * 5);
+    const double hair = drawn(strokes + R"(, "width": 0.0001)", "it"), wide = drawn(strokes + R"(, "width": 0.0004)", "it");
+    CHECK(drawn(strokes, "it") > 0.5 && hair > 0 && wide > hair * 3 && wide < hair * 5);
+    // As much at any size of texel: what is finer than one is fainter, not wider or gone.
+    for (const std::string& stage : {strokes, std::string(R"("type": "flecks", "amount": 60, "size": [0.0002, 0.001])")}) {
+        const double fine = drawn(stage, "it", R"(, "texel": 0.0005)"), coarse = drawn(stage, "it", R"(, "texel": 0.002)");
+        std::printf("%.2f at 0.5 mm a texel, %.2f at 2 mm\n", fine, coarse);
+        CHECK(fine > 0.5 && coarse > fine * 0.8 && coarse < fine * 1.25);
+    }
+
     // The same by the smart block.
     const std::string base = R"({"name": "g", "stages": [{"type": "layer", "albedo": "1 * vec(0.5, 0.5, 0.5) * 1", "roughness": 0.5}]})";
     CHECK(same(BakeOf(base, R"(, "growths": [{"growth": "moss", "amount": 0.7}], "conditions": {"wetness": 0.6})"),

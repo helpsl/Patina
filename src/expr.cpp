@@ -475,7 +475,7 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot, size_t first =
             continue;
         }
         case Node::Specks: {
-            const shared::vec2 v = shared::Specks(c.position, a(0).v[0], a(1).v[0], c.seed ^ Whole(a(2)));
+            const shared::vec2 v = shared::Specks(c.position, a(0).v[0], a(1).v[0], c.seed ^ Whole(a(2)), c.normal, TexelOf(c));
             out.v[0] = v.x, out.v[1] = v.y;
             continue;
         }

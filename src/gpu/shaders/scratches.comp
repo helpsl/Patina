@@ -3,24 +3,32 @@
 #define PARAMETERS ScratchParameters
 #include "common.glsl"
 #include "expr.glsl"
-// Fine scratches (scratches.glsl): a stroke each candidate, each its own stream, the deepest over a texel kept.
+// Scratches: how much of each texel they cover, by how deep each is, added up.
 layout(local_size_x = 16) in;
-float Density(uint idx) {
-    Here(idx);
-    cNeutral = push.by.neutral != 0;
-    Noises();
-    return expression_();
-}
+#include "density.glsl"
 #include "scratches.glsl"
+#include "piece.glsl"
+#include "scratch_sides.glsl"
 void main() {
     const uint s = gl_GlobalInvocationID.x + push.firstGroup * 16;
     if (s >= push.by.count)
         return;
     const Stroke k = StrokeOf(s, push.by.stream, push.by.sweep);
-    for (int i = 0; k.steps > 0 && i <= k.steps; ++i) {
-        const int j = StrokeAt(k, i);
-        if (j < 0 || ChartOf(j) != k.face)
-            break;
-        atomicMax(U1(push.by.deepest).v[j], floatBitsToUint(StrokeDepth(k, i)));
+    const int pieces = k.pieces;
+    if (pieces == 0)
+        return;
+    Piece p;
+    p.to = StrokeSides(k, 0, push.by.width);
+    for (int i = 0; i < pieces; ++i) {
+        p.from = p.to;
+        p.to = StrokeSides(k, Div(float(i + 1), float(pieces)), push.by.width);
+        const int right = PieceTo(p.from.ax, p.from.bx, p.to.ax, p.to.bx, P.width), bottom = PieceTo(p.from.ay, p.from.by, p.to.ay, p.to.by, P.height2);
+        for (int y = PieceFrom(p.from.ay, p.from.by, p.to.ay, p.to.by); y <= bottom; ++y)
+            for (int x = PieceFrom(p.from.ax, p.from.bx, p.to.ax, p.to.bx); x <= right; ++x) {
+                const uint at = uint(y) * P.width + uint(x);
+                const uint covers = ChartOf(at) == k.face ? CoverOf(p, x, y, k.depth) : 0;
+                if (covers != 0)
+                    atomicAdd(U1(push.by.covers).v[at], covers);
+            }
     }
 }

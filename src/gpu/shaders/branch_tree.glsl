@@ -5,7 +5,7 @@
 //   0. what each sets out with (this), and the way it takes (branch_trace.glsl);
 //   1. how many steps each has where nothing is in its way, and its line (branch_path.glsl);
 //   2. how many till it comes to where another was before it (branch_walk.glsl);
-//   3. those, as wide as they are (branch_piece.glsl).
+//   3. those, as wide as they are (piece.glsl, branch_sides.glsl).
 // What is drawn is how early it gets to each texel: 1 where a stem starts, falling with the way there to 0 at the longest's
 // end; and how much of the texel is covered, over all that go there. One text for C++ (generators.cpp), Vulkan (branch_*.comp) and WebGL2 (src/gl/branch_*).
 //

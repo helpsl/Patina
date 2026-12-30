@@ -12,12 +12,7 @@ REF(FlowKindRef, FlowKind);
 #include "trace.glsl"
 // Drops running down the part (flow.glsl).
 TEXELS
-float Density(uint idx) {
-    Here(idx);
-    cNeutral = push.by.neutral != 0;
-    Noises();
-    return expression_();
-}
+#include "density.glsl"
 void AddWater(int what, uint idx, float water) { atomicAdd(U2(push.by.water).v[uint(what) * P.width * P.height2 + idx], WaterUnits(water)); }
 int NearestTexel(vec3 p, float radius, vec3 n, float minCos) {
     const float perCell = push.by.perCell;

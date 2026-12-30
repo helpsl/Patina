@@ -2,7 +2,7 @@
   "name": "anodised_titanium",
   "description": "Titanium coloured in a bath: a current grows the oxide to a thickness that goes with its voltage (perVolt: nm for each), one even colour. volts 10 bronze, 20 purple, 30 blue, 55 yellow, 75 pink, 90 teal. A little thinner along the edges, worn off where it is handled. Niobium with its own metal, index and perVolt. From general knowledge, not measured.",
   "generators": [
-    {"type": "scratches", "name": "scratch", "amount": "$scratches"}
+    {"type": "scratches", "name": "scratch", "width": 0.0005, "amount": "$scratches"}
   ],
   "params": {
     "metal": [0.55, 0.51, 0.47],

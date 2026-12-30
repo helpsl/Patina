@@ -8,6 +8,8 @@ namespace {
 
 struct Scratches : TexelHooks {
 #include "gpu/shaders/scratches.glsl"
+#include "gpu/shaders/piece.glsl"
+#include "gpu/shaders/scratch_sides.glsl"
 };
 
 struct Branches : TexelHooks {
@@ -21,7 +23,8 @@ struct Branches : TexelHooks {
 #include "gpu/shaders/branch_path.glsl"
 #include "gpu/shaders/branch_tree.glsl"
 #include "gpu/shaders/branch_walk.glsl"
-#include "gpu/shaders/branch_piece.glsl"
+#include "gpu/shaders/piece.glsl"
+#include "gpu/shaders/branch_sides.glsl"
 };
 
 // (as if they started everywhere, and forked wherever they may: their lengths, which no imperfection or growth changes)
@@ -36,8 +39,8 @@ struct BranchLengths : TexelHooks {
 };
 
 struct FleckDraws : TexelHooks {
-    Most& most;
-    void Cover(uint i, float v) { most.cover(i, v); }
+    std::vector<std::atomic<uint>>& covers;
+    void Cover(uint i, uint much) { covers[i].fetch_add(much, std::memory_order_relaxed); }
 #include "gpu/shaders/flecks.glsl"
 };
 
@@ -65,6 +68,23 @@ struct Blur : SurfaceHooks {
 } // namespace
 } // namespace shared
 
+// Each texel of a chart that a piece (piece.glsl) covers some of, and how much, in 1024ths.
+void EachCovered(auto& draw, const auto& p, const SurfaceMaps& surface, int face, float much, const auto& does) {
+    const int right = draw.PieceTo(p.from.ax, p.from.bx, p.to.ax, p.to.bx, surface.width), bottom = draw.PieceTo(p.from.ay, p.from.by, p.to.ay, p.to.by, surface.height);
+    for (int y = draw.PieceFrom(p.from.ay, p.from.by, p.to.ay, p.to.by); y <= bottom; ++y)
+        for (int x = draw.PieceFrom(p.from.ax, p.from.bx, p.to.ax, p.to.bx); x <= right; ++x) {
+            const uint32_t at = uint32_t(y) * surface.width + uint32_t(x);
+            if (const uint32_t covers = surface.chart[at] == face ? draw.CoverOf(p, x, y, much) : 0)
+                does(at, covers);
+        }
+}
+
+// What was added up of each texel, as how often it is covered, to `most` 1024ths.
+void CoversInto(const std::vector<std::atomic<uint32_t>>& covers, uint32_t most, std::vector<float>& out) {
+    for (size_t i = 0; i < covers.size(); ++i)
+        out[i] = shared::Covered(covers[i].load(std::memory_order_relaxed), most);
+}
+
 ScratchSet ScratchesOf(uint64_t seed, float amount, size_t texels, float texel) {
     const uint64_t stream = Mix64(seed ^ 0x5c7a);
     const float perTexel = amount * 0.0016f * (texel * 1000) * (texel * 1000);   // strokes per texel, flat
@@ -72,7 +92,7 @@ ScratchSet ScratchesOf(uint64_t seed, float amount, size_t texels, float texel) 
 }
 
 void DrawScratches(const SurfaceMaps& surface, const Atlas& atlas, float amount, const Expr& density,
-                   ExprContext context, std::vector<float>& out) {
+                   float width, ExprContext context, std::vector<float>& out) {
     const size_t N = size_t(surface.width) * surface.height;
     // an empty surface (the atlas found no layout: W = H = 0, texel infinite) has nothing to
     // scratch; its stroke count would be inf * 0
@@ -80,20 +100,23 @@ void DrawScratches(const SurfaceMaps& surface, const Atlas& atlas, float amount,
         return;
     context.maps = &surface;
     const ScratchSet set = ScratchesOf(context.seed, amount, N, surface.texel);
-    shared::Most most(N);
+    std::vector<std::atomic<uint32_t>> covers(N);
     ParallelBlocks(set.candidates, 4096, [&](size_t from, size_t to) {
         shared::Scratches draw{{{surface}, atlas, density, context}};
         for (size_t s = from; s < to; ++s) {
             const auto k = draw.StrokeOf(static_cast<uint32_t>(s), set.stream, set.sweep);
-            for (int i = 0; k.steps > 0 && i <= k.steps; ++i) {
-                const int j = draw.StrokeAt(k, i);
-                if (j < 0 || surface.chart[j] != k.face)
-                    break;
-                most.cover(static_cast<uint32_t>(j), draw.StrokeDepth(k, i));
+            if (!k.pieces)
+                continue;
+            auto next = draw.StrokeSides(k, 0, width);
+            for (int i = 0; i < k.pieces; ++i) {
+                const auto was = next;
+                next = draw.StrokeSides(k, shared::Div(float(i + 1), float(k.pieces)), width);
+                EachCovered(draw, shared::Scratches::Piece{was, next}, surface, k.face, k.depth,
+                            [&](uint32_t at, uint32_t much) { covers[at].fetch_add(much, std::memory_order_relaxed); });
             }
         }
     });
-    most.into(out);
+    CoversInto(covers, 1024, out);
 }
 
 // An expression at each texel inside its face; `gutter`: and round it.
@@ -242,25 +265,18 @@ void DrawBranches(const SurfaceMaps& surface, const Atlas& atlas, const Expr& so
             const float end = shared::Div(float(stop), float(k.steps));
             const auto sides = [&](int i) { return draw.SidesAt(k, shared::Div(float(i), float(k.steps)), end, kind.width); };
             auto next = sides(0);
-            for (int i = 0; i < stop; ++i) {
+            for (int i = 0; i < draw.BranchPieces(k, stop); ++i) {
                 const auto was = next;
                 next = sides(i + 1);
                 const typename std::remove_reference_t<decltype(draw)>::Piece p{was, next};
                 const float early = std::max(0.02f, draw.EarlyAt(k, i));
-                const int right = draw.PieceTo(was.ax, was.bx, next.ax, next.bx, surface.width), bottom = draw.PieceTo(was.ay, was.by, next.ay, next.by, surface.height);
-                for (int y = draw.PieceFrom(was.ay, was.by, next.ay, next.by); y <= bottom; ++y)
-                    for (int x = draw.PieceFrom(was.ax, was.bx, next.ax, next.bx); x <= right; ++x) {
-                        const uint32_t at = uint32_t(y) * surface.width + uint32_t(x);
-                        const uint32_t much = surface.chart[at] == k.face ? draw.CoverOf(p, x, y) : 0;
-                        if (much)
-                            most.cover(at, early), covers[at].fetch_add(much, std::memory_order_relaxed);
-                    }
+                EachCovered(draw, p, surface, k.face, 1, [&](uint32_t at, uint32_t much) { most.cover(at, early), covers[at].fetch_add(much, std::memory_order_relaxed); });
             }
         });
     }
     most.into(out);
     for (size_t i = 0; i < N; ++i)
-        cover[i] = shared::Covered(covers[i].load(std::memory_order_relaxed));
+        cover[i] = shared::Covered(covers[i].load(std::memory_order_relaxed), 2048);
 }
 
 std::vector<Vec3> RaysOf(const Vec3& direction, bool aroundNormal, float cone, int rays) {
@@ -312,13 +328,13 @@ void DrawFlecks(const SurfaceMaps& surface, const Atlas& atlas, float amount, co
                 std::vector<float>& out) {
     const uint32_t W = surface.width, H = surface.height;
     context.maps = &surface;
-    shared::Most most(size_t(W) * H);
+    std::vector<std::atomic<uint32_t>> covers(size_t(W) * H);
     ParallelRows(H, [&](uint32_t y) {
-        shared::FleckDraws draw{{{surface}, atlas, density, context}, most};
+        shared::FleckDraws draw{{{surface}, atlas, density, context}, covers};
         for (uint32_t x = 0; x < W; ++x)
             draw.Flecks(y * W + x, context.seed, {amount, sizeMin, sizeMax, smear, direction});
     });
-    most.into(out);
+    CoversInto(covers, 1024, out);
 }
 
 void DrawBlur(const SurfaceMaps& surface, const Expr& source, ExprContext context, float radius,

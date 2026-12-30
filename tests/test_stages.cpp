@@ -29,7 +29,7 @@ int main() {
     Use("cpu");
     // Every material, as its stages: written in the block itself, the same bytes.
     std::vector<std::string> names = Material::Builtins();
-    for (const char* file : {"runs.json", "wood.json"})
+    for (const char* file : {"runs.json", "wood.json", "edges.json", "scratched.json", "specked.json"})
         names.push_back(file);
     for (const std::string& name : names) {
         char error[300] = "";

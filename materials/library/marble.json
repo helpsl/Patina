@@ -28,7 +28,7 @@
 
     "w": "p1 + (vec(noise(p1, 11, 4, 5), noise(p1, 11, 4, 6), noise(p1, 11, 4, 7)) - 0.5) * 0.12",
     "piece": "grains(vec(w.x, w.y * 0.8, w.z * 1.25), 0.1, 8, 0.5)",
-    "crack": "piece.x",
+    "crack": "grainEdge(vec(w.x, w.y * 0.8, w.z * 1.25), 0.1, 8, 0.5)",
     "width": "0.03 * pow(max(0, noise(p1, 8, 4, 9) - 0.62 + 0.3 * $shattered + 0.2 * (smooth(0.5, 0.7, noise(p1, 2.2, 2, 69)) - 0.6)), 1.7)",
     "p2": "p1 + (vec(rand(piece.z * 9973, 10), rand(piece.z * 9973, 11), rand(piece.z * 9973, 12)) - 0.5) * 0.02 * $shattered",
 
@@ -68,7 +68,7 @@
     "g": "grains(stock, 0.0011, 26, 0.5)",
     "calcite": "0.97 + 0.05 * rand(g.z * 9973, 27) + 0.05 * (noise(stock, 14, 3, 28) - 0.5)",
     "last": "$veins * (1 - smooth(0.00015, 0.0006, atFault - 0.0004 * noise(p1, 30, 2, 29))) * smooth(0.42, 0.55, noise(stock, 6, 2, 30))",
-    "cemented": "smooth(-0.0002, 0.0003, width - crack)",
+    "cemented": "inside(width - crack, 1)",
     "rim": "cemented * (1 - smooth(0.0002, 0.0009, width - crack))",
     "rough": "clamp01(1 - $polish + broken)",
     "hand": "contact * $contact"

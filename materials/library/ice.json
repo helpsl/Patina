@@ -20,7 +20,7 @@
     "q": "mix(stock, vec(atan2(stock.y, stock.x) * $round, stock.z, $round - rad), bowl)",
     "p": "vec(q.x, q.y, q.z * 0.12) + 0.012 * vec(noise(q, 40, 2, 1) - 0.5, noise(q, 40, 2, 2) - 0.5, 0)",
     "c": "grains(p, $column, 3, 0.8)",
-    "seam": "(1 - smooth(0.0002, 0.0009, c.x)) * smooth(0.45, 0.65, noise(q, 45, 3, 16))",
+    "seam": "line(grainEdge(p, $column, 3, 0.8), 0.0011, 1) * smooth(0.45, 0.65, noise(q, 45, 3, 16))",
     "front": "q.z + 0.012 * (noise(vec(q.x, q.y, 0), 14, 3, 4) - 0.5) + 0.002 * rand(c.z * 9973, 5)",
     "bands": "smooth(0.35, 0.7, noise(vec(0, 0, front), 55, 3, 6))",
     "haze": "noise(q, 26, 3, 7)",

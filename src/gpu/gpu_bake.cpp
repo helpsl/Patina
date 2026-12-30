@@ -762,9 +762,9 @@ private:
             const uint64_t mark = r.mark();
             const std::string stage = gen.type;
             if (gen.type == "scratches") {
-                scratches(p, own, false);
+                scratches(gen, p, own, false);
                 if (neutral)
-                    scratches(p, neutral, true);
+                    scratches(gen, p, neutral, true);
             } else if (gen.type == "flecks") {
                 flecks(gen, p, own, false, options.neutral && p.placed);
                 if (neutral)
@@ -798,12 +798,18 @@ private:
         }
     }
 
-    void scratches(const Prepared::Generator& p, uint64_t to, bool neutral) {
+    // What pieces and flecks cover of each texel, added up at `covers`, as a map in its place: to `most` 1024ths.
+    void keepCover(const char* name, uint64_t covers, uint32_t most) {
+        r.barrier();
+        r.texels(name, kCovered, with(CoveredParameters{covers, most}), W(), H());
+    }
+    void scratches(const Material::Impl::Generator& gen, const Prepared::Generator& p, uint64_t to, bool neutral) {
         // (generators.cpp's DrawScratches)
         const ScratchSet set = ScratchesOf(data.seed, p.amount, N(), texel);
         r.clear(kClear, part, to, N());
         r.barrier();
-        r.items("scratches", spirv(p.shader), With(partFor(p.shader), ScratchParameters{to, set.stream, set.sweep, set.candidates, neutral}), set.candidates, 16);
+        r.items("scratches", spirv(p.shader), With(partFor(p.shader), ScratchParameters{to, set.stream, set.sweep, gen.width, set.candidates, neutral}), set.candidates, 16);
+        keepCover("scratches' cover", to, 1024);
     }
     void branches(const Prepared::Generator& p, uint64_t to, uint64_t covers, bool neutral) {
         // (generators.cpp's DrawBranches)
@@ -836,7 +842,7 @@ private:
                 r.barrier();
             }
         }
-        r.texels("branches' cover", kBranch_covered, with(CoveredParameters{covers}), W(), H());
+        keepCover("branches' cover", covers, 2048);
     }
     void flecks(const Material::Impl::Generator& gen, const Prepared::Generator& p, uint64_t to, bool neutral, bool still) {
         const Vec3 d = still ? Vec3{} : Normalised(DirectionOf(gen, in.options));
@@ -844,6 +850,7 @@ private:
         r.clear(kClear, part, to, N());
         r.barrier();
         r.texels("flecks", spirv(p.shader), With(partFor(p.shader), FleckParameters{to, kind, neutral}), W(), H());
+        keepCover("flecks' cover", to, 1024);
     }
     // The texels inside their faces in buckets, with a value each (0: their numbers).
     Cloud texelGrid(float radius, uint64_t values, bool normals) {

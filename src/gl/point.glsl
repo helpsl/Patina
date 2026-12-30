@@ -1,4 +1,4 @@
-// A point on a texel, as deep as its value, for the depth test to keep the most (gl/scratches.frag).
+// A point on a texel, as deep as its value, for the depth test to keep the most (gl/point.frag).
 flat out float vDepth;
 void NoPoint() {
     gl_PointSize = 1.0;

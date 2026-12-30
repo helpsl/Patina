@@ -5,15 +5,10 @@
 #include "expr.glsl"
 #include "fleck_kind.glsl"
 REF(FleckKindRef, FleckKind);
-// Flecks (flecks.glsl), the most over a texel kept.
+// Flecks (flecks.glsl), what they cover of a texel added up.
 TEXELS
-float Density(uint idx) {
-    Here(idx);
-    cNeutral = push.by.neutral != 0;
-    Noises();
-    return expression_();
-}
-void Cover(uint idx, float v) { atomicMax(U1(push.by.covered).v[idx], floatBitsToUint(v)); }
+#include "density.glsl"
+void Cover(uint idx, uint covers) { atomicAdd(U1(push.by.covers).v[idx], covers); }
 #include "flecks.glsl"
 void main() {
     const uvec2 at = TexelHere();

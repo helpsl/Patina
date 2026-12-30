@@ -32,11 +32,11 @@ struct Expr::Program {
     std::vector<int> args;
 
     int add(const Node& n) {
-        int slots[8];
-        for (size_t i = 0; i < n.args.size(); ++i)
-            slots[i] = add(*n.args[i]);
+        std::vector<int> slots;
+        for (const auto& arg : n.args)
+            slots.push_back(add(*arg));
         Step s{n.kind, n.fn, n.size, static_cast<uint8_t>(n.args.size()), n.index, static_cast<int>(args.size()), n.value};
-        args.insert(args.end(), slots, slots + n.args.size());
+        args.insert(args.end(), slots.begin(), slots.end());
         steps.push_back(s);
         return static_cast<int>(steps.size()) - 1;
     }

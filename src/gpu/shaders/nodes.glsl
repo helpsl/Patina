@@ -43,7 +43,7 @@ float noise_(const vec3 p, const float frequency, const float octaves, const uin
 float wave_(const vec3 p, const float fx, const float fy, const float fz) { return WaveAt(p, vec3(fx, fy, fz), cNormal, cTexel); }
 float inside_(const float d, const float rate) { return EdgeOver(d, rate, cTexel); }
 float line_(const float d, const float width, const float rate) { return LineOver(d, width, rate, cTexel); }
-vec2 specks_(const float cell, const float density, const uint64_t salt) { return Specks(cPosition, cell, density, P.seed ^ salt); }
+vec2 specks_(const float cell, const float density, const uint64_t salt) { return Specks(cPosition, cell, density, P.seed ^ salt, cNormal, cTexel); }
 float rand_(const float x, const uint64_t salt) { return RandAt(x, Mix64(salt)); }
 vec3 layers_(const float z, const float thickness, const float vary, const uint64_t salt) { return LayerAt(z, thickness, vary, Mix64(salt)); }
 Grain grains_(const vec3 p, const float size, const uint64_t salt, const float start, const vec3 speed, const float facet) {

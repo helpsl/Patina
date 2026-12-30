@@ -19,20 +19,22 @@
     {"type": "value", "name": "cellAt", "expression": "grainPoint(bent, $size, 225, 0.5)"},
     {"type": "value", "name": "inCell", "expression": "bent + $size * vec(cell.z, 1 - cell.z, rand(cell.z * 9973, 226))"},
     {"type": "value", "name": "plate", "expression": "grains(inCell, 0.36 * $size, 227, 0.8)"},
+    {"type": "value", "name": "cellEdge", "expression": "grainEdge(bent, $size, 225, 0.5)"},
+    {"type": "value", "name": "plateEdge", "expression": "grainEdge(inCell, 0.36 * $size, 227, 0.8)"},
     {"type": "value", "name": "plateAt", "expression": "grainPoint(inCell, 0.36 * $size, 227, 0.8)"},
     {"type": "value", "name": "loose", "expression": "noise(bent - plateAt, 0.9 / $size, 2, 228) + 0.14 * (rand(plate.z * 9973, 229) - 0.5) - 0.74 + 0.46 * $missing"},
     {"type": "value", "name": "fallen", "expression": "0.35 * smooth(-0.0505, -0.0495, loose) + 0.65 * smooth(-0.0005, 0.0005, loose)"},
-    {"type": "value", "name": "near", "expression": "min(cell.x, plate.x)"},
+    {"type": "value", "name": "near", "expression": "min(cellEdge, plateEdge)"},
     {"type": "value", "name": "lip", "expression": "(1 - smooth(0, 0.8 * $depth, near)) * (1 - smooth(0.02, 0.07, loose))"},
     {"type": "value", "name": "behind", "expression": "noise(place, 14 / $size, 5, 230) - 0.5"},
     {"type": "value", "name": "open", "expression": "smooth(0.38, 0.62, noise(place, 2.3 / $size, 3, 231) + 0.25 * (rand(cell.z * 9973, 232) - 0.5))"},
-    {"type": "value", "name": "gap", "expression": "min(cell.x - 0.5 * $cracks * $width * open, plate.x - 0.22 * $cracks * $width * open * smooth(0.4, 0.5, rand(cell.z * 9973, 233)))"},
+    {"type": "value", "name": "gap", "expression": "min(cellEdge - 0.5 * $cracks * $width * open, plateEdge - 0.22 * $cracks * $width * open * smooth(0.4, 0.5, rand(cell.z * 9973, 233)))"},
     {"type": "value", "name": "lean", "expression": "0.05 * dot(cellAt, vec(rand(cell.z * 9973, 234), rand(cell.z * 9973, 235), rand(cell.z * 9973, 236)) - 0.5)"}
   ],
   "outputs": {
     "there": "1 - smooth(0, 0.35, fallen)",
-    "height": "mix(lean - 0.2 * $depth * open * (1 - smooth(0, 0.035 * $size, cell.x)), 0 - $depth * fallen * (1 - 0.8 * lip) + 0.9 * $depth * behind, smooth(0, 0.35, fallen))",
-    "crack": "(1 - smooth(-0.0002, 0.0006, gap)) * smooth(0.01, 0.08, open * $cracks) * (1 - smooth(0, 0.35, fallen))",
+    "height": "mix(lean - 0.2 * $depth * open * (1 - smooth(0, 0.035 * $size, cellEdge)), 0 - $depth * fallen * (1 - 0.8 * lip) + 0.9 * $depth * behind, smooth(0, 0.35, fallen))",
+    "crack": "inside(0.0002 - gap, 1) * smooth(0.01, 0.08, open * $cracks) * (1 - smooth(0, 0.35, fallen))",
     "rim": "lip * smooth(0, 0.35, fallen)",
     "tone": "rand(cell.z * 9973, 237)"
   }

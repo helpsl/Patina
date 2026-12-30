@@ -2,13 +2,13 @@
 #extension GL_GOOGLE_include_directive : require
 #define PARAMETERS CoveredParameters
 #include "common.glsl"
-#include "branch_covered.glsl"
-// What branch_draw.comp added up, as a map.
+#include "covered.glsl"
+// What was added up of pieces (piece.glsl), as a map.
 TEXELS
 void main() {
     const uvec2 at = TexelHere();
     if (at.x >= P.width || at.y >= P.height2)
         return;
     const uint idx = at.y * P.width + at.x;
-    F1(push.by.covers).v[idx] = Covered(U1(push.by.covers).v[idx]);
+    F1(push.by.covers).v[idx] = Covered(U1(push.by.covers).v[idx], push.by.most);
 }

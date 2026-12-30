@@ -17,7 +17,7 @@
     "warp": "(vec(noise(stock, 9, 3, 1), noise(stock, 9, 3, 2), noise(stock, 9, 3, 3)) - 0.5) * 0.09",
     "k": "grains(stock + warp, 0.13, 4, 1.4, 1, 0.75, 0.6, 0.8)",
     "piece": "rand(k.z * 9973, 5)",
-    "seam": "1 - smooth(0.0006, 0.0026, k.x)",
+    "seam": "1 - smooth(0.0006, 0.0026, grainEdge(stock + warp, 0.13, 4, 1.4, 1, 0.75, 0.6, 0.8))",
     "k2": "grains(stock + 0.35 * warp, 0.031, 6, 1.6, 1, 0.7, 0.55, 0.9)",
     "small": "1 - smooth(0.007, 0.0085, k2.y)",
     "b": "grains(stock, 0.006, 7, 0.5)",

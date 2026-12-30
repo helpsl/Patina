@@ -52,8 +52,9 @@ std::vector<Vec3> RaysOf(const Vec3& direction, bool aroundNormal, float cone, i
 // centimetres long, mostly one way (a hand's sweep). `amount` scales how many
 // there are; `density` (0..1, over the maps, at the stroke's start) how many
 // of those are kept. `context` carries the parameters and the seed.
+// `width`: a deep one's in the middle, metres, each covering texels by the area.
 void DrawScratches(const SurfaceMaps& surface, const Atlas& atlas, float amount, const Expr& density,
-                   ExprContext context, std::vector<float>& out);
+                   float width, ExprContext context, std::vector<float>& out);
 
 // How open each texel is toward a direction (scene space, normalised): the
 // share of `rays` spread evenly over a cone of half angle `cone` (degrees)

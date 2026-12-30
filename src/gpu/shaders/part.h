@@ -124,8 +124,13 @@ struct GutterParameters {
     uint64_t first, second;   // the maps, float a texel (second 0: none)
     uint ring;                // 0: which texels are set to begin with
 };
-struct ScratchParameters { uint64_t deepest, stream; float sweep; uint count, neutral; };   // deepest: float a texel, cleared
-struct FleckParameters { uint64_t covered, kind; uint neutral; };                           // covered: float a texel, cleared; FleckKind
+struct ScratchParameters {
+    uint64_t covers;          // uint a texel, cleared: how much of it they cover, by their depth, in 1024ths
+    uint64_t stream;
+    float sweep, width;       // (width: metres)
+    uint count, neutral;
+};
+struct FleckParameters { uint64_t covers, kind; uint neutral; };                            // covers: uint a texel, cleared, in 1024ths; FleckKind
 struct FlowParameters {
     uint64_t kind;            // FlowKind
     uint64_t ends, points;    // TexelPoint, with their numbers
@@ -175,4 +180,4 @@ struct BranchParameters {
     uint trees, first, count;
     uint neutral;             // the maps with the placement neutral
 };
-struct CoveredParameters { uint64_t covers; };                  // BranchParameters' covers; then a float each in its place
+struct CoveredParameters { uint64_t covers; uint most; };      // what is added up of pieces, in 1024ths; then a float each in its place, none over `most`

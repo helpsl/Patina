@@ -94,6 +94,7 @@
     {
       "type": "scratches",
       "name": "scratch",
+      "width": 0.0005,
       "description": "thickest where hands rest and along the edges",
       "amount": "$scratches",
       "density": "0.125 + 0.9 * contact + 0.25 * smooth(0.08, 0.3, convex)"
@@ -311,15 +312,15 @@
       "description": "deep scratches through to the metal, most where hands are",
       "albedo": {
         "to": "$metal * 0.9",
-        "mask": "smooth(0.55, 0.95, sc) * 0.6 * (0.3 + hand)"
+        "mask": "0.29 * sc * pow(smooth(0.0, 0.5, hand + edgeMask), 2) * 0.6 * (0.3 + hand)"
       },
       "roughness": {
         "to": "$metalRoughness",
-        "mask": "smooth(0.55, 0.95, sc) * 0.6 * (0.3 + hand)"
+        "mask": "0.29 * sc * pow(smooth(0.0, 0.5, hand + edgeMask), 2) * 0.6 * (0.3 + hand)"
       },
       "metalness": {
         "to": 1,
-        "mask": "smooth(0.55, 0.95, sc) * 0.6 * (0.3 + hand)"
+        "mask": "0.29 * sc * pow(smooth(0.0, 0.5, hand + edgeMask), 2) * 0.6 * (0.3 + hand)"
       }
     },
     {

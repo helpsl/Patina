@@ -58,10 +58,25 @@ SHARED float LineOver(float d, float width, float rate, float texel) {
     const float across = TexelAcross(rate, texel), from = max(d - 0.5f * width, -0.5f * across), to = min(d + 0.5f * width, 0.5f * across);
     return Clamp01(Div(to - from, across));
 }
+// A round spot, 1 to `inner` from its middle and falling to 0 at `outer`, as the texels show it: spread over them where they
+// are too coarse for its edge, and as much fainter, so that it adds up to the same.
+SHARED float SpotArea(float inner, float wide) { return inner * inner + inner * wide + 0.3f * wide * wide; }
+SHARED float SpotOver(float d, float inner, float outer, float texel) {
+    const float wide = max(outer - inner, 1.5f * texel), middle = 0.5f * (inner + outer), from = max(0.0f, middle - 0.5f * wide), to = middle + 0.5f * wide;
+    return d >= to ? 0.0f : Div(SpotArea(inner, outer - inner), SpotArea(from, to - from)) * (1.0f - Smooth(from, to, d));
+}
+// It where a surface cuts a ball, `high` off its middle.
+SHARED float BallOver(float d, float high, float inner, float outer, float texel) {
+    if (high >= outer)
+        return 0.0f;
+    return (1.0f - Smooth(inner, outer, high)) *
+           SpotOver(d, Root(max(0.0f, inner * inner - high * high)), Root(outer * outer - high * high), texel);
+}
 // Scattered chips: in each cell of a 3D grid, with chance `density`, a chip of random size at a random point. How deep
-// into the nearest chip p is, 0..1, and whether it is a big one, through to the metal.
-SHARED vec2 Specks(vec3 p, float cell, float density, uint64_t seed) {
+// into the nearest chip p is, 0..1, and whether it is a big one, through to the metal. n: the surface's normal there.
+SHARED vec2 Specks(vec3 p, float cell, float density, uint64_t seed, vec3 n, float texel) {
     const vec3 u = Div3(p, cell), f = floor(u), r = u - f;   // in cells, from the cell's corner
+    const float fine = min(0.8f, Div(texel, cell));          // (so none reaches past the cells beside)
     const int cx = int(f.x), cy = int(f.y), cz = int(f.z);
     vec2 best = vec2(0.0f, 0.0f);
     for (int z = -1; z <= 1; ++z) {
@@ -73,11 +88,12 @@ SHARED vec2 Specks(vec3 p, float cell, float density, uint64_t seed) {
                 if (Unit(Mix64(state)) > density)
                     continue;
                 const vec3 at = vec3(float(x) + Unit(Mix64(Plus(state, 1))), float(y) + Unit(Mix64(Plus(state, 2))), float(z) + Unit(Mix64(Plus(state, 3))));
-                const float size = Unit(Mix64(Plus(state, 4)));
-                const float d = Div(Length(r - at), 0.06f + 0.3f * size * size * size);
-                const float v = 1.0f - Smooth(0.75f, 1.0f, d);
+                const float size = Unit(Mix64(Plus(state, 4))), radius = 0.06f + 0.3f * size * size * size;
+                const vec3 off = r - at;
+                const float high = abs(Dot(off, n)), d = Root(max(0.0f, Dot(off, off) - high * high));
+                const float v = BallOver(d, high, 0.75f * radius, radius, fine);
                 if (v > best.x)
-                    best = vec2(v, size > 0.7f ? 1.0f - Smooth(0.2f, 0.6f, d) : 0.0f);
+                    best = vec2(v, size > 0.7f ? BallOver(d, high, 0.2f * radius, 0.6f * radius, fine) : 0.0f);
             }
         }
     }

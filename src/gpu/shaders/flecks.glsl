@@ -1,24 +1,38 @@
 // The flecks that start on a texel, one text for C++ (generators.cpp) and Vulkan (flecks.comp), over what each has of
 // the texels: AtlasWidth, AtlasHeight, TexelSize, ChartOf, InsideFace, ChartScale, PositionOf, NormalOf, Density, and
-// Cover, which keeps the most over a texel.
+// Cover, which adds up what they cover of a texel, in 1024ths.
 
+// An ellipse, `r` across and `ra` along `way` (texels), and how much it covers of the square from (x, y) off its middle to
+// (x + 1, y + 1): the length of it above each point along x, cut to the square, added up over the four points of Gauss's
+// rule. So one far finer than a texel is there, as faintly as it is small.
+float ChordOver(float x, float y, float r, float ra, float lean, float broad) {
+    const float along = Div(x, ra), middle = Div(lean * x, broad), half_ = Div(r * Root(max(0.0f, broad - along * along)), broad);
+    return max(0.0f, min(middle + half_, y + 1.0f) - max(middle - half_, y));
+}
+float EllipseOver(float x, float y, float r, float ra, vec2 way) {
+    const float thin = Div(r, ra), by = thin * thin;
+    const float broad = way.y * way.y * by + way.x * way.x, lean = way.x * way.y * (1.0f - by);
+    const float side = Root(broad) * ra, from = max(x, -side), to = min(x + 1.0f, side);
+    if (!(to > from))
+        return 0.0f;
+    const float middle = 0.5f * (from + to), out_ = 0.5f * (to - from), a = 0.3399810436f * out_, b = 0.8611363116f * out_;
+    return out_ * (0.6521451549f * (ChordOver(middle - a, y, r, ra, lean, broad) + ChordOver(middle + a, y, r, ra, lean, broad)) +
+                   0.3478548451f * (ChordOver(middle - b, y, r, ra, lean, broad) + ChordOver(middle + b, y, r, ra, lean, broad)));
+}
 // A disc of radius r (texels), or an ellipse drawn out along `way` from its start at (x, y); clipped to its chart.
 void Disc(int chart, float x, float y, float r, vec2 way, float stretch) {
-    const float ra = r * stretch, reach = ra + 1.0f;
-    const float mx = x + way.x * (ra - r), my = y + way.y * (ra - r);
-    const int x0 = int(max(0.0f, floor(mx - reach))), x1 = int(min(float(AtlasWidth()) - 1.0f, -floor(-(mx + reach))));
-    const int y0 = int(max(0.0f, floor(my - reach))), y1 = int(min(float(AtlasHeight()) - 1.0f, -floor(-(my + reach))));
+    const float ra = r * stretch, mx = x + way.x * (ra - r), my = y + way.y * (ra - r);
+    const int x0 = int(max(0.0f, floor(mx - ra))), x1 = int(min(float(AtlasWidth()) - 1.0f, floor(mx + ra)));
+    const int y0 = int(max(0.0f, floor(my - ra))), y1 = int(min(float(AtlasHeight()) - 1.0f, floor(my + ra)));
     const bool round = way.x == 0.0f && way.y == 0.0f;
     for (int ty = y0; ty <= y1; ++ty)
         for (int tx = x0; tx <= x1; ++tx) {
             const uint j = uint(ty) * AtlasWidth() + uint(tx);
             if (ChartOf(j) != chart)
                 continue;
-            const float dx = float(tx) + 0.5f - mx, dy = float(ty) + 0.5f - my;
-            const float along = Div(round ? dx : dx * way.x + dy * way.y, ra), across = Div(round ? dy : dy * way.x - dx * way.y, r);
-            const float v = Clamp01((1.0f - Root(along * along + across * across)) * r + 0.5f);
-            if (v > 0.0f)
-                Cover(j, v);
+            const uint covers = uint(min(1.0f, EllipseOver(float(tx) - mx, float(ty) - my, r, ra, round ? vec2(1.0f, 0.0f) : way)) * 1024.0f + 0.5f);
+            if (covers != 0u)
+                Cover(j, covers);
         }
 }
 // How the solid goes on from a texel to the next along the atlas (`by` texels on; `at` of `size` along it).
@@ -75,7 +89,7 @@ void Flecks(uint idx, uint64_t partSeed, FleckKind kind) {
             const float s0 = Unit(Mix64(draws)), s1 = Unit(Mix64(draws + uint64_t(1))), s2 = Unit(Mix64(draws + uint64_t(2)));
             const float along = smeared ? stretch * (1.3f + s0) : (s0 - 0.5f) * 5.0f, across = (s1 - 0.5f) * (smeared ? 1.5f : 5.0f);
             const float ax = smeared ? way.x : 1.0f, ay = smeared ? way.y : 0.0f;
-            Disc(chart, x + (ax * along - ay * across) * radius, y + (ay * along + ax * across) * radius, max(0.5f, radius * (0.15f + 0.25f * s2)),
+            Disc(chart, x + (ax * along - ay * across) * radius, y + (ay * along + ax * across) * radius, radius * (0.15f + 0.25f * s2),
                  vec2(0.0f, 0.0f), 1.0f);
         }
     }

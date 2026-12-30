@@ -1,0 +1,7 @@
+{"name": "specked", "description": "Flecks and chips far finer than a texel, and wider, smeared and not.",
+ "stages": [
+  {"type": "flecks", "name": "dots", "amount": 40, "size": [0.0001, 0.0006]},
+  {"type": "flecks", "name": "splashes", "amount": 0.3, "density": "0.3 + 0.7 * convex", "size": [0.001, 0.006], "smear": 0.7, "direction": [1, 0.4, 0.6]},
+  {"type": "value", "name": "fine, fineBig", "expression": "specks(0.0012, 0.4, 5)"},
+  {"type": "value", "name": "chip, chipBig", "expression": "specks(0.012, 0.3, 6)"},
+  {"type": "layer", "name": "base", "albedo": "vec(0.2, 0.25, 0.3) + 0.5 * dots + 0.2 * fineBig", "roughness": "0.2 + 0.4 * splashes + 0.4 * fine", "metalness": "0.5 * chip + 0.5 * chipBig", "height": "0 - 0.0005 * chip"}]}

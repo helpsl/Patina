@@ -304,7 +304,7 @@ using detail::Sha256;
 // faster on 6 cores; the low bits differ, and a cell counted twice through a shared hash key now counts once)
 // bake 5 (2026-12-29): the whole bake in float with the shaders' own text, so the CPU and Vulkan give the same bytes; the
 // fill reads halves on the CPU too; tape_wrap's shades by rand()
-constexpr const char* kBakeVersion = "patina bake 5";
+constexpr const char* kBakeVersion = "patina bake 6";
 
 // A name's hash, the same on every platform (std::hash isn't): the look's seeds.
 uint64_t NameHash(const std::string& name) {

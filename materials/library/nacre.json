@@ -18,8 +18,7 @@
     "s": "layers(stock.z + lift, $sheet, 0.5, 3)",
     "line": "1 - smooth(0.04, 0.22, s.y)",
     "steep": "1 - smooth(0.85, 1, abs(stockNormal.z))",
-    "tablet": "grains(vec(stock.x, stock.y, s.x * 0.05), 0.0011, 4, 0.4)",
-    "join": "1 - smooth(0.00003, 0.00016, tablet.x)",
+    "join": "line(grainEdge(vec(stock.x, stock.y, s.x * 0.05), 0.0011, 4, 0.4), 0.00019, 1)",
     "turn": "noise(vec(stock.x * 0.4, stock.y * 0.4, stock.z + lift), 130, 2, 5)",
     "hand": "contact * $contact"
   },

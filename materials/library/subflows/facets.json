@@ -19,6 +19,8 @@
     {"type": "value", "name": "largeAt", "expression": "grainPoint(bent, $size, 205, 0.7, 1, 0.7, 0.45, 1)"},
     {"type": "value", "name": "bentSmall", "expression": "bent + $size * vec(large.z, 0.5 - large.z, rand(large.z * 9973, 206))"},
     {"type": "value", "name": "little", "expression": "grains(bentSmall, $small, 207, 0.9, 1, 0.75, 0.4, 1)"},
+    {"type": "value", "name": "largeEdge", "expression": "grainEdge(bent, $size, 205, 0.7, 1, 0.7, 0.45, 1)"},
+    {"type": "value", "name": "littleEdge", "expression": "grainEdge(bentSmall, $small, 207, 0.9, 1, 0.75, 0.4, 1)"},
     {"type": "value", "name": "littleAt", "expression": "grainPoint(bentSmall, $small, 207, 0.9, 1, 0.75, 0.4, 1)"},
     {"type": "value", "name": "broken", "expression": "smooth(0.25, 0.75, rand(large.z * 9973, 208) + 0.8 * swell.x)"},
     {"type": "value", "name": "rise", "expression": "$lean * (0.8 * largeAt.x - 0.35 * large.y + broken * (0.75 * littleAt.x - 0.4 * little.y))"},
@@ -29,12 +31,12 @@
     {"type": "value", "name": "open", "expression": "$cracks * $width * smooth(0.42, 0.68, along)"},
     {"type": "value", "name": "opener", "expression": "$cracks * $width * smooth(0.58, 0.34, along)"},
     {"type": "value", "name": "seam", "expression": "$cracks * $width * 0.6 * smooth(0.5, 0.62, along) * smooth(0.45, 0.55, rand(large.z * 9973, 212))"},
-    {"type": "value", "name": "gap", "expression": "min(min(one.y, 1 - one.y) * one.z - 0.5 * open, min(two.y, 1 - two.y) * two.z - 0.5 * opener, large.x - 0.5 * seam)"}
+    {"type": "value", "name": "gap", "expression": "min(min(one.y, 1 - one.y) * one.z - 0.5 * open, min(two.y, 1 - two.y) * two.z - 0.5 * opener, largeEdge - 0.5 * seam)"}
   ],
   "outputs": {
     "height": "rise",
     "tone": "0.55 * rand(large.z * 9973, 213) + 0.45 * mix(0.5, rand(little.z * 9973, 214), broken)",
-    "crack": "(1 - smooth(-0.0002, 0.0004, gap)) * smooth(0, 0.3 * $width, max(open, opener, seam))",
-    "edge": "1 - smooth(0, 0.12 * $small, min(large.x, mix(large.x, little.x, broken)))"
+    "crack": "inside(0.0001 - gap, 1) * smooth(0, 0.3 * $width, max(open, opener, seam))",
+    "edge": "1 - smooth(0, 0.12 * $small, min(largeEdge, mix(largeEdge, littleEdge, broken)))"
   }
 }

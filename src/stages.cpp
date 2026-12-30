@@ -28,6 +28,7 @@ template <class V>
 void Fields(V& v, stage::Scratches& s) {
     v.expression("amount", s.amount, "how many, 1 as usual: of the parameters only");
     v.expression("density", s.density, "where, 0 to 1");
+    v.number("width", s.width, 0.00001f, 0.01f, "of a deep one in its middle, metres: finer than a texel it is as faint as it covers little");
 }
 template <class V>
 void Fields(V& v, stage::Exposure& s) {
@@ -72,7 +73,7 @@ void Fields(V& v, stage::Branches& s) {
     v.integer("twigs", s.twigs, 0, 16, "twigs of each branch");
     v.number("side", s.side, 0, 1, "how long a branch is, of what is left of what it leaves");
     v.number("angle", s.angle, 0, 180, "a branch leaves at, degrees");
-    v.number("width", s.width, 0, 0.05f, "of a stem where it starts, metres; 0: a texel");
+    v.number("width", s.width, 0.00001f, 0.05f, "of a stem where it starts, metres");
     v.number("wander", s.wander, 0, 6, "how much they bend, and differ: 0 for a feather's, 1 or more for a root's");
     v.number("jagged", s.jagged, 0, 2, "how far they stray from their line, at every scale: 0 for smooth curves");
     v.number("spread", s.spread, 0, 1, "how unevenly they set out; 1: any way");

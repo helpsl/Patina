@@ -40,6 +40,7 @@ struct Channel {
 // Those that draw a map, called what the stage is.
 struct Scratches {
     std::string amount = "1", density = "1";
+    float width = 0.0002f;   // metres
 };
 struct Exposure {
     Direction direction;
@@ -66,7 +67,7 @@ struct Branches {   // (how early each texel is reached: 1 where a stem starts, 
     Direction direction = {};   // (not given: away from the source)
     float shortest = 0.01f, longest = 0.03f, angle = 60;
     int splits = 6, twigs = 3;
-    float width = 0, wander = 0.5f, spread = 0.1f, side = 0.5f, jagged = 0.5f, follow = 0.7f;
+    float width = 0.0003f, wander = 0.5f, spread = 0.1f, side = 0.5f, jagged = 0.5f, follow = 0.7f;
 };
 struct Blur {
     std::string source;

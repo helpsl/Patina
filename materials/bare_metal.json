@@ -15,6 +15,7 @@
     {
       "type": "scratches",
       "name": "scratch",
+      "width": 0.0005,
       "amount": "$scratches",
       "density": "0.2 + 0.9 * contact + 0.3 * smooth(0.08, 0.3, convex)"
     }

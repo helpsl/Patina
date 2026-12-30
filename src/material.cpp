@@ -152,6 +152,7 @@ Material::Impl Build(const json::Value& given) {
                 return e;
             };
             if (const auto* d = std::get_if<stage::Scratches>(&s.does)) {
+                gen.width = d->width;
                 gen.amount = expression("amount", d->amount, false), gen.density = expression("density", d->density, true);
             } else if (const auto* d = std::get_if<stage::Flecks>(&s.does)) {
                 gen.amount = expression("amount", d->amount, false), gen.density = expression("density", d->density, true);

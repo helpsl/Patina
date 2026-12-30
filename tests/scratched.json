@@ -1,0 +1,6 @@
+{"name": "scratched", "description": "Scratches of a width, far finer than a texel and wider.",
+ "stages": [
+  {"type": "scratches", "name": "hair", "amount": 3, "width": 0.00008},
+  {"type": "scratches", "name": "deep", "amount": 0.4, "density": "0.3 + 0.7 * convex", "width": 0.003},
+  {"type": "scratches", "name": "old", "amount": 0.3, "density": "deep"},
+  {"type": "layer", "name": "base", "albedo": "vec(0.2, 0.25, 0.3) + 0.5 * hair", "roughness": "0.4 + 0.5 * deep", "metalness": "0.5 * old", "height": "0 - 0.0005 * deep"}]}

@@ -461,32 +461,51 @@ private:
         const size_t rows = (size_t(set_.candidates) + kListWidth - 1) / kListWidth;
         if (rows > size_t(g.maxSize) || set_.candidates > 1u << 24)
             throw Failed(std::format("{} scratches", set_.candidates));
-        Texture map = image(R32F, W, H), depth = image(DEPTH_COMPONENT32F, W, H), from, rest, counts;
-        const float none[4] = {0, 0, 0, 0};
+        Texture from, rest, counts;
         if (set_.candidates) {
             const int h = static_cast<int>(rows);
-            from = image(RGBA32F, kListWidth, h), rest = image(RG32F, kListWidth, h), counts = image(RG32UI, kListWidth, h);
+            from = image(RGBA32F, kListWidth, h), rest = image(RG32F, kListWidth, h), counts = image(R32UI, kListWidth, h);
             useDensity(s, neutral, {{"scratches.glsl"}, {"gl/strokes.frag"}});
             set("uStrokes", set_.candidates), set("uStream", set_.stream), set("uSweep", set_.sweep);
             into({from, rest, counts});
             coverAll(from, 64);
         }
-        into({map}, &depth);
-        g.DepthMask(1);
-        g.ClearBufferfv(COLOR, 0, none), g.ClearBufferfv(DEPTH, 0, none);
+        float scale = 0;
+        for (const Atlas::Chart& c : in.atlas.charts)
+            scale = std::max(scale, c.scale);
+        const int pieces = static_cast<int>(0.0391f / texels.texel * scale * 0.5f) + 2;   // (the longest)
+        Texture covers = noCover();
         if (set_.candidates) {
-            float scale = 0;
-            for (const Atlas::Chart& c : in.atlas.charts)
-                scale = std::max(scale, c.scale);
-            const int steps = static_cast<int>(0.0391f / texels.texel * scale * 2) + 3;   // (the longest, and the ends)
-            use(g.program("", texts({{"gl/scratches.vert"}}), {{"gl/scratches.frag"}}));
-            set("tFrom", from), set("tRest", rest), set("tSteps", counts);
-            g.Enable(DEPTH_TEST), g.DepthFunc(GREATER);
-            g.DrawArraysInstanced(POINTS, 0, steps, static_cast<int>(set_.candidates));
-            g.Disable(DEPTH_TEST);
+            use(g.program("#define COVERS\n", texts({{"gl/scratches.vert"}}), texts({{"gl/piece.frag"}})));
+            set("tFrom", from), set("tRest", rest), set("tPieces", counts), set("uWidth", s.generator->width);
+            addUp(covers, 6 * pieces, set_.candidates);
         }
-        keep(s.map, neutral);
-        drop(map), drop(depth), drop(from), drop(rest), drop(counts);
+        keepCover(covers, 1024, s.map, neutral);
+        drop(from), drop(rest), drop(counts);
+    }
+
+    // What pieces cover of each texel (gl/piece.frag), added up and then kept as a map, to `most` 1024ths.
+    Texture noCover() {
+        const Texture covers = image(R16F, W, H);
+        const float none[4] = {0, 0, 0, 0};
+        into({covers});
+        g.ClearBufferfv(COLOR, 0, none);
+        return covers;
+    }
+    void addUp(const Texture& covers, int vertices, uint32_t many) {
+        into({covers});
+        g.Enable(BLEND), g.BlendFunc(ONE, ONE);
+        g.DrawArraysInstanced(TRIANGLES, 0, vertices, static_cast<int>(many));
+        g.Disable(BLEND);
+    }
+    void keepCover(Texture& covers, uint32_t most, int to, bool neutral) {
+        Texture map = image(R32F, W, H);
+        use("", {{"gl/covered.frag"}});
+        set("tSum", covers), set("uMostCover", most);
+        into({map});
+        coverAll(map);
+        keep(to, neutral);
+        drop(map), drop(covers);
     }
 
     void branches(const PlannedStage& s, bool neutral) {
@@ -505,10 +524,7 @@ private:
         clearTo(reached, reachedDepth);
         Texture covers;
         if (kept(s.map + 1, neutral)) {
-            covers = image(R16F, W, H);
-            const float none[4] = {0, 0, 0, 0};
-            into({covers});
-            g.ClearBufferfv(COLOR, 0, none);
+            covers = noCover();
         }
         if (many) {
             Texture which = list(RGB32UI, std::move(strokes)), lines = image(R32F, W, H), linesDepth = image(DEPTH_COMPONENT32F, W, H);
@@ -580,7 +596,7 @@ private:
                     told(part), set("tList", which), set("tSteps", steps), set("uEnd", part.first + part.count);
                     into({free});
                     rowsOf(part);
-                    use(g.program("", texts({{"gl/branch_line.vert"}}), {{"gl/scratches.frag"}}));
+                    use(g.program("", texts({{"gl/branch_line.vert"}}), {{"gl/point.frag"}}));
                     told(part), set("tSteps", free);
                     into({lines}, &linesDepth);
                     earliest(POINTS, part.steps + 1, part);
@@ -593,7 +609,7 @@ private:
                 });
                 each([&](const BranchRun& part) {
                     const auto pieces = [&](const char* defines) {
-                        use(g.program(defines, texts({{"gl/branch_piece.vert"}}), texts({{"gl/branch_piece.frag"}})));
+                        use(g.program(defines, texts({{"gl/branch_piece.vert"}}), texts({{"gl/piece.frag"}})));
                         told(part), set("tSteps", steps), set("uWidth", kind.width);
                     };
                     const int vertices = 6 * (part.steps + 1);
@@ -603,10 +619,7 @@ private:
                     if (!covers.id)
                         return;
                     pieces("#define COVERS\n");
-                    into({covers});
-                    g.Enable(BLEND), g.BlendFunc(ONE, ONE);
-                    g.DrawArraysInstanced(TRIANGLES, 0, vertices, static_cast<int>(part.count));
-                    g.Disable(BLEND);
+                    addUp(covers, vertices, part.count);
                 });
             }
             for (Texture* t : {&which, &lines, &linesDepth, &listed.from, &listed.rest, &listed.whole, &free, &steps, &nodes, &flaws, &speeds})
@@ -614,15 +627,8 @@ private:
         }
         into({reached});
         keep(s.map, neutral);
-        if (covers.id) {
-            Texture map = image(R32F, W, H);
-            use("", {{"gl/branch_covered.frag"}});
-            set("tSum", covers);
-            into({map});
-            coverAll(map);
-            keep(s.map + 1, neutral);
-            drop(map), drop(covers);
-        }
+        if (covers.id)
+            keepCover(covers, 2048, s.map + 1, neutral);
         drop(reached), drop(reachedDepth);
     }
     // The branches' strokes, worked out (gl/branch_list.glsl).

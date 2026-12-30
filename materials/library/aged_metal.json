@@ -23,10 +23,11 @@
     {
       "type": "scratches",
       "name": "scratch",
+      "width": 0.0005,
       "amount": "2.2 * $scratches",
       "density": "0.08 + 0.85 * smooth(0.47, 0.6, fbm(16, 2, 30)) + 0.6 * smooth(0.05, 0.5, contact * $contact)"
     },
-    {"type": "blur", "name": "scratchSoft", "source": "smooth(0.3, 0.7, scratch)", "radius": 0.0006},
+    {"type": "blur", "name": "scratchSoft", "source": "0.85 * scratch", "radius": 0.0006},
     {
       "type": "flecks",
       "name": "dentSeed",

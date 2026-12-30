@@ -2,7 +2,7 @@
   "name": "titanium_heat",
   "description": "Titanium coloured by heat: a skin of oxide grown thicker where it was hotter, straw, then violet, then blue, in clouds. Rubbed and scratched through to the grey metal. The thicknesses are from general knowledge, not measured.",
   "generators": [
-    {"type": "scratches", "name": "scratch", "amount": "$scratches"}
+    {"type": "scratches", "name": "scratch", "width": 0.0005, "amount": "$scratches"}
   ],
   "params": {
     "metal": [0.61, 0.57, 0.54],
