@@ -381,14 +381,17 @@ float NoiseTexel(const ExprContext& c) { return c.point ? 0.0f : TexelOf(c); }
 
 // In a texture that repeats: how far what is looked up goes on over it (nodes.glsl's).
 bool Tiles(const ExprContext& c) { return c.maps && c.maps->tile.pixels; }
+uint32_t FacingOf(const ExprContext& c) { return static_cast<uint32_t>(c.maps->tile.facing); }
 shared::repeating::Shift ShiftBy(const ExprContext& c, const vec3& u, const vec3& v) {
-    return {u, v, {c.position.x / c.maps->tile.metres, c.position.z / c.maps->tile.metres}};
+    const auto at = shared::repeating::OnTile(c.position, FacingOf(c));
+    return {u, v, {at.x / c.maps->tile.metres, at.y / c.maps->tile.metres}};
 }
 shared::repeating::Shift PartShift(const ExprContext& c, const vec3& scale) {
-    return ShiftBy(c, {c.maps->tile.metres * scale.x, 0, 0}, {0, 0, c.maps->tile.metres * scale.z});
+    return ShiftBy(c, shared::repeating::TileAlong(FacingOf(c)) * c.maps->tile.metres * scale, shared::repeating::TileUp(FacingOf(c)) * c.maps->tile.metres * scale);
 }
 shared::repeating::Shift StockShift(const ExprContext& c) {
-    return ShiftBy(c, StockTurned(*c.stock, {c.maps->tile.metres, 0, 0}) * c.stock->scale, StockTurned(*c.stock, {0, 0, c.maps->tile.metres}) * c.stock->scale);
+    return ShiftBy(c, StockTurned(*c.stock, shared::repeating::TileAlong(FacingOf(c)) * c.maps->tile.metres) * c.stock->scale,
+                   StockTurned(*c.stock, shared::repeating::TileUp(FacingOf(c)) * c.maps->tile.metres) * c.stock->scale);
 }
 
 // grains and grainPoint of the same arguments: one search.

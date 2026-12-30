@@ -20,6 +20,6 @@ std::string PartKey(const PatinaPartDesc& part);
 // The same without the mesh, which counts only by its key and its bounds where the part is posed (patina_mesh_summary).
 std::string PartKeyWith(const PatinaPartDesc& part, const std::string& meshKey, const Box& posedBounds);
 
-std::string RepeatingKey(const SmartBlock& smart, double metres, uint32_t pixels);
+std::string RepeatingKey(const SmartBlock& smart, const PatinaTileDesc& tile, const RepeatingTile& square);
 
 } // namespace patina::detail

@@ -4,7 +4,7 @@ struct PartData {
     uint width, height2, split, samples, maskOn, noiseCount;
     uvec2 seed;
     float texel, wide[3], tile;
-    uint tilePixels, tileMargin, tileImages;
+    uint tilePixels, tileMargin, tileImages, tileFacing;
     float stockTurn[9], stockFrom[3], stockAt[3], stockScale;
 };
 uniform PartData P;

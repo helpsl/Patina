@@ -14,6 +14,7 @@
 
 #include <patina/occluders.hpp>
 
+#include <array>
 #include <cmath>
 #include <numeric>
 #include <optional>
@@ -36,7 +37,7 @@ constexpr float kLongestScratch = 0.04f;
 constexpr const char* kInProduct = "where it is on the tile goes into a product";
 
 struct TileDrift {
-    float by[2][3] = {};            // at the tile's far edge along x, and along z
+    float by[2][3] = {};            // at the tile's far edge along u, and along v
     std::optional<Val> known;       // its value, if that depends on parameters alone
     bool countsCycles = false;      // it is a whole number: floor's, a layer's
     std::string whyNot;             // it can't repeat: why
@@ -56,10 +57,15 @@ struct TileDrift {
     }
 };
 
+// The part's axes that the tile's u and v run along.
+std::array<int, 2> SidesOf(TileFacing facing) {
+    return facing == TileFacing::X ? std::array{2, 1} : facing == TileFacing::Y ? std::array{0, 2} : std::array{0, 1};
+}
+
 class TileRewriter {
 public:
-    TileRewriter(Material::Impl& material, const std::vector<Val>& params, const StockFrame& stock, float tileMetres)
-      : letDrifts(material.letCount), m_material(material), m_params(params), m_stock(stock), m_tileMetres(tileMetres) { }
+    TileRewriter(Material::Impl& material, const std::vector<Val>& params, const StockFrame& stock, float tileMetres, TileFacing facing)
+      : letDrifts(material.letCount), m_material(material), m_params(params), m_stock(stock), m_tileMetres(tileMetres), m_sides(SidesOf(facing)) { }
 
     // Rewrites `e` in place; its value's drift.
     TileDrift rewrite(Expr& e) {
@@ -110,6 +116,7 @@ private:
     const std::vector<Val>& m_params;
     const StockFrame& m_stock;
     float m_tileMetres;
+    std::array<int, 2> m_sides;
     std::shared_ptr<Program> m_to;
     const std::string* m_text = nullptr;
 
@@ -152,7 +159,7 @@ private:
         return add(Node::Param, Node::Smooth, size, {}, static_cast<int>(m_material.params.size()) - 1);
     }
     int positionAlong(int way) {
-        return add(Node::Member, Node::Smooth, 1, {add(Node::Position, Node::Smooth, 3, {})}, way ? 2 : 0);
+        return add(Node::Member, Node::Smooth, 1, {add(Node::Position, Node::Smooth, 3, {})}, m_sides[way]);
     }
     int sizeOf(int slot) const { return m_to->steps[slot].size; }
 
@@ -210,11 +217,15 @@ private:
             return add(c);
         case Node::Const: c.out.known = Val{{static_cast<float>(c.step.value), 0, 0}, 1}; return add(c);
         case Node::Param: c.out.known = m_params[c.step.index]; return add(c);
-        case Node::Position: c.out.by[0][0] = c.out.by[1][2] = m_tileMetres; return add(c);
+        case Node::Position:
+            for (int way = 0; way < 2; ++way)
+                c.out.by[way][m_sides[way]] = m_tileMetres;
+            return add(c);
         case Node::Uv: c.out.by[0][0] = c.out.by[1][1] = m_tileMetres; return add(c);
         case Node::Stock:
-            for (int k = 0; k < 3; ++k)
-                c.out.by[0][k] = m_stock.turn[3 * k] * m_tileMetres * m_stock.scale, c.out.by[1][k] = m_stock.turn[3 * k + 2] * m_tileMetres * m_stock.scale;
+            for (int way = 0; way < 2; ++way)
+                for (int k = 0; k < 3; ++k)
+                    c.out.by[way][k] = m_stock.turn[3 * k + m_sides[way]] * m_tileMetres * m_stock.scale;
             return add(c);
         case Node::Let: c.out = letDrifts[c.step.index]; return add(c);
         case Node::Map: case Node::Normal: case Node::StockNormal: case Node::Below: case Node::Under: break;
@@ -421,11 +432,11 @@ void CutMargin(std::vector<T>& values, uint32_t width, const BakeOptions::Tile& 
 }
 
 // Rewrites all of the material that is baked; how far round a texel its maps are drawn from, metres.
-float RewriteMaterial(Material::Impl& m, const std::vector<Val>& params, bool detail, float metres, float texel) {
+float RewriteMaterial(Material::Impl& m, const std::vector<Val>& params, bool detail, float metres, float texel, TileFacing facing) {
     StockFrame stock;
     if (m.stock >= 0)
         stock = StockOf(m, params, {});
-    TileRewriter rewriter(m, params, stock, metres);
+    TileRewriter rewriter(m, params, stock, metres, facing);
     float reach = 0;
     for (Material::Impl::Generator& g : m.generators) {
         if (Material::Impl::Placed(g) && g.type != GeneratorType::Flecks)
@@ -465,24 +476,30 @@ float RewriteMaterial(Material::Impl& m, const std::vector<Val>& params, bool de
     return reach;
 }
 
-// A square lying flat, `side` texels with its margin, as one chart that fills the atlas to the last texel.
-void LayFlat(uint32_t side, uint32_t pixels, float metres, float marginMetres, Mesh& mesh, Atlas& atlas) {
+// A flat square, `side` texels with its margin, as one chart that fills the atlas to the last texel.
+void LayFlat(uint32_t side, uint32_t pixels, float metres, float marginMetres, TileFacing facing, Mesh& mesh, Atlas& atlas) {
     const float texel = metres / float(pixels);
     atlas.width = atlas.height = side;
     atlas.texelsPerUnit = float(pixels) / metres;
     atlas.charts.push_back({.triangles = {0, 3}, .x0 = 0, .y0 = 0, .x1 = int(side), .y1 = int(side)});
     for (const auto& [u, v] : {std::pair{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}}) {
-        const float x = -marginMetres + u * float(side) * texel, z = -marginMetres + v * float(side) * texel;
-        mesh.vertices.push_back({{x, kTileHeight, z}, {0, 1, 0}, {u, v}});
-        atlas.faceUV.push_back({x, z});
+        const float along = -marginMetres + u * float(side) * texel, up = -marginMetres + v * float(side) * texel;
+        Vertex corner{{kTileHeight, kTileHeight, kTileHeight}, {0, 0, 0}, {u, v}};
+        const auto [alongAxis, upAxis] = SidesOf(facing);
+        corner.position[alongAxis] = along, corner.position[upAxis] = up;
+        corner.normal[static_cast<int>(facing)] = 1;
+        mesh.vertices.push_back(corner);
+        atlas.faceUV.push_back({along, up});
     }
-    mesh.indices = {0, 2, 1, 0, 3, 2};
+    // (x to y is the right-handed way round z, but z to y and x to z are the left-handed ones round x and y)
+    mesh.indices = facing == TileFacing::Z ? std::vector<uint32_t>{0, 1, 2, 0, 2, 3} : std::vector<uint32_t>{0, 2, 1, 0, 3, 2};
     mesh.faces.push_back({0, 6});
 }
 
 } // namespace
 
-Textures BakeRepeating(const Look& given, float metres, uint32_t pixels, bool normals, bool height) {
+Textures BakeRepeating(const Look& given, const RepeatingTile& square, bool normals, bool height) {
+    const auto [metres, pixels, facing, up] = square;
     if (!(metres > 0) || !std::isfinite(metres) || pixels < 4 || pixels > 8192)
         throw std::runtime_error("a tile is metres over 0, and 4 to 8192 pixels");
     auto rewritten = std::make_shared<Material::Impl>(MaterialOf(given));
@@ -490,22 +507,24 @@ Textures BakeRepeating(const Look& given, float metres, uint32_t pixels, bool no
     const std::vector<Val> params = ParamsOf(*rewritten, given);
     rewritten->defaults = params;
     const float texel = metres / float(pixels);
-    const float reach = RewriteMaterial(*rewritten, params, given.detail, metres, texel);
+    const float reach = RewriteMaterial(*rewritten, params, given.detail, metres, texel, facing);
     const Material repeating = Material::Of(rewritten);
     Look look = given;
     look.material = &repeating;
     look.params.clear();
 
-    BakeOptions::Tile tile{metres, pixels, static_cast<uint32_t>(std::ceil(reach / texel)) + 2, 1};
+    BakeOptions::Tile tile{metres, pixels, static_cast<uint32_t>(std::ceil(reach / texel)) + 2, facing, up.has_value()};
     const float marginMetres = float(tile.margin) * texel;
     tile.images = 2 * static_cast<uint32_t>(std::ceil((marginMetres + kLongestScratch) / metres)) + 1;
     const uint32_t side = pixels + 2 * tile.margin;
     Mesh mesh;
     Atlas atlas;
-    LayFlat(side, pixels, metres, marginMetres, mesh, atlas);
+    LayFlat(side, pixels, metres, marginMetres, facing, mesh, atlas);
 
     BakeOptions options;
     options.intrinsic = true, options.tile = tile, options.height = height, options.name = "tile";
+    if (up)
+        options.weathering = {.up = *up, .rain = *up, .sun = *up};
     Textures out = BakeLaidOut(mesh, atlas, look, options, normals);
     for (Image* image : {&out.albedo, &out.pbr, &out.masks, &out.normal, &out.filmOrGrowth})
         if (!image->rgba.empty())

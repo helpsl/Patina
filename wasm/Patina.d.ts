@@ -212,8 +212,10 @@ export declare class Patina {
   useWebGL2(gl: WebGL2RenderingContext | null): void;
   bake(mesh: Mesh, smart: SmartBlock, options?: BakeOptions): BakedPart;
   /**
-   * The material as a texture that repeats: a square `metres` along a side (1 unless given), pixels x pixels (1024). Throws
+   * The material as a texture that repeats: a square `metres` along a side (1 unless given), pixels x pixels (1024), facing
+   * an axis of the part: x (u along z, v along y), y (u along x, v along z; unless given) or z (u along x, v along y). With
+   * `up`, a direction in the part's frame, dust and moss settle on what faces it. Throws
    * for a material with something that can't repeat, as rings round an axis.
    */
-  bakeRepeating(smart: SmartBlock, options?: { metres?: number, pixels?: number }): Pick<BakedPart, 'images' | 'height' | 'mmPerTexel' | 'webgl2' | 'fallbackReason'>;
+  bakeRepeating(smart: SmartBlock, options?: { metres?: number, pixels?: number, facing?: 'x' | 'y' | 'z', up?: Vector }): Pick<BakedPart, 'images' | 'height' | 'mmPerTexel' | 'webgl2' | 'fallbackReason'>;
 }

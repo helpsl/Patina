@@ -116,16 +116,29 @@ typedef struct PatinaBaked PatinaBaked;
 /* NULL on failure, with the reason in error (if given). */
 PatinaBaked* patina_bake_part(const PatinaPartDesc* part, char* error, uint32_t errorSize);
 void patina_baked_free(PatinaBaked* baked);
-/* (C API 14) A material as a texture that repeats, for a surface too large to have one of its own: a square of it, `metres`
- * along a side in pixels x pixels, each edge going on from the opposite one. smart: a smart block as a part's ("normals",
- * "height" and "detail" too; its "texel" and "focus" aren't read). The images are read as a part's (patina_baked_image,
- * patina_baked_height); there are no vertices, and no variant or mask, as nothing in it hangs on where it is. u runs along
- * the material's x and v along its z, the surface facing y. The pattern is fitted, not blended: what doesn't go into the tile
- * a whole number of times is made a little larger or smaller, and what runs aslant is turned by a little, less the larger
- * the tile. NULL with the reason in error for a material with something that can't repeat, as rings round an axis. */
-PatinaBaked* patina_bake_repeating(const char* smart, const char* materialDir, double metres, uint32_t pixels, char* error, uint32_t errorSize);
+enum {
+  PATINA_FACING_X = 0,   /* u along z, v along y */
+  PATINA_FACING_Y = 1,   /* u along x, v along z */
+  PATINA_FACING_Z = 2    /* u along x, v along y */
+};
+/* (C API 15) A square of a material to be baked as a texture that repeats. */
+typedef struct PatinaTileDesc {
+  const char* smart;         /* a smart block as a part's ("normals", "height" and "detail" too; its "texel" and "focus" aren't read) */
+  const char* materialDir;
+  double metres;             /* along a side */
+  uint32_t pixels;           /* along a side */
+  int facing;                /* the part's axis it faces */
+  const double* up;          /* 3 numbers, in the part's frame: so that dust and moss lie on a floor and not on a ceiling; NULL: nothing settles on it */
+} PatinaTileDesc;
+/* (C API 14; until 15 with its arguments one by one) Bakes one, for a surface too large to have a texture of its own: each
+ * edge goes on from the opposite one. The images are read as a part's (patina_baked_image, patina_baked_height); there are
+ * no vertices, and no variant or mask. The three that face x, y and z are cut from one stock, so that a surface textured
+ * from three sides has its beds and grain running the right way on each. The pattern is fitted, not blended: what doesn't go
+ * into the tile a whole number of times is made a little larger or smaller, and what runs aslant is turned by a little, less
+ * the larger the tile. NULL with the reason in error for a material with something that can't repeat, as rings round an axis. */
+PatinaBaked* patina_bake_repeating(const PatinaTileDesc* tile, char* error, uint32_t errorSize);
 /* Its key, as patina_part_key is a part's. */
-int patina_repeating_key(const char* smart, const char* materialDir, double metres, uint32_t pixels, char key[65], char* error, uint32_t errorSize);
+int patina_repeating_key(const PatinaTileDesc* tile, char key[65], char* error, uint32_t errorSize);
 /* (C API 11; until 15 patina_baked_by and patina_baked_why) What baked it: "vulkan", "webgl2" or "cpu"; and by the CPU, why no graphics card did ("" if none was asked to).
  * A part that failed the card by itself, as when other programs keep it busy, has another try some bakes later. Both the
  * bake's own. */

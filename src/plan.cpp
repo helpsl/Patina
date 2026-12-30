@@ -23,7 +23,8 @@ BakePlan PlanOf(const Material::Impl& m, const BakeOptions& options, bool contac
         s.name = std::string("gen:") + NameOf(g.type) + ":" + g.name;
         s.map = static_cast<int>(plan.maps.size());
         s.maps = SecondMap(NameOf(g.type)) ? 2 : 1;
-        s.placed = Material::Impl::Placed(g);
+        const bool readsTileUp = options.tile.hasUp && g.type == GeneratorType::Facing && (g.direction == "up" || g.direction == "rain");
+        s.placed = Material::Impl::Placed(g) && !readsTileUp;
         const bool drawsOver = g.type == GeneratorType::Scratches || g.type == GeneratorType::Flecks || g.type == GeneratorType::Blur || g.type == GeneratorType::Flow || g.type == GeneratorType::Branches;
         if (drawsOver) {
             std::vector<int> lets;

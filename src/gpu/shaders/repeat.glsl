@@ -1,5 +1,5 @@
 // What lets the patterns of noise.glsl repeat: a texture that tiles is a flat square of the surface, and what is looked up
-// at a point of it has gone on by `u` (3 numbers) where the square ends along its x, and by `v` along its z. A pattern
+// at a point of it has gone on by `u` (3 numbers) where the square ends along one side, and by `v` along the other. A pattern
 // that hangs on a grid's cells repeats if both ways are whole cells and cells that far apart are the same one. So the
 // point is moved a little, evenly over the square, until they are (FitTo), and cells are known by the first of those
 // that are the same (FirstOfSame). One text for C++, Vulkan and WebGL2; the shaders of other bakes have none of it.
@@ -7,6 +7,10 @@ struct Shift {
     vec3 u, v;
     vec2 at;        // where on the square, 0 to 1 (or past it: the margin it is baked with)
 };
+// The square faces x, y or z (0, 1, 2): its two sides, as ways in the part, and where a point is along them.
+SHARED vec3 TileAlong(uint facing) { return facing == 0u ? vec3(0.0f, 0.0f, 1.0f) : vec3(1.0f, 0.0f, 0.0f); }
+SHARED vec3 TileUp(uint facing) { return facing == 1u ? vec3(0.0f, 0.0f, 1.0f) : vec3(0.0f, 1.0f, 0.0f); }
+SHARED vec2 OnTile(vec3 p, uint facing) { return vec2(facing == 0u ? p.z : p.x, facing == 1u ? p.z : p.y); }
 // The cells that are the same: those a * i + b * j apart, a.x and b.y over 0 (or that way there are none), b.x 0. In axes
 // taken round by `turn`, so that what they span is seen as much from the side as it can be and no number grows large.
 struct Repeat {

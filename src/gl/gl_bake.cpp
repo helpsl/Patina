@@ -102,7 +102,7 @@ private:
         set("P.seed", in.seed), set("P.texel", in.surface.texel);
         g.Uniform1fv(uniform("P.wide[0]"), 3, in.surface.wide);
         const BakeOptions::Tile& tile = in.options.tile;
-        set("P.tile", tile.metres), set("P.tilePixels", tile.pixels), set("P.tileMargin", tile.margin), set("P.tileImages", tile.images);
+        set("P.tile", tile.metres), set("P.tilePixels", tile.pixels), set("P.tileMargin", tile.margin), set("P.tileImages", tile.images), set("P.tileFacing", static_cast<uint32_t>(tile.facing));
     }
     void use(const std::string& defines, std::vector<Part> own) { use(g.program(defines, {}, withCommonTexts(std::move(own)))); }
     // One with a material's text in it, written by spirv_graph.cpp.

@@ -17,6 +17,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -80,6 +81,9 @@ struct Weathering {
     Vec3 sun{0, 1, 0};  // toward the sun
 };
 
+// Which way a texture that repeats faces, and so which of the part's axes its u and v run along.
+enum class TileFacing { X, Y, Z };   // u and v: z and y, x and z, x and y
+
 struct BakeOptions {
     // With clip, the part's own surface is sampled only inside these boxes (a
     // part too big to bake whole at its finest: texels outside see no edges).
@@ -98,11 +102,13 @@ struct BakeOptions {
     // Generator vectors (row-major 3 x 3) into the bake's frame: a body-frame one's (posed: identity;
     // split: the part's turn undone) and a part-frame one's ("frame": "part"; posed: the part's turn).
     std::array<float, 9> bodyTurn{1, 0, 0, 0, 1, 0, 0, 0, 1}, partTurn{1, 0, 0, 0, 1, 0, 0, 0, 1};
-    // A texture that repeats (BakeRepeating): the mesh is a square of it, lying flat (x along u, z along v), and round it a
+    // A texture that repeats (BakeRepeating): the mesh is a square of it, facing one of the part's axes, and round it a
     // margin that its other side goes on in.
     struct Tile {
         float metres = 0;        // along a side (0: this is no such bake)
         uint32_t pixels = 0, margin = 0;
+        TileFacing facing = TileFacing::Y;
+        bool hasUp = false;      // weathering.up holds for it, though the bake is intrinsic
         uint32_t images = 1;     // so many tiles along a side, itself in the middle, have scratches that reach it
     } tile = {};
     bool height = false;     // the heights are wanted too (Textures.height)
@@ -178,11 +184,17 @@ Image DetailNoise(const DetailLook& look, uint32_t size, float tile, uint64_t se
 Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look& look, const PointCloud& scene,
               const std::vector<Contact>& contacts, const BakeOptions& options = {});
 
-// A square of the look, `metres` along a side in pixels x pixels, that repeats: it goes on at each of its edges from the
-// opposite one. As the intrinsic bake of a flat part of it (nothing of where it is placed, no edges to wear), u along the
-// part's x and v along its z. Sizes in the material that don't go into it a whole number of times are changed by what is
-// left over, slanted ones by as little of an angle. Throws std::runtime_error for a material that has something that
-// can't repeat, as rings round an axis.
-Textures BakeRepeating(const Look& look, float metres, uint32_t pixels, bool normals, bool height);
+// A square of the look that repeats: it goes on at each of its edges from the opposite one. As the intrinsic bake of a flat
+// part of it (no edges to wear, and nothing of where it is placed but its `up`). The three that face x, y and z are cut from
+// the same stock, for a surface textured from three sides. Sizes in the material that don't go into it a whole number of
+// times are changed by what is left over, slanted ones by as little of an angle. Throws std::runtime_error for a material
+// that has something that can't repeat, as rings round an axis.
+struct RepeatingTile {
+    float metres = 1;      // along a side
+    uint32_t pixels = 1024;
+    TileFacing facing = TileFacing::Y;
+    std::optional<Vec3> up;   // a unit vector in the part's frame, for what settles on it; none: nothing does
+};
+Textures BakeRepeating(const Look& look, const RepeatingTile& tile, bool normals, bool height);
 
 } // namespace patina

@@ -82,7 +82,10 @@ struct Baked {
     std::string by() const { return patina_baked_backend(baked.get()); }
     std::string why() const { return patina_baked_fallback_reason(baked.get()); }
 };
-constexpr int kTile = 3;   // (beside PatinaBakeMode's: as a texture that repeats)
+// Beside PatinaBakeMode's: as a texture that repeats, facing y; and those that face x and z, with an up aslant.
+constexpr int kTile = 3, kTileX = 4, kTileZ = 5;
+// One of the three, for a list of materials to have them all in turn.
+inline int TileInTurn(size_t i) { return kTile + int(i % 3); }
 inline Baked Bake(const std::string& smart, const std::string& dir, int mode, const char* name = "gpu_test",
                   const Part* other = nullptr, const PatinaPose* pose = nullptr) {
     static const Part block;
@@ -99,10 +102,13 @@ inline Baked Bake(const std::string& smart, const std::string& dir, int mode, co
         d.pose = *pose;
     d.smart = smart.c_str();
     d.materialDir = dir.c_str();
-    if (mode == kTile) {
+    if (mode >= kTile) {
         char error[512] = "";
         Baked out;
-        out.baked.reset(patina_bake_repeating(smart.c_str(), dir.c_str(), 0.21, 200, error, sizeof error));
+        static const double up[3] = {0, 0.6, 0.8};
+        const PatinaTileDesc tile{smart.c_str(), dir.c_str(), 0.21, 200, mode == kTile ? PATINA_FACING_Y : mode == kTileX ? PATINA_FACING_X : PATINA_FACING_Z,
+                                  mode == kTile ? nullptr : up};
+        out.baked.reset(patina_bake_repeating(&tile, error, sizeof error));
         out.error = error;
         return out;
     }

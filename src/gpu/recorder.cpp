@@ -133,7 +133,7 @@ void Recorder::describePart() {
     data.texel = texel;
     data.wide[0] = EdgeReach(texel).share, data.wide[1] = BroadReach(texel).share, data.wide[2] = EnclosureReach(texel).share;
     const BakeOptions::Tile& tile = in.options.tile;
-    data.tile = tile.metres, data.tilePixels = tile.pixels, data.tileMargin = tile.margin, data.tileImages = tile.images;
+    data.tile = tile.metres, data.tilePixels = tile.pixels, data.tileMargin = tile.margin, data.tileImages = tile.images, data.tileFacing = static_cast<uint32_t>(tile.facing);
     data.width = width, data.height2 = height;
     data.mapCount = static_cast<uint32_t>(prepared.maps), data.placedMaps = prepared.placedMaps;
     data.samples = static_cast<uint32_t>(m.samples), data.hasHeight = prepared.hasHeight;

@@ -57,6 +57,11 @@ EXPORT(bake) PatinaBaked* BakePart(const char* name, const float* positions, con
     d.mode = mode;
     return patina_bake_part(&d, error, errorSize);
 }
+// `up`: 3 numbers, or null.
+EXPORT(bake_repeating) PatinaBaked* BakeRepeating(const char* smart, double metres, uint32_t pixels, int facing, const double* up, char* error, uint32_t errorSize) {
+    const PatinaTileDesc tile{smart, "", metres, pixels, facing, up};
+    return patina_bake_repeating(&tile, error, errorSize);
+}
 // Its width, its height and where its texels are.
 EXPORT(baked_image) void BakedImage(const PatinaBaked* baked, int kind, uint32_t out[3]) {
     const PatinaImage i = patina_baked_image(baked, kind);

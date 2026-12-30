@@ -156,13 +156,18 @@ std::string PartKeyWith(const PatinaPartDesc& part, const std::string& meshKey, 
     return sha.hex();
 }
 
-std::string RepeatingKey(const SmartBlock& smart, double metres, uint32_t pixels) {
+std::string RepeatingKey(const SmartBlock& smart, const PatinaTileDesc& tile, const RepeatingTile& square) {
     Sha256 sha;
     sha.add(std::string("patina tile 1"));
     AddLook(sha, smart);
     sha.add(smart.normals);
-    sha.add(metres);
-    sha.add(double(pixels));
+    sha.add(tile.metres);
+    sha.add(double(tile.pixels));
+    if (square.facing != TileFacing::Y)
+        sha.add(std::string(square.facing == TileFacing::X ? "facing x" : "facing z"));
+    if (square.up && PlacementReads(*smart.look.material).weather)
+        for (const float v : {square.up->x, square.up->y, square.up->z})
+            sha.add(double(v));
     return sha.hex();
 }
 

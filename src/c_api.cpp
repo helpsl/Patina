@@ -213,6 +213,21 @@ uint8_t* Copied(const std::vector<uint8_t>& bytes) {
     return out;
 }
 
+RepeatingTile RepeatingTileOf(const PatinaTileDesc* tile) {
+    if (!tile)
+        throw std::runtime_error("no tile");
+    if (tile->facing < PATINA_FACING_X || tile->facing > PATINA_FACING_Z)
+        throw std::runtime_error("a tile faces PATINA_FACING_X, _Y or _Z");
+    RepeatingTile out{.metres = float(tile->metres), .pixels = tile->pixels, .facing = static_cast<TileFacing>(tile->facing), .up = {}};
+    if (const double* up = tile->up) {
+        const double length = std::hypot(up[0], up[1], up[2]);
+        if (!(length > 0) || !std::isfinite(length))
+            throw std::runtime_error("a tile's up that is no direction");
+        out.up = Vec3{float(up[0] / length), float(up[1] / length), float(up[2] / length)};
+    }
+    return out;
+}
+
 void CopyKey(char* to, const std::string& hex) { std::memcpy(to, hex.c_str(), 65); }
 
 json::Value StageTypeJson(const StageType& t) {
@@ -249,27 +264,29 @@ char* DescribeMaterial(const char* material, const char* materialDir, char* erro
 
 extern "C" {
 
-PatinaBaked* patina_bake_repeating(const char* smart, const char* materialDir, double metres, uint32_t pixels, char* error, uint32_t errorSize) {
+PatinaBaked* patina_bake_repeating(const PatinaTileDesc* tile, char* error, uint32_t errorSize) {
     return Guarded(error, errorSize, [&] {
-        SmartBlock block = ParseSmartBlock(smart ? smart : "{}", materialDir);
+        const RepeatingTile square = RepeatingTileOf(tile);
+        SmartBlock block = ParseSmartBlock(tile->smart ? tile->smart : "{}", tile->materialDir);
         block.look.seed = static_cast<uint32_t>(detail::NameHash("tile|" + block.materialName));
         auto out = std::make_unique<PatinaBaked>();
-        out->textures = BakeRepeating(block.look, float(metres), pixels, block.normals, block.height);
+        out->textures = BakeRepeating(block.look, square, block.normals, block.height);
         if (!block.normals)
             out->textures.normal = {};
-        out->mmPerTexel = 1000.0 * metres / pixels;
+        out->mmPerTexel = 1000.0 * tile->metres / tile->pixels;
         return out.release();
     });
 }
 
-int patina_repeating_key(const char* smart, const char* materialDir, double metres, uint32_t pixels, char key[65], char* error, uint32_t errorSize) {
+int patina_repeating_key(const PatinaTileDesc* tile, char key[65], char* error, uint32_t errorSize) {
     if (!key) {
         Report(error, errorSize, "no key");
         return 0;
     }
     return Guarded(error, errorSize, [&] {
-        const SmartBlock block = ParseSmartBlock(smart ? smart : "{}", materialDir);
-        CopyKey(key, detail::RepeatingKey(block, metres, pixels));
+        const RepeatingTile square = RepeatingTileOf(tile);
+        const SmartBlock block = ParseSmartBlock(tile->smart ? tile->smart : "{}", tile->materialDir);
+        CopyKey(key, detail::RepeatingKey(block, *tile, square));
         return 1;
     });
 }

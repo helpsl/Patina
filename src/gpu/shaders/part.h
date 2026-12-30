@@ -32,6 +32,7 @@ struct PartData {
     uint noiseCount;
     float tile;               // a texture that repeats (repeat.glsl): metres (0: none)
     uint tilePixels, tileMargin, tileImages;   // its texels, those round it, and how many times over it is drawn on, along each side
+    uint tileFacing;
 };
 // A triangle ready to be found by texels.
 struct TriData {

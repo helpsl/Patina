@@ -177,11 +177,13 @@ With `"height": true` in the smart block, a bake also gives the heights its norm
 
 ### Textures that repeat
 
-A wall, a floor or a cliff is too large for a texture of its own. `patina_bake_repeating` (in C++ `BakeRepeating`, in a page `bakeRepeating`) bakes a material as a square, so many metres along a side, each edge of which goes on from the opposite one: albedo, roughness and metalness, normals, and the heights and the film if there are any. It is the intrinsic bake of a flat part: nothing in it hangs on where it is placed, and it has no edges to wear.
+A wall, a floor or a cliff is too large for a texture of its own. `patina_bake_repeating` (in C++ `BakeRepeating`, in a page `bakeRepeating`) bakes a material as a square, so many metres along a side, each edge of which goes on from the opposite one: albedo, roughness and metalness, normals, and the heights and the film if there are any. It is the intrinsic bake of a flat part: nothing in it hangs on where it is placed (but `up`, below), and it has no edges to wear.
 
 Nothing is blended or mirrored at the edges; the patterns themselves are fitted to the square. Every noise, grain, layer, wave, fold and stitch goes into it a whole number of times, for which it is made a little larger or smaller, and what runs aslant is turned a little. So the larger the square is beside what is in it, the less it differs from the material on a part: something as large as the square itself can be stretched by half, a grain of a millimetre by nothing to speak of. What is more than twice as large as the square is even in it.
 
 What hangs on the distance from an axis or a place has no way to repeat, and such a material is refused with the expression that asks for it: growth rings (`wood`), windings (`laminate`), rounds of a print (`printed`), a heat tint round its middle (`stainless_heat`), and also `sandstone` (its beds each lean their own way) and `tape`. Branches, and so frost, can't yet. A material's own parameters may leave out what can't.
+
+**Three sides.** A tile faces an axis of the part (`PATINA_FACING_X`, `_Y`, `_Z`; in a page `facing: 'x'`). The three of a material are cut from the same stock, for a cliff or a cave textured from three sides: beds are level on both walls and seen from above on the floor, and wood shows its end on one of the three. Growths go on over a tile as on a part; for those that settle, as dust and moss do, say which way is `up`, and a floor has them, a wall few and a ceiling none.
 
 ### Sub-flows
 

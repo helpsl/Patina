@@ -2,6 +2,7 @@
 
 const Images = ['albedo', 'pbr', 'normal', 'masks', 'variantAlbedo', 'variantPbr', 'variantNormal', 'placementMask', 'film', 'variantFilm'];
 const Modes = { posed: 0, intrinsic: 1, split: 2 };
+const Facings = ['x', 'y', 'z'];
 const ErrorSize = 1024;
 
 /** The module's "gl" imports over a WebGL2 context: OpenGL ES's names for things are numbers, WebGL's are objects. */
@@ -275,10 +276,10 @@ export class Patina {
     });
     return this.baked(baked, smart, before);
   }
-  bakeRepeating(smart, { metres = 1, pixels = 1024 } = {}) {
+  bakeRepeating(smart, { metres = 1, pixels = 1024, facing = 'y', up } = {}) {
     const { exports } = this, before = exports.webgl2_bakes();
     const baked = this.using((put, error) => {
-      const at = exports.patina_bake_repeating(put(asText(smart)), 0, metres, pixels, error, ErrorSize);
+      const at = exports.bake_repeating(put(asText(smart)), metres, pixels, Facings.indexOf(facing), up ? put(Float64Array.from(up)) : 0, error, ErrorSize);
       if (!at)
         throw new Error(this.read(error) || 'Patina: the bake failed');
       return at;

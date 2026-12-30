@@ -77,6 +77,9 @@ void TestDetailOverSubflows() {
     }
 }
 
+PatinaBaked* BakeTile(const PatinaTileDesc& tile, char* error = nullptr, uint32_t errorSize = 0) { return patina_bake_repeating(&tile, error, errorSize); }
+int TileKey(const PatinaTileDesc& tile, char* key, char* error = nullptr, uint32_t errorSize = 0) { return patina_repeating_key(&tile, key, error, errorSize); }
+
 } // namespace
 
 int main() {
@@ -156,16 +159,17 @@ int main() {
         "sin(3.14159265 * layers(stock.z, 0.02, 0.8, 5).y) * rand(layers(stock.z, 0.02, 0.8, 5).x, 6)", "specks(0.03, 0.6, 3)"};
     for (const char* looked : kLooked)
         for (const char* axis : {"[0, 0, 1]", "[0.3, 0.5, 0.8]"})
-            for (const double metres : {0.17, 0.4}) {
+            for (const auto [metres, facing] : {std::pair{0.17, PATINA_FACING_Y}, {0.4, PATINA_FACING_Y}, {0.23, PATINA_FACING_X}, {0.3, PATINA_FACING_Z}}) {
                 const bool pair = !std::strncmp(looked, "specks", 6);
                 const std::string smart = std::string("{\"material\": {\"name\": \"looked\", \"stock\": {}, \"let\": {\"") + (pair ? "a, b" : "a") + "\": \"" + looked +
                                           "\"}, \"layers\": [{\"name\": \"l\", \"albedo\": \"vec(a, a, a)\", \"roughness\": \"a\"}]}, \"stockAxis\": " + axis + "}";
                 char error[400] = "";
-                PatinaBaked* tile = patina_bake_repeating(smart.c_str(), "", metres, 256, error, sizeof error);
+                PatinaBaked* tile = BakeTile({smart.c_str(), "", metres, 256, facing}, error, sizeof error);
                 const PatinaImage m = patina_baked_image(tile, PATINA_PBR);
-                const bool fits = m.rgba && m.width == 256 && m.height == 256 && roughest(m, false) > 0 && roughest(m, true) <= roughest(m, false) + 2;
+                const bool facesStockAxis = facing == PATINA_FACING_Z && !std::strcmp(axis, "[0, 0, 1]");   // (beds are one tone there)
+                const bool fits = m.rgba && m.width == 256 && m.height == 256 && (roughest(m, false) > 0 || facesStockAxis) && roughest(m, true) <= roughest(m, false) + 2;
                 if (!fits)
-                    std::fprintf(stderr, "%s along %s over %g m: %d at the edges, %d inside %s\n", looked, axis, metres, m.rgba ? roughest(m, true) : -1, m.rgba ? roughest(m, false) : -1, error);
+                    std::fprintf(stderr, "%s along %s over %g m, facing %d: %d at the edges, %d inside %s\n", looked, axis, metres, int(facing), m.rgba ? roughest(m, true) : -1, m.rgba ? roughest(m, false) : -1, error);
                 CHECK(fits);
                 patina_baked_free(tile);
             }
@@ -180,14 +184,60 @@ int main() {
             cant.insert(name);
         }
     CHECK(cant == std::set<std::string>({"laminate", "printed", "sandstone", "stainless_heat", "tape", "wood"}));
-    CHECK(!patina_repeating_key("{}", "", 1, 256, nullptr, nullptr, 0) && !patina_bake_repeating("{}", "", std::nan(""), 256, nullptr, 0));
-    const auto tileKey = [](const char* smart, double metres, uint32_t pixels) {
+    CHECK(!TileKey({"{}", "", 1, 256, PATINA_FACING_Y}, nullptr) && !BakeTile({"{}", "", std::nan(""), 256, PATINA_FACING_Y}));
+    const auto tileKey = [](const char* smart, double metres, uint32_t pixels, int facing = PATINA_FACING_Y, const double* up = nullptr) {
         char key[65] = "", error[300] = "";
-        return patina_repeating_key(smart, "", metres, pixels, key, error, sizeof error) ? std::string(key) : std::string(error);
+        return TileKey({smart, "", metres, pixels, facing, up}, key, error, sizeof error) ? std::string(key) : std::string(error);
     };
     CHECK(tileKey("{\"material\": \"rock\"}", 1, 512).size() == 64 && tileKey("{\"material\": \"rock\"}", 1, 512) == tileKey("{\"material\": \"rock\", \"texel\": 0.1}", 1, 512));
     CHECK(tileKey("{\"material\": \"rock\"}", 1, 512) != tileKey("{\"material\": \"rock\"}", 2, 512) && tileKey("{\"material\": \"rock\"}", 1, 512) != tileKey("{\"material\": \"rock\"}", 1, 256));
-    CHECK(!tile("{\"material\": \"rock\", \"nothing\": 1}").baked && patina_bake_repeating("{}", "", 0, 256, nullptr, 0) == nullptr && patina_bake_repeating("{}", "", 1, 0, nullptr, 0) == nullptr);
+    CHECK(!tile("{\"material\": \"rock\", \"nothing\": 1}").baked && BakeTile({"{}", "", 0, 256, PATINA_FACING_Y}) == nullptr && BakeTile({"{}", "", 1, 0, PATINA_FACING_Y}) == nullptr);
+
+    // The three that face x, y and z are of one stock: beds lie level across both walls and are one tone on the floor, and
+    // where two tiles meet (at the origin of the third way) they show the same.
+    {
+        const char* const beds = R"j({"material": {"stock": {}, "let": {"bed": "layers(stock.z, 0.03, 0.5, 5)"}, "layers": [{"roughness": "0.1 + 0.8 * rand(bed.x, 6)"}]}, "stockAxis": [0, 1, 0], "stockAlong": [1, 0, 0]})j";
+        std::vector<PatinaBaked*> tiles;
+        for (const int facing : {PATINA_FACING_X, PATINA_FACING_Y, PATINA_FACING_Z})
+            tiles.push_back(BakeTile({beds, "", 0.3, 128, facing}));
+        const auto differ = [&](int facing, bool alongU) {
+            const PatinaImage m = patina_baked_image(tiles[facing], PATINA_PBR);
+            int most = 0;
+            for (uint32_t y = 0; m.rgba && y < 128; ++y)
+                for (uint32_t x = 0; x < 128; ++x)
+                    most = std::max(most, std::abs(m.rgba[4 * (128 * y + x) + 1] - m.rgba[4 * (alongU ? 128 * y : x) + 1]));
+            return m.rgba ? most : -1;
+        };
+        CHECK(differ(PATINA_FACING_X, true) == 0 && differ(PATINA_FACING_X, false) > 60);
+        CHECK(differ(PATINA_FACING_Y, true) == 0 && differ(PATINA_FACING_Y, false) == 0);
+        CHECK(differ(PATINA_FACING_Z, true) == 0 && differ(PATINA_FACING_Z, false) > 60);
+        const PatinaImage x = patina_baked_image(tiles[0], PATINA_PBR), z = patina_baked_image(tiles[2], PATINA_PBR);
+        CHECK(x.rgba && z.rgba && std::equal(x.rgba, x.rgba + 128 * 128 * 4, z.rgba));
+        for (PatinaBaked* b : tiles)
+            patina_baked_free(b);
+        CHECK(tileKey(beds, 1, 512, PATINA_FACING_X) != tileKey(beds, 1, 512) && tileKey(beds, 1, 512, PATINA_FACING_X) != tileKey(beds, 1, 512, PATINA_FACING_Z));
+        CHECK(tileKey(beds, 1, 512, 3).size() != 64 && BakeTile({beds, "", 1, 256, -1}) == nullptr);
+    }
+
+    // Dust settles on a tile that faces up, and on no other; without an up on none.
+    {
+        const std::string dusty = R"({"material": "plastic", "growths": [{"growth": "dust"}], "conditions": {"humidity": 0.4, "days": 2000}})", clean = R"({"material": "plastic"})";
+        const double up[3] = {0, 2, 0}, down[3] = {0, -1, 0};
+        const auto changed = [&](int facing, const double* way) {
+            PatinaBaked *with = BakeTile({dusty.c_str(), "", 0.2, 64, facing, way}), *without = BakeTile({clean.c_str(), "", 0.2, 64, facing, way});
+            const PatinaImage a = patina_baked_image(with, PATINA_ALBEDO), b = patina_baked_image(without, PATINA_ALBEDO);
+            int texels = a.rgba && b.rgba ? 0 : -1;
+            for (uint32_t i = 0; texels >= 0 && i < 64 * 64; ++i)
+                texels += std::memcmp(a.rgba + 4 * i, b.rgba + 4 * i, 3) != 0;
+            patina_baked_free(with), patina_baked_free(without);
+            return texels;
+        };
+        CHECK(changed(PATINA_FACING_Y, up) > 3000 && changed(PATINA_FACING_Y, down) == 0 && changed(PATINA_FACING_Y, nullptr) == 0);
+        CHECK(changed(PATINA_FACING_X, up) >= 0 && changed(PATINA_FACING_X, up) < changed(PATINA_FACING_Y, up));
+        CHECK(tileKey(dusty.c_str(), 1, 512, PATINA_FACING_Y, up) != tileKey(dusty.c_str(), 1, 512) && tileKey(clean.c_str(), 1, 512, PATINA_FACING_Y, up) == tileKey(clean.c_str(), 1, 512));
+        const double none[3] = {0, 0, 0};
+        CHECK(!BakeTile({"{}", "", 1, 64, PATINA_FACING_Y, none}) && !patina_bake_repeating(nullptr, nullptr, 0));
+    }
 
     // A film beside a runtime detail: each in channels of its own, and what a chip or a scratch leaves of the film told.
     const std::string chips = std::string("{\"material\": ") + kFilmChips + ", \"normals\": true, \"height\": true, \"texel\": 0.002";

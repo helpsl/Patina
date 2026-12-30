@@ -22,9 +22,9 @@ float atan2_(const float y, const float x) { return Atan2(y, x); }
 float NoiseTexel() { return cPoint ? 0.0 : cTexel; }
 #ifdef REPEAT
 // (repeat.glsl: what is looked up by a point of the part, of its stock, and anywhere else)
-Shift ShiftBy(const vec3 u, const vec3 v) { return Shift(u, v, vec2(Div(cPosition.x, P.tile), Div(cPosition.z, P.tile))); }
-Shift PartShift(const vec3 scale) { return ShiftBy(vec3(P.tile * scale.x, 0.0, 0.0), vec3(0.0, 0.0, P.tile * scale.z)); }
-Shift StockShift() { return ShiftBy(StockTurned(vec3(P.tile, 0.0, 0.0)) * P.stockScale, StockTurned(vec3(0.0, 0.0, P.tile)) * P.stockScale); }
+Shift ShiftBy(const vec3 u, const vec3 v) { const vec2 at = OnTile(cPosition, P.tileFacing); return Shift(u, v, vec2(Div(at.x, P.tile), Div(at.y, P.tile))); }
+Shift PartShift(const vec3 scale) { return ShiftBy(TileAlong(P.tileFacing) * P.tile * scale, TileUp(P.tileFacing) * P.tile * scale); }
+Shift StockShift() { return ShiftBy(StockTurned(TileAlong(P.tileFacing) * P.tile) * P.stockScale, StockTurned(TileUp(P.tileFacing) * P.tile) * P.stockScale); }
 #define PART_SHIFT(SCALE) , PartShift(SCALE)
 #define STOCK_SHIFT , StockShift()
 #else

@@ -64,7 +64,7 @@ assert.equal(patina.subflows(own).subflows[0].type, 'half');
 assert(patina.bake(mesh, { material: own, texel: 0.004 }).images.pbr);
 assert(patina.bake(mesh, { material: 'titanium_heat', texel: 0.004 }).images.film);
 {
-  const { images, height } = patina.bakeRepeating({ material: 'rock', normals: true, height: true }, { metres: 0.4, pixels: 64 });
+  const { images, height } = patina.bakeRepeating({ material: 'rock', normals: true, height: true }, { metres: 0.4, pixels: 64, facing: 'x' });
   assert(images.albedo.width === 64 && images.normal.height === 64 && height.values.length === 64 * 64 && !images.variantAlbedo);
   let why = '';
   try { patina.bakeRepeating({ material: 'wood' }, { pixels: 64 }); } catch (e) { why = e.message; }

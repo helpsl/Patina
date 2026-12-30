@@ -53,11 +53,13 @@ int main(int argc, char** argv) {
     // (the same bytes, but where a ray grazes a side: the device's own say which side it is on)
     const size_t kOne = device == "gpu-bvh" ? size_t(1) << 40 : 50000;
     size_t compared = 0;
-    for (const Case& c : own)
-        for (const int mode : {int(PATINA_POSED), int(PATINA_INTRINSIC), int(PATINA_SPLIT), kTile}) {
+    size_t turn = share;
+    for (const Case& c : own) {
+        const int tile = TileInTurn(turn++);
+        for (const int mode : {int(PATINA_POSED), int(PATINA_INTRINSIC), int(PATINA_SPLIT), tile}) {
             Use("cpu");
             const Baked cpu = Bake(c.smart(), c.dir, mode);
-            if (mode == kTile && CantRepeat(cpu))
+            if (mode == tile && CantRepeat(cpu))
                 continue;
             if (!cpu.baked) {   // (not a material)
                 std::printf("%s left out: %s\n", c.what().c_str(), cpu.error.c_str());
@@ -73,6 +75,7 @@ int main(int argc, char** argv) {
             Compare(c.what() + ", mode " + std::to_string(mode), cpu, gpu, kOne);
             ++compared;
         }
+    }
     if (share) {
         std::printf(g_failures ? "" : "All %zu bakes agree (share %zu of %zu)\n", compared, share, shares);
         return g_failures ? 1 : 0;
