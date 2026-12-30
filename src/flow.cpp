@@ -41,7 +41,7 @@ void DrawFlow(const SurfaceMaps& surface, const Atlas& atlas, const Occluders* o
     context.maps = &surface;
     std::vector<std::atomic<uint64_t>> water[2] = {std::vector<std::atomic<uint64_t>>(N), std::vector<std::atomic<uint64_t>>(N)};
     ParallelRows(H, [&](uint32_t y) {
-        shared::FlowDraws draw{{surface, atlas, source, context}, occluders, grid, water};
+        shared::FlowDraws draw{{{surface}, atlas, source, context}, occluders, grid, water};
         for (uint32_t x = 0; x < W; ++x)
             draw.Drops(y * W + x, context.seed, {o.up, o.seeds, o.length, reach.trail, reach.pool, o.meander});
     });
@@ -49,7 +49,7 @@ void DrawFlow(const SurfaceMaps& surface, const Atlas& atlas, const Occluders* o
         wet[i] = shared::Dried(water[0][i].load());
         deposit[i] = shared::Dried(water[1][i].load());
     }
-    FillGutter(surface, {&wet, &deposit});
+    FillGutter(surface, wet, &deposit);
 }
 
 } // namespace patina::detail

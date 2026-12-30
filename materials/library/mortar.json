@@ -1,0 +1,50 @@
+{
+  "name": "mortar",
+  "description": "Grout and mortar: paste stirred with grit of every size, air stirred in with it, squeezed out and left to set. Its skin is paste that wept to the outside, smooth, with the coarser grit just under it; where it is broken or rubbed the grit shows, cut through. Fine cracks from drying.",
+  "stock": {"description": "the batch: metres"},
+  "samples": 2,
+  "params": {
+    "colour": [0.34, 0.33, 0.3],
+    "grit": [0.2, 0.185, 0.16],
+    "pale": [0.5, 0.48, 0.44],
+    "roughness": 0.93,
+    "bubbles": 1,
+    "edge": 1,
+    "contact": 1
+  },
+  "let": {
+    "g": "grains(stock, 0.0062, 1, 0.45, 1, 0.8, 0.65, 0.7)",
+    "stone": "1 - smooth(0.0021, 0.0025, g.y)",
+    "s": "grains(stock, 0.0023, 2, 0.4, 1, 0.8, 0.7, 0.6)",
+    "sand": "1 - smooth(0.0007, 0.0009, s.y)",
+    "skin": "smooth(0.3, 0.7, noise(stock, 38, 3, 3)) * (1 - $edge * smooth(0.2, 0.6, convex))",
+    "shows": "1 - 0.6 * skin",
+    "air": "grains(stock, 0.012, 4, 0.5)",
+    "bubble": "$bubbles * (1 - smooth(0.0010, 0.0014, air.y + 0.0009 * rand(air.z * 9973, 5)))",
+    "dry": "noise(stock + 0.01 * vec(noise(stock, 60, 2, 6), noise(stock, 60, 2, 7), 0), 14, 3, 8) - 0.5",
+    "crack": "(1 - smooth(0.0002, 0.0011, abs(dry) * 0.055)) * smooth(0.5, 0.6, noise(stock, 11, 2, 9))",
+    "blotch": "noise(stock, 21, 3, 10)",
+    "tone": "rand(g.z * 9973, 11)",
+    "hand": "contact * $contact"
+  },
+  "layers": [
+    {
+      "name": "paste and grit",
+      "albedo": "mix(mix($colour * (0.86 + 0.28 * blotch), mix($grit, $pale, smooth(0.75, 0.9, rand(s.z * 9973, 12))), sand * 0.6 * shows), mix($grit * (0.8 + 0.5 * tone), $pale, smooth(0.86, 0.9, tone)), stone * shows)",
+      "roughness": "$roughness - 0.1 * skin",
+      "metalness": 0,
+      "height": "0.0008 * (noise(stock, 75, 3, 13) - 0.5) + shows * (0.0003 * stone + 0.00012 * sand)"
+    },
+    {
+      "name": "air holes and drying cracks",
+      "albedo": {"to": "below * 0.45", "mask": "max(bubble, crack)"},
+      "height": {"to": "below - 0.0011 * bubble - 0.0005 * crack", "mask": "max(bubble, crack)"}
+    },
+    {
+      "name": "dirt and hands",
+      "albedo": {"to": "below * 0.7", "mask": "0.5 * smooth(0.1, 0.5, occlusion) + 0.3 * hand"},
+      "roughness": {"to": 0.75, "mask": "hand * 0.5"}
+    }
+  ],
+  "debug": ["stone", "bubble", "crack"]
+}

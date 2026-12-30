@@ -102,62 +102,32 @@ void Occluders::build() {
     m_tris = std::move(sorted);
 }
 
+namespace detail::shared {
+namespace {
+
+struct Tree {
+    const std::vector<Occluders::Node>& nodes;
+    const std::vector<Occluders::Tri>& tris;
+#include "gpu/shaders/tree.glsl"
+};
+inline Tree::BvhNode Tree::NodeAt(uint i) {
+    const Occluders::Node& n = nodes[i];
+    return {{n.lo[0], n.lo[1], n.lo[2]}, {n.hi[0], n.hi[1], n.hi[2]}, n.first, n.count};
+}
+inline Tree::BvhTri Tree::TriAt(uint i) {
+    const Occluders::Tri& t = tris[i];
+    return {{t.a[0], t.a[1], t.a[2]}, {t.e1[0], t.e1[1], t.e1[2]}, {t.e2[0], t.e2[1], t.e2[2]}};
+}
+
+} // namespace
+} // namespace detail::shared
+
 bool Occluders::hit(const Vec3& origin, const Vec3& direction, float near, float far) const {
-    return trace<true>(origin, direction, near, far) >= 0;
+    return !m_nodes.empty() && detail::shared::Tree{m_nodes, m_tris}.TraceTree(origin, direction, near, far, true) >= 0;
 }
 
 float Occluders::nearest(const Vec3& origin, const Vec3& direction, float near, float far) const {
-    return trace<false>(origin, direction, near, far);
-}
-
-// kAny: the first triangle found; else the nearest. Its distance, or -1.
-template <bool kAny>
-float Occluders::trace(const Vec3& origin, const Vec3& direction, float near, float far) const {
-    if (m_nodes.empty())
-        return -1;
-    const float o[3] = {origin.x, origin.y, origin.z}, d[3] = {direction.x, direction.y, direction.z};
-    float inv[3];
-    for (int k = 0; k < 3; ++k)
-        inv[k] = d[k] != 0 ? 1 / d[k] : 1e30f;
-    const float tNear = near;
-    float tFar = far, found = -1;
-    auto box = [&](const Node& nd) {
-        float t0 = tNear, t1 = tFar;
-        for (int k = 0; k < 3; ++k) {
-            float a = (nd.lo[k] - o[k]) * inv[k], b = (nd.hi[k] - o[k]) * inv[k];
-            if (a > b)
-                std::swap(a, b);
-            t0 = std::max(t0, a);
-            t1 = std::min(t1, b);
-        }
-        return t0 <= t1;
-    };
-    uint32_t stack[64];
-    int top = 0;
-    stack[top++] = 0;
-    while (top > 0) {
-        const Node& nd = m_nodes[stack[--top]];
-        if (!box(nd))
-            continue;
-        if (nd.count == 0) {
-            if (top + 2 > 64)
-                return kAny ? tNear : found; // deeper than any balanced tree of these
-            stack[top++] = nd.first;     // the second child
-            stack[top++] = nd.first - 1; // the first
-            continue;
-        }
-        for (uint32_t i = nd.first; i < nd.first + nd.count; ++i) {
-            const Tri& t = m_tris[i];
-            const float at = shared::RayTriangle(origin, direction, {t.a[0], t.a[1], t.a[2]}, {t.e1[0], t.e1[1], t.e1[2]},
-                                                 {t.e2[0], t.e2[1], t.e2[2]}, tNear, tFar);
-            if (at >= 0) {
-                if (kAny)
-                    return at;
-                found = tFar = at;
-            }
-        }
-    }
-    return found;
+    return m_nodes.empty() ? -1 : detail::shared::Tree{m_nodes, m_tris}.TraceTree(origin, direction, near, far, false);
 }
 
 } // namespace patina

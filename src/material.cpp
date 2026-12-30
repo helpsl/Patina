@@ -3,12 +3,14 @@
 #include "json.hpp"
 #include "stages_impl.hpp"
 #include "surface.hpp"
+#include "threads.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 
@@ -59,7 +61,7 @@ Material::Impl Build(const json::Value& given) {
     Material::Impl m;
     if (root.type != json::Value::Object)
         Fail("material", "an object expected");
-    OnlyKeys(root, {"name", "description", "params", "generators", "let", "layers", "mask", "debug", "detail", "fine", "samples", "stock"}, "material");
+    OnlyKeys(root, {"name", "description", "params", "generators", "let", "layers", "mask", "debug", "detail", "fine", "samples", "stock", "film", "arrival"}, "material");
     if (const json::Value* name = root.get("name"); name && name->type == json::Value::String)
         m.name = name->s;
     const std::string where = m.name.empty() ? "material" : m.name;
@@ -197,16 +199,42 @@ Material::Impl Build(const json::Value& given) {
         }
     }
 
+    const json::Value *film = root.get("film"), *arrival = root.get("arrival");
+    if (film || arrival) {
+        const std::string at = where + (film ? ": film" : ": arrival");
+        if (film && arrival)
+            Fail(where, "a film or a growth's arrival, not both");
+        if (root.get("detail") || root.get("fine"))
+            Fail(at, "not beside a runtime detail (\"detail\" or \"fine\"): both use the roughness image's spare channels");
+        const json::Value& from = film ? *film : *arrival;
+        if (from.type != json::Value::Object)
+            Fail(at, "an object expected");
+        film ? OnlyKeys(from, {"description", "index", "least", "most"}, at) : OnlyKeys(from, {"description", "most"}, at);
+        m.extra.what = film ? Material::Impl::Extra_::Film : Material::Impl::Extra_::Growth;
+        ExprNames once = names;
+        once.texel = false;
+        const auto number = [&](const char* key, double otherwise) {
+            const json::Value* v = from.get(key);
+            Expr e = Compile(v ? *v : json::Value(otherwise), once, at + "." + key);
+            if (e.size() != 1)
+                Fail(at + "." + key, "a number expected");
+            return e;
+        };
+        m.extra.index = number("index", 1.3), m.extra.least = number("least", film ? 100 : 0), m.extra.most = number("most", film ? 400 : 0.01);
+    }
+
     if (const json::Value* layers = root.get("layers")) {
-        const char* channels[] = {"albedo", "roughness", "metalness", "height"};
-        const int sizes[] = {3, 1, 1, 1};
+        const char* channels[] = {"albedo", "roughness", "metalness", "height", arrival ? "arrival" : "film", arrival ? "thickness" : "filmThickness"};
+        const int sizes[] = {3, 1, 1, 1, 1, 1};
         for (size_t i = 0; i < layers->a.size(); ++i) {
             const json::Value& l = layers->a[i];
             Material::Impl::Layer layer;
             if (const json::Value* name = l.get("name"))
                 layer.name = name->s;
             const std::string at = where + ": " + (layer.name.empty() ? "layers[" + std::to_string(i) + "]" : layer.name);
-            OnlyKeys(l, {"name", "description", "albedo", "roughness", "metalness", "height"}, at);
+            OnlyKeys(l, {"name", "description", "albedo", "roughness", "metalness", "height", channels[4], channels[5]}, at);
+            if (!film && !arrival && (l.get("film") || l.get("filmThickness")))
+                Fail(at, "a film's channel, but the material has no \"film\" (its index, least and most)");
             for (int c = 0; c < Material::Impl::kChannels; ++c) {
                 const json::Value* v = l.get(channels[c]);
                 if (!v)
@@ -233,6 +261,7 @@ Material::Impl Build(const json::Value& given) {
                 if (op.to.size() != 1 && op.to.size() != sizes[c])
                     Fail(ch, sizes[c] == 3 ? "a colour or a number expected" : "a number expected");
                 m.hasHeight = m.hasHeight || c == Material::Impl::Height;
+                m.readsUnder = m.readsUnder || op.to.readsUnder() || (op.blend && op.mask.readsUnder());
                 layer.ops.push_back(std::move(op));
             }
             m.layers.push_back(std::move(layer));
@@ -294,7 +323,7 @@ Material::Impl Build(const json::Value& given) {
             Material::Impl::Op op;
             op.channel = static_cast<Material::Impl::Channel>(c);
             op.to = Compile(*v, here, at + "." + channels[c]);
-            op.mask = Compile(json::Value("clamp01((" + mk.weight[c].text() + ") * " + placement + " * " + noise + ")"),
+            op.mask = Compile(json::Value("clamp01((" + mk.weight[c].text() + ") * (" + placement + " * " + noise + "))"),
                               here, at + ".weight");
             op.blend = true;
             layer.ops.push_back(std::move(op));
@@ -500,15 +529,16 @@ Material Material::Load(const std::string& path) {
 }
 
 const Material* Material::Builtin(const std::string& name) {
-    // parsed once, on first use
-    static const std::map<std::string, Material> builtins = [] {
-        std::map<std::string, Material> out;
-        for (size_t i = 0; i < detail::kBuiltinMaterialCount; ++i)
-            out.emplace(detail::kBuiltinMaterials[i].name, Parse(detail::kBuiltinMaterials[i].json));
-        return out;
-    }();
-    const auto it = builtins.find(name);
-    return it == builtins.end() ? nullptr : &it->second;
+    // each parsed once, when first asked for
+    static detail::Mutex mutex;
+    static std::map<std::string, std::unique_ptr<const Material>> builtins;
+    const detail::Locked lock(mutex);
+    if (const auto it = builtins.find(name); it != builtins.end())
+        return it->second.get();
+    for (size_t i = 0; i < detail::kBuiltinMaterialCount; ++i)
+        if (name == detail::kBuiltinMaterials[i].name)
+            return builtins.emplace(name, std::make_unique<const Material>(Parse(detail::kBuiltinMaterials[i].json))).first->second.get();
+    return nullptr;
 }
 
 std::vector<std::string> Material::Builtins() {

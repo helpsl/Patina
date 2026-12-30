@@ -1,0 +1,88 @@
+{
+  "name": "basalt",
+  "description": "Basalt, as a lava flow set: a few dark olivine and augite crystals and pale feldspar laths already in the melt, then gas coming out of it as bubbles that rose toward the flow's top and were drawn out along its run, then the rest frozen at once, too fine to see. Later water lined or filled a few of the bubbles with white. The stock's axis is up in the flow, along is the way it ran. Honed.",
+  "stock": {"description": "the flow: metres"},
+  "samples": 2,
+  "params": {
+    "colour": [0.066, 0.066, 0.067],
+    "lath": [0.2, 0.2, 0.195],
+    "olivine": [0.045, 0.05, 0.022],
+    "filling": [0.5, 0.49, 0.45],
+    "bubbles": 1,
+    "bubble": 0.0065,
+    "drawn": 1.7,
+    "filled": 0.05,
+    "polish": 0.5,
+    "roughness": 0.42,
+    "contact": 1,
+    "edge": 1
+  },
+  "generators": [
+    {"type": "blur", "name": "broken", "source": "smooth(0.03, 0.12, crease)", "radius": 0.006}
+  ],
+  "let": {
+    "f": "grains(stock, 0.0045, 11, 1.2, 1, 0.22, 0.12, 0.9)",
+    "lathIn": "1 - smooth(-0.00004, 0.00004, f.y - 0.0019)",
+    "o": "grains(stock, 0.012, 12, 1.4, 1, 0.75, 0.65, 0.6)",
+    "olivineIn": "1 - smooth(-0.00005, 0.00005, o.y - 0.0032)",
+
+    "drift": "vec(stock.x * 0.6, stock.y * 0.6, stock.z) + (vec(noise(stock, 5, 3, 41), noise(stock, 5, 3, 42), noise(stock, 5, 3, 43)) - 0.5) * 0.2",
+    "gas": "$bubbles * (0.36 + 0.75 * smooth(0.25, 0.8, 0.6 * noise(drift, 6, 4, 21) + 0.4 * noise(drift, 17, 3, 44)))",
+    "s": "vec(stock.x / $drawn, stock.y, stock.z * 1.15) + (vec(noise(stock, 190, 3, 22), noise(stock, 190, 3, 23), noise(stock, 190, 3, 24)) - 0.5) * 0.004",
+    "n": "vec(stockNormal.x / $drawn, stockNormal.y, stockNormal.z * 1.15)",
+    "nn": "dot(n, n)",
+    "b1": "grains(s, $bubble, 25, 0.9)",
+    "l1": "grainPoint(s, $bubble, 25, 0.9)",
+    "r1": "$bubble * 0.52 * gas - b1.y",
+    "in1": "smooth(-0.00004, 0.00008, r1)",
+    "R1": "sqrt(dot(l1, l1)) + max(r1, 0)",
+    "q1": "dot(l1, n)",
+    "deep1": "in1 * (q1 + sqrt(max(0, q1 * q1 + nn * (R1 * R1 - dot(l1, l1))))) / nn",
+    "b2": "grains(s, $bubble * 0.33, 26, 0.9)",
+    "l2": "grainPoint(s, $bubble * 0.33, 26, 0.9)",
+    "r2": "$bubble * 0.33 * 0.5 * gas - b2.y",
+    "in2": "smooth(-0.00004, 0.00008, r2)",
+    "R2": "sqrt(dot(l2, l2)) + max(r2, 0)",
+    "q2": "dot(l2, n)",
+    "deep2": "in2 * (q2 + sqrt(max(0, q2 * q2 + nn * (R2 * R2 - dot(l2, l2))))) / nn",
+    "full": "in1 * smooth(1 - $filled - 0.001, 1 - $filled, b1.z)",
+    "open": "max(in1 * (1 - full), in2 * (1 - in1))",
+    "deep": "max(deep1 * (1 - full), deep2 * (1 - in1))",
+    "lining": "in1 * (1 - full) * smooth(1 - 3 * $filled, 1 - 2.9 * $filled, b1.z) * (0.25 + 0.5 * noise(stock, 700, 2, 27))",
+
+    "rock": "$colour * (1 + 0.35 * (noise(stock, 26, 3, 31) - 0.5) + 0.7 * (noise(stock, 900, 3, 32) - 0.5) + 0.3 * (noise(stock, 240, 2, 33) - 0.5))",
+    "rough": "clamp01(1 - 2 * $polish + broken)",
+    "hand": "contact * $contact"
+  },
+  "layers": [
+    {
+      "name": "lava and its crystals",
+      "albedo": "mix(mix(rock, $lath * (0.5 + 0.6 * rand(f.z * 9973, 34)), lathIn * 0.75), $olivine * (0.6 + 0.8 * rand(o.z * 9973, 35)), olivineIn)",
+      "roughness": "$roughness + 0.12 * (noise(stock, 700, 2, 36) - 0.5) - 0.24 * max(0, $polish - 0.5) - 0.1 * olivineIn",
+      "metalness": 0,
+      "height": "0.000012 * noise(stock, 700, 2, 36)"
+    },
+    {
+      "name": "honed, flamed or broken",
+      "albedo": {"to": "below * 1.25 + 0.006", "mask": "rough"},
+      "roughness": {"to": 0.8, "mask": "rough"},
+      "height": {"to": "0.0006 * noise(stock, 240, 4, 37)", "mask": "rough"}
+    },
+    {
+      "name": "bubbles",
+      "albedo": {"to": "mix(below * (1 - 0.72 * smooth(0, 0.0035, deep)), $filling, lining)", "mask": "open"},
+      "roughness": {"to": 0.85, "mask": "open"},
+      "height": {"to": "below - deep", "mask": "open"}
+    },
+    {
+      "name": "filled bubbles",
+      "albedo": {"to": "$filling * (0.75 + 0.5 * noise(stock, 500, 2, 38)) * (0.65 + 0.35 * smooth(0, 0.0006, r1))", "mask": "full"}
+    },
+    {
+      "name": "hands and edges",
+      "albedo": {"to": "below * 0.8", "mask": "hand * 0.5"},
+      "roughness": {"to": "below - 0.08", "mask": "hand"}
+    }
+  ],
+  "debug": ["open", "full", "lathIn"]
+}

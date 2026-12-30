@@ -3,6 +3,7 @@
 // whichever side runs it.
 
 #include <patina/bake.hpp>
+#include <patina/growth.hpp>
 #include <patina/patina.h>
 #include <patina/stages.hpp>
 
@@ -27,7 +28,6 @@
 #include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -147,12 +147,12 @@ std::string FileContents(const std::string& path);
 
 // Materials read from files, kept (a host bakes many parts with one).
 const Material& FileMaterial(const std::string& path) {
-    static std::mutex mutex;
+    static detail::Mutex mutex;
     // (by what the file says now: an edited one is read again, and the key, which
     // has the file's contents, names a bake made from them)
     static std::map<std::string, std::unique_ptr<Material>> loaded;
     const std::string contents = FileContents(path);
-    std::lock_guard<std::mutex> lock(mutex);
+    const detail::Locked lock(mutex);
     auto& m = loaded[path + '\n' + contents];
     if (!m)
         m = std::make_unique<Material>(Material::Load(path));
@@ -173,7 +173,45 @@ struct Spec {
     std::shared_ptr<const Material> own = {};   // it
     double texel = 0.00125;
     bool focus = false, normals = false;
+    std::string grown;        // the material's text with its growths ("": it has none)
+    GrowthLook growth;        // of one baked by itself
 };
+
+// A growth's definition: a built-in's name, a file's, or its JSON.
+std::string GrowthText(const json::Value& v, const char* materialDir) {
+    if (v.type == json::Value::Object)
+        return json::write(v);
+    if (v.type != json::Value::String)
+        throw std::runtime_error("\"growth\": a name or a definition expected");
+    for (size_t i = 0; i < detail::kBuiltinGrowthCount; ++i)
+        if (v.s == detail::kBuiltinGrowths[i].name)
+            return detail::kBuiltinGrowths[i].json;
+    return FileContents((std::filesystem::path(materialDir ? materialDir : ".") / v.s).lexically_normal().string());
+}
+// The block's material with what the block says grows on it ("" if it says nothing).
+std::string Grown(const json::Value& block, const std::string& material, const char* materialDir, GrowthLook* look = nullptr) {
+    const json::Value *growths = block.get("growths"), *alone = block.get("growth"), *conditions = block.get("conditions");
+    if (growths && growths->type != json::Value::Array)
+        throw std::runtime_error("\"growths\": a list expected");
+    std::vector<GrowthRequest> requests;
+    const auto add = [&](const json::Value& v) {
+        if (v.type == json::Value::String)
+            return requests.push_back({GrowthText(v, materialDir), ""});
+        const json::Value* g = v.get("growth");
+        if (!g)
+            throw std::runtime_error("a growth: its name, or {\"growth\": name, ...its parameters} expected");
+        json::Value settings = json::Value::object();
+        for (const auto& [key, x] : v.o)
+            if (key != "growth")
+                settings.set(key, x);
+        requests.push_back({GrowthText(*g, materialDir), json::write(settings)});
+    };
+    for (size_t i = 0; growths && i < growths->a.size(); ++i)
+        add(growths->a[i]);
+    if (alone)
+        add(*alone);
+    return requests.empty() ? std::string() : WithGrowths(material, requests, conditions ? json::write(*conditions) : std::string(), alone, look);
+}
 
 Spec ParseSpec(const std::string& text, const char* materialDir) {
     const json::Value block = json::parse(text);
@@ -197,7 +235,7 @@ Spec ParseSpec(const std::string& text, const char* materialDir) {
         spec.look.material = &FileMaterial(spec.path);
     }
     for (const auto& [key, value] : block.o) {
-        if (key == "material")
+        if (key == "material" || key == "growths" || key == "growth" || key == "conditions")
             continue;
         if (key == "texel") {
             if (value.type != json::Value::Number || !std::isfinite(value.n) || !(value.n > 0))
@@ -224,6 +262,12 @@ Spec ParseSpec(const std::string& text, const char* materialDir) {
             v.push_back(value.n);
         else
             throw std::runtime_error(name + ": \"" + key + "\" is not a number or a colour");
+    }
+    spec.grown = Grown(block, spec.own ? spec.text : !spec.path.empty() ? FileContents(spec.path) : BuiltinText(spec.name), materialDir, &spec.growth);
+    if (!spec.grown.empty()) {
+        spec.own = std::make_shared<const Material>(Material::Parse(spec.grown));
+        spec.look.material = spec.own.get();
+        spec.look.detail = false;   // (the renderer would draw it over them)
     }
     return spec;
 }
@@ -364,7 +408,9 @@ std::string KeyOf(const PatinaPartDesc& d, const std::string& meshKey, const Box
     sha.add(std::string("patina part 3"));
     sha.add(std::string(kBakeVersion));
     sha.add(spec.name);
-    if (spec.own)
+    if (!spec.grown.empty())   // (only then: other parts' keys stay as they were)
+        sha.add(std::string("growths")), sha.add(spec.grown);
+    else if (spec.own)
         sha.add(std::string("inline")), sha.add(spec.text);
     else if (!spec.path.empty())
         sha.add(FileContents(spec.path));
@@ -506,8 +552,8 @@ PatinaBaked* Bake(const PatinaPartDesc& d) {
         gpu::Bake({.name = name.c_str(), .mesh = part, .atlas = atlas, .pose = pose, .look = spec.look, .clip = bounds, .near = near[0],
                    .nearSeed = nearSeed, .reach = reach, .normals = d.normals || spec.normals, .contacts = contacts, .options = options});
     if (!baked) {
-        static std::mutex one;   // (a part takes every core, and a big one gigabytes)
-        std::lock_guard<std::mutex> lock(one);
+        static detail::Mutex one;   // (a part takes every core, and a big one gigabytes)
+        const detail::Locked lock(one);
         timer = {name};
         PointCloud cloud(0.03f);
         cloud.add(unlaid, pose, 0.004f, nearSeed, &near);
@@ -529,7 +575,8 @@ PatinaBaked* Bake(const PatinaPartDesc& d) {
         out->textures.normal = {}, out->textures.variantNormal = {};
         // (a variant that differed only in its normals: none)
         if (out->textures.variantAlbedo.rgba == out->textures.albedo.rgba && out->textures.variantPbr.rgba == out->textures.pbr.rgba)
-            out->textures.variantAlbedo = {}, out->textures.variantPbr = {};
+            if (out->textures.variantExtra.rgba == out->textures.extra.rgba)
+                out->textures.variantAlbedo = {}, out->textures.variantPbr = {}, out->textures.variantExtra = {};
     }
     out->uvs.reserve(2 * part.vertices.size());
     for (const Vertex& v : part.vertices)
@@ -558,7 +605,18 @@ char* OfMaterial(const char* material, const char* dir, char* error, uint32_t er
     try {
         const std::string given = material ? material : "";
         const size_t first = given.find_first_not_of(" \t\r\n");
-        const MaterialChain chain = first != std::string::npos && given[first] == '{' ? MaterialChain::Parse(given)
+        std::string grown;
+        if (first != std::string::npos && given[first] == '{')
+            if (const json::Value block = json::parse(given); block.get("growths") || block.get("growth")) {
+                const json::Value* m = block.get("material");   // (a smart block)
+                const std::string name = m && m->type == json::Value::String ? m->s : "worn_paint";
+                const std::string text = m && m->type == json::Value::Object ? json::write(*m)
+                                         : !BuiltinText(name).empty()       ? BuiltinText(name)
+                                                                      : FileContents((std::filesystem::path(dir ? dir : ".") / name).string());
+                grown = Grown(block, text, dir);
+            }
+        const MaterialChain chain = !grown.empty()                                      ? MaterialChain::Parse(grown)
+                                    : first != std::string::npos && given[first] == '{' ? MaterialChain::Parse(given)
                                     : !BuiltinText(given).empty()                     ? MaterialChain::Builtin(given)
                                                                   : MaterialChain::Load((std::filesystem::path(dir ? dir : ".") / given).string());
         chain.compile();   // (its expressions too)
@@ -698,6 +756,8 @@ PatinaImage patina_baked_image(const PatinaBaked* b, int kind) {
                          : kind == PATINA_VARIANT_PBR      ? &b->textures.variantPbr
                          : kind == PATINA_VARIANT_NORMAL   ? &b->textures.variantNormal
                          : kind == PATINA_PLACEMENT_MASK   ? &b->textures.placementMask
+                         : kind == PATINA_FILM             ? &b->textures.extra
+                         : kind == PATINA_VARIANT_FILM     ? &b->textures.variantExtra
                                                            : nullptr;
     if (image && !image->rgba.empty())
         out = {image->width, image->height, image->rgba.data()};
@@ -764,6 +824,49 @@ int patina_flat_look(const char* smart, const char* materialDir, double rgb[3], 
     }
 }
 
+int patina_film_look(const char* smart, const char* materialDir, PatinaFilmLook* out) {
+    if (!smart || !out)
+        return 0;
+    try {
+        const FilmLook f = GetFilmLook(ParseSpec(smart, materialDir).look);
+        *out = {f.index, f.least, f.most};
+        return f.on;
+    } catch (...) {
+        return 0;
+    }
+}
+
+int patina_growth_look(const char* smart, const char* materialDir, PatinaGrowthLook* out) {
+    if (!smart || !out)
+        return 0;
+    try {
+        if (!json::parse(smart).get("growth"))
+            return 0;
+        const Spec spec = ParseSpec(smart, materialDir);
+        *out = {spec.growth.amount, spec.growth.soft, spec.growth.thickest};
+        return 1;
+    } catch (...) {
+        return 0;
+    }
+}
+
+const char* patina_growths(void) {
+    static const std::string text = [] {
+        json::Value out = json::Value::object();
+        json::Value& conditions = out.set("conditions", json::Value::array());
+        for (const Condition& c : Conditions()) {
+            json::Value& v = conditions.push(json::Value::object());
+            v.set("name", c.name), v.set("description", c.description), v.set("default", c.standard), v.set("least", c.least), v.set("most", c.most);
+        }
+        json::Value& growths = out.set("growths", json::Value::array());
+        for (size_t i = 0; i < detail::kBuiltinGrowthCount; ++i)
+            growths.push(json::parse(detail::kBuiltinGrowths[i].json));
+        return json::write(out);
+    }();
+    return text.c_str();
+}
+
+const char* patina_catalogue(void) { return detail::kCatalogue; }
 uint32_t patina_builtin_count(void) { return static_cast<uint32_t>(Material::Builtins().size()); }
 
 const char* patina_builtin_name(uint32_t index) {

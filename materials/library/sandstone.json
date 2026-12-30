@@ -1,0 +1,82 @@
+{
+  "name": "sandstone",
+  "description": "Sandstone, as it was laid down: sets of sand one on another, each cut by the next, and in each the slip faces of a dune or bar leaning the way the current ran, grain by grain, coarser and finer; the mica and dark sand caught between. Then water through the bedded rock left bands of iron rust that cross the beds. The stock's axis is up through the beds. Honed; it doesn't take a polish.",
+  "stock": {"description": "the quarry bed: metres"},
+  "samples": 3,
+  "params": {
+    "colour": [0.473, 0.364, 0.245],
+    "pale": [0.68, 0.56, 0.4],
+    "iron": [0.36, 0.155, 0.055],
+    "ochre": [0.47, 0.285, 0.12],
+    "dark": [0.16, 0.11, 0.075],
+    "set": 0.065,
+    "lamina": 0.0032,
+    "lean": 0.42,
+    "grain": 0.00042,
+    "rust": 1,
+    "roughness": 0.82,
+    "contact": 1,
+    "edge": 1
+  },
+  "generators": [
+    {"type": "blur", "name": "broken", "source": "smooth(0.03, 0.12, crease)", "radius": 0.006}
+  ],
+  "let": {
+    "z": "stock.z + 0.02 * (noise(vec(stock.x, stock.y, stock.z * 0.4), 5, 2, 1) - 0.5) + 0.0035 * (noise(stock, 45, 2, 2) - 0.5)",
+    "bed": "layers(z, $set, 0.9, 3)",
+    "way": "(rand(bed.x, 4) - 0.5) * 1.4 + 3.14159 * floor(rand(bed.x, 5) + 0.22)",
+    "run": "stock.x * cos(way) + stock.y * sin(way) + 0.012 * (noise(stock, 14, 2, 6) - 0.5)",
+    "leaning": "smooth(0.22, 0.24, rand(bed.x, 7))",
+    "slip": "mix(z, 0.92 * ($lean * (0.75 + 0.5 * rand(bed.x, 8)) * run - bed.z * pow(clamp01(bed.y), 0.6)), leaning)",
+    "lam": "layers(slip + 0.0011 * (noise(stock, 110, 2, 9) - 0.5), $lamina, 0.95, 10)",
+    "sheet": "layers(slip, $lamina * 6, 0.9, 11)",
+    "coarse": "rand(lam.x, 12)",
+    "tone": "0.42 * coarse + 0.4 * rand(sheet.x, 13) + 0.18 * lam.y",
+    "ochred": "smooth(0.5, 0.9, rand(sheet.x, 25)) * (0.35 + 0.65 * smooth(0.2, 0.6, rand(lam.x, 26))) * smooth(0.3, 0.6, noise(stock, 7, 2, 27))",
+    "caught": "smooth(0.74, 0.86, rand(lam.x, 14)) * (1 - smooth(0.1, 0.5, lam.y)) * smooth(0.35, 0.6, noise(stock, 40, 2, 15))",
+    "foot": "1 - smooth(0, 0.0012, bed.y * bed.z)",
+
+    "g": "grains(stock, $grain * (0.8 + 0.4 * floor(1.5 * coarse)), 16, 0.3)",
+    "dirt": "rand(g.z * 9973, 17)",
+    "sand": "0.7 + 0.5 * rand(g.z * 9973, 18) - 0.55 * smooth(0.955, 0.96, dirt) + 0.3 * smooth(0.93, 0.935, 1 - dirt)",
+    "gap": "1 - smooth(0, 0.00005, g.x)",
+
+    "front": "noise(vec(stock.x, stock.y, stock.z * 1.6), 5.5, 3, 19) + 0.02 * noise(stock, 90, 2, 20)",
+    "ring": "front * 26",
+    "ringUp": "ring - floor(ring)",
+    "bands": "smooth(0.35, 0.95, ringUp) * (1 - smooth(0.95, 1, ringUp)) * smooth(0.25, 0.8, rand(ring, 21))",
+    "soaked": "$rust * clamp01(0.85 * bands * smooth(0.44, 0.6, noise(stock, 4, 2, 22)) + 0.35 * smooth(0.5, 0.75, front))",
+
+    "rough": "broken",
+    "hand": "contact * $contact"
+  },
+  "layers": [
+    {
+      "name": "sand",
+      "albedo": "mix(mix($pale, ($colour * vec(1.184, 1.154, 1.102)), smooth(0.15, 0.75, tone)), $ochre, 0.75 * ochred) * sand * (1 - 0.35 * gap)",
+      "roughness": "$roughness + 0.1 * (coarse - 0.5)",
+      "metalness": 0,
+      "height": "0.00006 * smooth(0, 0.00015, g.x) + 0.00005 * (1 - coarse)"
+    },
+    {
+      "name": "dark sand and the sets' feet",
+      "albedo": {"to": "$dark * (0.7 + 0.6 * rand(g.z * 9973, 23))", "mask": "clamp01(0.55 * caught + 0.28 * foot)"}
+    },
+    {
+      "name": "iron",
+      "albedo": {"to": "$iron * sand * (1 - 0.35 * gap)", "mask": "soaked * (0.75 + 0.25 * coarse)"},
+      "roughness": {"to": "below - 0.06", "mask": "soaked"}
+    },
+    {
+      "name": "broken",
+      "albedo": {"to": "below * 1.06", "mask": "rough"},
+      "height": {"to": "below + 0.0005 * noise(stock, 330, 3, 24) - 0.0005 * smooth(0.6, 1, lam.y)", "mask": "rough"}
+    },
+    {
+      "name": "hands and edges",
+      "albedo": {"to": "below * 0.82", "mask": "hand * 0.6"},
+      "roughness": {"to": "below - 0.14", "mask": "hand"}
+    }
+  ],
+  "debug": ["leaning", "soaked", "caught"]
+}

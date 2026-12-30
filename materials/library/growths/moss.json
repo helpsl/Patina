@@ -1,0 +1,30 @@
+{
+  "name": "moss",
+  "description": "Moss and algae: a green film first, wherever it is wet and light, then cushions that swell from creases, pores and ledges and run together. It wants water and light both, looks to the upper and the sheltered side, and dies back in frost, heat and hard sun. film 1: only the film (algae). The cushions are drawn by their normals: for real depth build shape from the thickness.",
+  "params": {
+    "colour": [0.075, 0.12, 0.022],
+    "tips": [0.2, 0.26, 0.05],
+    "algae": [0.06, 0.085, 0.03],
+    "cushion": 0.014,
+    "film": 0,
+    "rate": 1,
+    "depth": 0.006
+  },
+  "generators": [
+    {"type": "facing", "name": "upward", "direction": "up"}
+  ],
+  "let": {
+    "alive": "smooth(0.08, 0.5, max(wetness, 0.8 * smooth(0.88, 1.05, surfaceHumidity))) * smooth(0.03, 0.3, light) * smooth(0 - 2, 9, surfaceTemperature) * (1 - smooth(30, 42, surfaceTemperature))",
+    "seat": "clamp01(0.3 + 0.45 * upward + 0.55 * crease + 0.2 * occlusion - 0.35 * convex)",
+    "tuft": "grains(position + 0.002 * (noise(position, 180, 2, 61) - 0.5), $cushion, 62, 0.9)",
+    "far": "clamp01(tuft.y / ($cushion * 1.2))",
+    "leaf": "noise(position, 2100, 3, 63)",
+    "likes": "clamp01(alive * seat * (0.6 + 0.9 * noise(position, 26, 3, 64)))"
+  },
+  "amount": "clamp01($rate * days / (days + 700)) * smooth(0, 1, days)",
+  "arrival": "mix(1, clamp01(0.05 + 0.5 * far * (1 - $film) + 0.85 * (1 - likes) - 0.1 * smooth(0.00003, 0.0004, 0 - underHeight)), smooth(0.03, 0.15, likes)) + contact",
+  "soft": "0.07",
+  "thickest": "$depth",
+  "thickness": "mix($depth * smooth(0, 0.7, grown) * (1 - 0.75 * far * far) * (0.72 + 0.5 * leaf), 0.00005, $film)",
+  "look": {"albedo": "mix($algae, mix($colour, $tips, smooth(0.42, 0.7, leaf) * (1 - 0.6 * far)) * (0.75 + 0.5 * tuft.z), (1 - $film) * smooth(0.02, 0.25, grown))", "roughness": "mix(0.95, 0.6, $film)", "metalness": 0}
+}

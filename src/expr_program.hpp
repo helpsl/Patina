@@ -8,10 +8,10 @@
 namespace patina::detail {
 
 struct Expr::Node {
-    enum Kind { Const, Param, Map, Position, Normal, Stock, StockNormal, Uv, Let, Below, Neg, Add, Sub, Mul, Div, Member, Call } kind;
+    enum Kind { Const, Param, Map, Position, Normal, Stock, StockNormal, Uv, Let, Below, Under, Neg, Add, Sub, Mul, Div, Member, Call } kind;
     enum Fn { Smooth, Mix, Clamp01, Min, Max, Abs, Sqrt, Pow, Floor, Sin, Cos, Fbm, Specks, Vec, Dot, Atan2, Rand, Layers, Noise, Wave, Grains, GrainPoint } fn = Smooth;
     double value = 0;
-    int index = 0; // param, map, let; the component of a Member
+    int index = 0; // param, map, let, channel (Under); the component of a Member
     uint8_t size = 1;
     std::vector<std::shared_ptr<const Node>> args;
 };

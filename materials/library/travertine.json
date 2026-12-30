@@ -1,0 +1,90 @@
+{
+  "name": "travertine",
+  "description": "Travertine, as a hot spring laid it: sheet on sheet of calcite over a mounded floor, dense and pale where the water ran quickly, brown and open where weed and bacteria grew; gas held under the sheets, and stems the calcite coated and that rotted away, left the holes, flat along the beds; then clear calcite lined some of them. The stock's axis is up through the beds: a face across it shows bands (vein cut), a face along it clouds (cross cut). filled 1: the holes stopped with cement, as floors are. Honed.",
+  "stock": {"description": "the quarry bed: metres"},
+  "samples": 2,
+  "params": {
+    "colour": [0.62, 0.5, 0.36],
+    "pale": [0.74, 0.66, 0.53],
+    "brown": [0.4, 0.27, 0.155],
+    "spar": [0.76, 0.7, 0.6],
+    "bed": 0.013,
+    "holes": 1,
+    "filled": 0,
+    "roughness": 0.45,
+    "contact": 1,
+    "edge": 1
+  },
+  "generators": [
+    {"type": "blur", "name": "broken", "source": "smooth(0.03, 0.12, crease)", "radius": 0.006}
+  ],
+  "let": {
+    "z": "stock.z + 0.035 * (noise(vec(stock.x, stock.y, stock.z * 0.25), 6, 2, 1) - 0.5) + 0.008 * (noise(vec(stock.x, stock.y, stock.z * 0.5), 32, 3, 2) - 0.5)",
+    "crinkle": "0.0016 * (noise(vec(stock.x, stock.y, stock.z * 0.6), 170, 3, 3) - 0.5)",
+    "bed": "layers(z, $bed, 0.95, 4)",
+    "grown": "rand(bed.x, 5)",
+    "weed": "smooth(0.5, 0.62, grown) * smooth(0, 0.25, bed.y) * (1 - smooth(0.75, 1, bed.y))",
+    "sheet": "layers(z + crinkle, 0.0021, 0.95, 6)",
+    "fine": "layers(z + crinkle, 0.0007, 0.9, 7)",
+    "tone": "clamp01(0.42 * grown + 0.34 * rand(sheet.x, 8) + 0.14 * rand(fine.x, 9) + 0.32 * (noise(vec(stock.x, stock.y, z * 3), 22, 3, 10) - 0.5) + 0.25 * weed * noise(vec(stock.x, stock.y, z), 330, 3, 11))",
+
+    "flat": "3.4",
+    "s": "vec(stock.x, stock.y, z * flat) + (vec(noise(stock, 95, 3, 12), noise(stock, 95, 3, 13), noise(stock, 95, 3, 14)) - 0.5) * 0.009",
+    "n": "vec(stockNormal.x, stockNormal.y, stockNormal.z * flat)",
+    "nn": "dot(n, n)",
+    "open": "$holes * (0.3 + 0.7 * weed) * smooth(0.22, 0.5, noise(vec(stock.x, stock.y, z * 2), 17, 2, 15))",
+    "b1": "grains(s, 0.019, 16, 0.8)",
+    "l1": "grainPoint(s, 0.019, 16, 0.8)",
+    "r1": "0.0125 * open - b1.y",
+    "R1": "sqrt(dot(l1, l1)) + max(r1, 0)",
+    "q1": "dot(l1, n)",
+    "in1": "smooth(-0.00005, 0.0001, r1)",
+    "deep1": "in1 * (q1 + sqrt(max(0, q1 * q1 + nn * (R1 * R1 - dot(l1, l1))))) / nn",
+    "b2": "grains(s, 0.0058, 17, 0.8)",
+    "l2": "grainPoint(s, 0.0058, 17, 0.8)",
+    "r2": "0.0036 * min(1, open + 0.25 * $holes) - b2.y",
+    "R2": "sqrt(dot(l2, l2)) + max(r2, 0)",
+    "q2": "dot(l2, n)",
+    "in2": "smooth(-0.00005, 0.0001, r2)",
+    "deep2": "in2 * (q2 + sqrt(max(0, q2 * q2 + nn * (R2 * R2 - dot(l2, l2))))) / nn",
+    "hole": "max(in1, in2)",
+    "deep": "min(max(deep1, deep2), 0.012)",
+    "lined": "(1 - smooth(0.0002, 0.0008, -max(r1, r2 - 0.0003))) * (1 - hole) * smooth(0.4, 0.6, noise(stock, 45, 2, 18))",
+
+    "crystal": "noise(vec(stock.x, stock.y, stock.z * 0.3), 1100, 2, 19)",
+    "rough": "broken",
+    "hand": "contact * $contact"
+  },
+  "layers": [
+    {
+      "name": "sheets of calcite",
+      "albedo": "mix(mix($pale, $colour, clamp01(tone * 2)), $brown, clamp01(tone * 2 - 1)) * (0.94 + 0.12 * crystal)",
+      "roughness": "$roughness + 0.12 * (tone - 0.4) + 0.06 * (crystal - 0.5)",
+      "metalness": 0,
+      "height": "0.000015 * (1 - tone)"
+    },
+    {
+      "name": "broken",
+      "albedo": {"to": "below * 1.06", "mask": "rough"},
+      "roughness": {"to": 0.8, "mask": "rough"},
+      "height": {"to": "0.0006 * noise(vec(stock.x, stock.y, stock.z * 3), 260, 3, 20)", "mask": "rough"}
+    },
+    {
+      "name": "clear calcite round the holes",
+      "albedo": {"to": "$spar", "mask": "lined * 0.7"},
+      "roughness": {"to": "$roughness - 0.12", "mask": "lined"}
+    },
+    {
+      "name": "holes",
+      "albedo": {"to": "mix(below * (0.95 - 0.68 * smooth(0, 0.005, deep)), $colour * 0.95, $filled)", "mask": "hole"},
+      "roughness": {"to": "mix(0.88, 0.6, $filled)", "mask": "hole"},
+      "height": {"to": "below - deep * (1 - $filled)", "mask": "hole"}
+    },
+    {
+      "name": "hands and edges",
+      "albedo": {"to": "below * 0.85", "mask": "hand * 0.5"},
+      "roughness": {"to": "below - 0.12", "mask": "hand"}
+    }
+  ],
+  "debug": ["hole", "weed", "lined"]
+}

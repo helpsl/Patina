@@ -3,13 +3,14 @@
 // A WebGL2 context of the host's (GLSL ES 3.00), and the little of it a bake uses: programs put together of the shared
 // texts, textures, drawing over all of an image. Nothing links to GL: the host says where its functions are.
 
+#include "../threads.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -69,7 +70,7 @@ struct Context {
 #define X(R, name, ...) R (*name)(__VA_ARGS__) = nullptr;
     PATINA_GL(X)
 #undef X
-    std::thread::id thread;
+    detail::ThreadId thread;
     int maxSize = 0, maxLayers = 0;
     unsigned vertexArray = 0;
 

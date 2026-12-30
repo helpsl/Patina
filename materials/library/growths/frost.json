@@ -1,0 +1,28 @@
+{
+  "name": "frost",
+  "description": "Frost: ice grown straight out of the air where the surface is colder than its frost point. First needles and ferns that branch over the surface from specks and scratches, longest on edges and open faces, then white rime over all of it. Clear, smooth ice where water ran (wetness) and froze. Its amount is meant to change: bake it by itself (\"growth\") and let the renderer cover with it. hours: how long a full coat takes, 10 degrees under the frost point.",
+  "params": {
+    "colour": [0.83, 0.87, 0.9],
+    "ice": [0.5, 0.58, 0.62],
+    "needle": 0.009,
+    "hours": 6,
+    "feather": 1,
+    "depth": 0.0015
+  },
+  "let": {
+    "cold": "clamp01((frostPoint - surfaceTemperature) / 10) * (1 - smooth(0 - 0.5, 0, surfaceTemperature))",
+    "froze": "smooth(0.1, 0.7, wetness) * (1 - smooth(0 - 0.5, 0, surfaceTemperature))",
+    "open": "clamp01(0.45 + 0.9 * convex - 0.75 * occlusion - 0.45 * crease)",
+    "bend": "position + 0.0016 * (vec(noise(position, 240, 2, 41), noise(position, 240, 2, 42), noise(position, 240, 2, 43)) - 0.5)",
+    "star": "grains(bend, $needle, 44, 1.4, 1, 0.16, 0.16, 0.6)",
+    "barb": "grains(bend, $needle * 0.32, 45, 0.9, 1, 0.14, 0.14, 0.6)",
+    "ferns": "clamp01(0.55 * star.y / $needle + 0.5 * barb.y / ($needle * 0.32))",
+    "grit": "noise(position, 5200, 2, 46)"
+  },
+  "amount": "smooth(0, 1, clamp01((frostPoint - surfaceTemperature) / 10) * days * 24 / $hours) * (1 - smooth(0 - 0.5, 0, surfaceTemperature))",
+  "arrival": "mix(1, clamp01(0.04 + mix(0.35, 0.8, $feather) * ferns * (1.25 - open) + 0.22 * (1 - open) - 0.15 * smooth(0.00002, 0.0002, 0 - underHeight)), smooth(0.005, 0.06, cold)) * (1 - 0.9 * froze) + 0.7 * contact",
+  "soft": "0.12",
+  "thickest": "$depth",
+  "thickness": "$depth * mix((0.25 + 0.75 * open) * (0.45 + 0.55 * grit) * (0.4 + 0.6 * (1 - clamp01(ferns))), 0.5, froze)",
+  "look": {"albedo": "mix($colour * (0.86 + 0.2 * grit), mix(underAlbedo, $ice, 0.55), froze)", "roughness": "mix(0.72, 0.08, froze)", "metalness": 0}
+}

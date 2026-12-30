@@ -1,0 +1,325 @@
+{
+  "description": "The materials by kind, and what goes with each: presets (parameters, by name) and what a renderer can use beside the textures (ior: the index of refraction; scatter: how far light spreads inside, in metres, for red, green and blue). Not part of a material: changing it changes no bake.",
+  "groups": [
+    {"name": "Painted and bare", "materials": ["worn_paint", "epoxy_panel", "bare_metal", "anodised", "plastic", "rubber", "fabric", "tape_wrap", "scorched_tps"]},
+    {"name": "Stone", "materials": ["granite", "basalt", "sandstone", "limestone", "travertine", "marble", "slate", "onyx", "alabaster", "porphyry", "gneiss"]},
+    {"name": "Rock and mineral", "materials": ["rock", "mortar", "sintered", "ice"]},
+    {"name": "Wood and plant", "materials": ["wood", "bamboo", "cork"]},
+    {"name": "Made", "materials": ["laminate", "casting", "printed", "foam", "nacre"]},
+    {"name": "Outdoor panels and covers", "materials": ["radiator", "solar_cells", "quilt", "film"]},
+    {"name": "Aged for decades", "materials": ["aged_paint", "old_paint", "aged_bare", "old_bare", "aged_metal", "aged_plastic", "aged_fabric"]},
+    {"name": "Cloth, foil and tape", "materials": ["cloth", "pleather", "foil", "tape"]},
+    {"name": "Colour by angle", "materials": ["nacre_pearl", "titanium_heat", "structural_green", "anodised_titanium", "stainless_heat", "oil_film", "coated_glass"]}
+  ],
+  "materials": {
+    "granite": {
+      "ior": 1.54,
+      "presets": {
+        "polished": {"description": "Mirror polished.", "params": {"polish": 1, "roughness": 0.09}},
+        "honed": {"description": "Ground smooth, no shine.", "params": {"polish": 0.5, "roughness": 0.36}},
+        "flamed": {"description": "Its face burst by a flame: the quartz split off in flakes.", "params": {"polish": 0, "roughness": 0.75}}
+      }
+    },
+    "basalt": {
+      "ior": 1.6,
+      "presets": {
+        "dense": {"description": "From the flow's middle: hardly a bubble.", "params": {"bubbles": 0.15}},
+        "bubbly": {"description": "From near the flow's top.", "params": {"bubbles": 1.6, "bubble": 0.009}},
+        "filled": {"description": "Its bubbles filled with white, long after.", "params": {"bubbles": 1.2, "filled": 0.8}}
+      }
+    },
+    "sandstone": {
+      "ior": 1.54,
+      "presets": {
+        "buff": {"description": "Pale, hardly any rust.", "params": {"colour": [0.56, 0.47, 0.34], "pale": [0.7, 0.61, 0.46], "rust": 0.25}},
+        "red": {"description": "Every grain coated with iron.", "params": {"colour": [0.36, 0.165, 0.085], "pale": [0.5, 0.27, 0.16], "rust": 1}}
+      }
+    },
+    "limestone": {
+      "ior": 1.6,
+      "presets": {
+        "plain": {"description": "Quiet: few shells, no veins.", "params": {"fossils": 0.2, "seams": 0.3, "veins": 0}},
+        "shelly": {"description": "Crowded with shells and sea lilies.", "params": {"fossils": 1.8}}
+      }
+    },
+    "travertine": {
+      "ior": 1.6,
+      "presets": {
+        "open": {"description": "Its holes left open.", "params": {"filled": 0}},
+        "filled": {"description": "Its holes stopped with cement and honed, as floors are.", "params": {"filled": 1, "roughness": 0.35}}
+      }
+    },
+    "marble": {
+      "ior": 1.6,
+      "scatter": [0.0085, 0.0056, 0.004],
+      "presets": {
+        "statuary": {"description": "White and quiet.", "params": {"carbon": 0.12, "shattered": 0, "veins": 0.25}},
+        "carrara": {"description": "Greyer, in soft feathery smears.", "params": {"colour": [0.64, 0.645, 0.645], "carbon": 1.35, "shattered": 0.05, "veins": 0.7}},
+        "calacatta": {"description": "Whiter, with fewer, thicker, warmer veins.", "params": {"colour": [0.75, 0.742, 0.72], "vein": [0.3, 0.265, 0.215], "carbon": 0.45, "shattered": 0.35, "veins": 1.5}},
+        "breccia": {"description": "Shattered, and cemented again.", "params": {"shattered": 1}}
+      }
+    },
+    "slate": {
+      "ior": 1.55,
+      "presets": {
+        "riven": {"description": "Split.", "params": {"riven": 1}},
+        "honed": {"description": "Ground flat.", "params": {"riven": 0, "roughness": 0.42}},
+        "green": {"description": "Of mud with its iron drawn out.", "params": {"colour": [0.095, 0.12, 0.095], "silt": [0.14, 0.165, 0.135]}}
+      }
+    },
+    "onyx": {
+      "ior": 1.6,
+      "presets": {
+        "honey": {"description": "Coloured by iron.", "params": {}},
+        "white": {"description": "Of clean water.", "params": {"colour": [0.74, 0.7, 0.61], "clear": [0.66, 0.61, 0.5], "honey": [0.7, 0.58, 0.4], "iron": [0.52, 0.36, 0.2]}}
+      }
+    },
+    "alabaster": {
+      "ior": 1.52,
+      "presets": {
+        "stained": {"description": "With the mud it grew in.", "params": {}},
+        "white": {"description": "Hardly any mud.", "params": {"muddy": 0.15, "colour": [0.78, 0.745, 0.69]}}
+      }
+    },
+    "porphyry": {
+      "ior": 1.54,
+      "presets": {
+        "red": {"description": "Stained by iron.", "params": {}},
+        "green": {"description": "Its feldspar and ground altered to green.", "params": {"colour": [0.085, 0.12, 0.085], "ground": [0.04, 0.07, 0.045], "feldspar": [0.42, 0.5, 0.33]}}
+      }
+    },
+    "gneiss": {
+      "ior": 1.54,
+      "presets": {
+        "banded": {"description": "Straight sheets.", "params": {"fold": 0.15}},
+        "folded": {"description": "Folded while it was soft.", "params": {"fold": 1.5}}
+      }
+    },
+    "rock": {
+      "ior": 1.55,
+      "presets": {
+        "broken": {"description": "A rough broken face.", "params": {"broke": 1}},
+        "cut": {"description": "A sawn face.", "params": {"broke": 0, "roughness": 0.8}}
+      }
+    },
+    "mortar": {
+      "presets": {
+        "cement": {"description": "Grey cement and sand.", "params": {}},
+        "dark_rock": {"description": "Made with crushed dark rock.", "params": {"colour": [0.116, 0.108, 0.098], "grit": [0.055, 0.05, 0.046], "pale": [0.2, 0.19, 0.17]}}
+      }
+    },
+    "sintered": {
+      "presets": {
+        "fired_clay": {"description": "Red clay, fired.", "params": {}},
+        "tiles": {"description": "Fired clay tiles, 100 mm.", "params": {"tile": 0.1}},
+        "dark_rock": {"description": "Of crushed dark rock.", "params": {"colour": [0.113, 0.103, 0.093], "ground": [0.12, 0.109, 0.099], "grog": [0.2, 0.188, 0.172], "glass": [0.05, 0.043, 0.037]}},
+        "refractory": {"description": "Pale and coarse: crucibles, furnace linings.", "params": {"colour": [0.62, 0.56, 0.47], "ground": [0.64, 0.58, 0.49], "grog": [0.72, 0.67, 0.58], "glass": [0.33, 0.27, 0.2], "grain": 0.005, "glassy": 0.2}}
+      }
+    },
+    "ice": {
+      "ior": 1.31,
+      "presets": {
+        "cloudy": {"description": "Its air frozen in.", "params": {}},
+        "clear": {"description": "Frozen slowly.", "params": {"cloud": 0.15, "frost": 0.1}}
+      }
+    },
+    "wood": {
+      "ior": 1.53,
+      "presets": {
+        "walnut": {"description": "Black walnut, oiled.", "params": {}},
+        "oak": {"description": "White oak: wide rays, big pores in the early wood.", "params": {"colour": [0.4, 0.265, 0.145], "light": [0.5, 0.345, 0.2], "dark": [0.23, 0.135, 0.065], "sap": [0.55, 0.42, 0.27], "pore": [0.13, 0.075, 0.035], "ring": 0.0026, "streaks": 0.25, "rays": 1, "pores": 1.2}},
+        "maple": {"description": "Hard maple: pale, close, fine pores.", "params": {"colour": [0.6, 0.45, 0.285], "light": [0.67, 0.52, 0.35], "dark": [0.46, 0.315, 0.18], "sap": [0.69, 0.55, 0.38], "pore": [0.37, 0.25, 0.145], "ring": 0.0021, "late": 0.5, "streaks": 0.15, "pores": 0.35, "figure": 0.6}},
+        "cherry": {"description": "Black cherry: red brown, even.", "params": {"colour": [0.335, 0.15, 0.07], "light": [0.42, 0.205, 0.1], "dark": [0.2, 0.077, 0.033], "sap": [0.55, 0.38, 0.23], "pore": [0.13, 0.052, 0.024], "ring": 0.0028, "late": 0.6, "streaks": 0.4, "pores": 0.5}},
+        "pine": {"description": "Pine: wide rings, hard dark late wood, no pores.", "params": {"colour": [0.57, 0.38, 0.19], "light": [0.66, 0.47, 0.255], "dark": [0.36, 0.175, 0.06], "sap": [0.7, 0.53, 0.32], "ring": 0.0045, "late": 1.5, "streaks": 0.1, "pores": 0}},
+        "mahogany": {"description": "Mahogany: red, straight, hardly any rings.", "params": {"colour": [0.235, 0.085, 0.04], "light": [0.31, 0.125, 0.06], "dark": [0.12, 0.036, 0.017], "sap": [0.46, 0.3, 0.18], "pore": [0.055, 0.018, 0.01], "ring": 0.004, "late": 0.35, "streaks": 0.5, "pores": 0.9}},
+        "birch_plywood": {"description": "Birch plywood, in 1.4 mm veneers. Its stock's axis goes through the sheet.", "params": {"colour": [0.6, 0.45, 0.29], "light": [0.67, 0.52, 0.35], "dark": [0.45, 0.31, 0.18], "sap": [0.69, 0.55, 0.38], "pore": [0.4, 0.27, 0.155], "late": 0.5, "streaks": 0.1, "pores": 0.4, "ply": 0.0014, "stockAt": [0, 0, 0]}}
+      }
+    },
+    "bamboo": {
+      "presets": {
+        "pale": {"description": "Pale, oiled.", "params": {}},
+        "caramel": {"description": "Browned by steam.", "params": {"colour": [0.27, 0.145, 0.06], "tissue": [0.285, 0.155, 0.065], "fibre": [0.12, 0.055, 0.022]}}
+      }
+    },
+    "laminate": {
+      "ior": 1.55,
+      "presets": {
+        "carbon_twill": {"description": "Carbon, 2 x 2 twill.", "params": {}},
+        "carbon_plain": {"description": "Carbon, plain weave.", "params": {"weave": 1}},
+        "carbon_tape": {"description": "Carbon tape, all one way in each ply.", "params": {"weave": 0}},
+        "glass": {"description": "Glass cloth in epoxy.", "params": {"colour": [0.42, 0.46, 0.36], "bright": [0.55, 0.59, 0.48], "dull": [0.31, 0.345, 0.255], "resin": [0.35, 0.385, 0.27], "weave": 1, "tow": 0.0012}},
+        "aramid": {"description": "Aramid cloth in epoxy.", "params": {"colour": [0.48, 0.32, 0.06], "bright": [0.6, 0.42, 0.1], "dull": [0.33, 0.205, 0.035], "resin": [0.33, 0.215, 0.045], "weave": 1}},
+        "wound_tube": {"description": "A carbon tube wound on a mandrel, 20 mm inside. Its stock's axis is the tube's.", "params": {"wound": 1, "bore": 0.01, "turn": 45, "weave": 0, "tow": 0.004}}
+      }
+    },
+    "casting": {
+      "presets": {
+        "grey_iron": {"description": "Grey iron in sand.", "params": {}},
+        "aluminium": {"description": "Aluminium in sand.", "params": {"colour": [0.5, 0.5, 0.49], "iron": [0.5, 0.5, 0.49], "metal": [0.8, 0.8, 0.79], "sand": 0.0005, "roughness": 0.5}},
+        "die_cast": {"description": "Aluminium in a steel die.", "params": {"colour": [0.58, 0.58, 0.575], "iron": [0.58, 0.58, 0.575], "metal": [0.8, 0.8, 0.79], "die": 1, "pores": 0.4}},
+        "machined_iron": {"description": "Grey iron, its skin cut away.", "params": {"machined": 1}},
+        "painted_iron": {"description": "Grey iron, painted over primer.", "params": {"coat": 1, "colour": [0.33, 0.37, 0.33]}}
+      }
+    },
+    "printed": {
+      "presets": {
+        "plastic": {"description": "Laid as a bead of plastic.", "params": {}},
+        "metal": {"description": "Laid down by a beam.", "params": {"metal": 1, "colour": [0.5, 0.49, 0.47], "roughness": 0.42}},
+        "wire": {"description": "A wound spool of copper wire.", "params": {"coil": 1, "metal": 1, "colour": [0.75, 0.36, 0.2], "bead": 0.0008, "layer": 0.0008, "tint": 0, "roughness": 0.25}}
+      }
+    },
+    "foam": {
+      "presets": {
+        "packing": {"description": "Grey packing foam.", "params": {}},
+        "upholstery": {"description": "Soft yellow foam, big cells.", "params": {"colour": [0.62, 0.5, 0.24], "cell": 0.0011}},
+        "filter": {"description": "Black open foam.", "params": {"colour": [0.03, 0.03, 0.032], "cell": 0.0028, "coarse": 0.3}},
+        "moulded": {"description": "Tight cells under a skin.", "params": {"closed": 1, "cell": 0.0006, "colour": [0.07, 0.07, 0.075]}}
+      }
+    },
+    "nacre": {
+      "ior": 1.68,
+      "presets": {
+        "plain": {"description": "A cream pearl.", "params": {}}
+      }
+    },
+    "solar_cells": {
+      "ior": 1.52,
+      "presets": {
+        "new": {"description": "Clean.", "params": {"brown": 0.1, "cracked": 0, "burnt": 0, "pits": 0.1}},
+        "old": {"description": "Years out.", "params": {"brown": 1.3, "cracked": 0.12, "burnt": 0.05, "pits": 1.3}}
+      }
+    },
+    "aged_metal": {
+      "presets": {
+        "brass": {"description": "Tarnished brass.", "params": {}},
+        "stainless": {"description": "Stainless steel: smudged, hardly tarnished.", "params": {"metal": [0.62, 0.6, 0.57], "tarnish": [0.3, 0.28, 0.25], "tarnishAmount": 0.25, "brushed": 0.5, "roughness": 0.28}},
+        "zinc": {"description": "Zinc plate gone dull, with white bloom.", "params": {"metal": [0.66, 0.68, 0.7], "tarnish": [0.4, 0.41, 0.41], "tarnishAmount": 0.9, "tarnishRoughness": 0.5, "polish": 0.4, "mottle": 0.8, "roughness": 0.4}},
+        "carbon_steel": {"description": "Carbon steel, rusting.", "params": {"metal": [0.5, 0.49, 0.47], "tarnish": [0.13, 0.115, 0.1], "tarnishAmount": 0.8, "rust": 1, "pitting": 0.6, "roughness": 0.34}}
+      }
+    },
+    "aged_plastic": {
+      "ior": 1.5,
+      "presets": {
+        "black": {"description": "Black gone grey.", "params": {}},
+        "cream": {"description": "Pale, and yellowed.", "params": {"colour": [0.68, 0.64, 0.52]}}
+      }
+    },
+    "cloth": {
+      "presets": {
+        "book_cloth": {"description": "Red book cloth.", "params": {}},
+        "canvas": {"description": "Unbleached cotton canvas.", "params": {"colour": [0.55, 0.48, 0.36], "thread": [0.7, 0.64, 0.52], "slubs": 1.4}},
+        "felt": {"description": "Matted wool.", "params": {"colour": [0.05, 0.11, 0.07], "slubs": 0, "nap": 1}},
+        "towel": {"description": "Cotton terry.", "params": {"colour": [0.66, 0.68, 0.7], "loops": 1, "slubs": 0}}
+      }
+    },
+    "tape": {
+      "presets": {
+        "duct": {"description": "Cloth-backed, silver.", "params": {}},
+        "duct_black": {"description": "Cloth-backed, black.", "params": {"colour": [0.03, 0.03, 0.032], "metalness": 0}},
+        "masking": {"description": "Crepe paper, yellowed.", "params": {"colour": [0.66, 0.52, 0.3], "roughness": 0.72, "metalness": 0, "ribs": 0, "crepe": 1, "age": 0.6, "thin": 0.4, "wrinkles": 0.5}}
+      }
+    },
+    "worn_paint": {
+      "presets": {
+        "enamel_red": {"description": "Red enamel over primer.", "params": {"paint": [0.4, 0.035, 0.025], "roughness": 0.4}},
+        "hard_used": {"description": "Knocked about, chipped and grimy.", "params": {"edge": 1.8, "grime": 1.6, "scratches": 2}}
+      }
+    },
+    "nacre_pearl": {
+      "ior": 1.53,
+      "presets": {
+        "white": {"description": "A white pearl.", "params": {}},
+        "black": {"description": "A dark one: the colours stand out.", "params": {"colour": [0.03, 0.032, 0.035]}}
+      }
+    },
+    "titanium_heat": {
+      "presets": {
+        "clouds": {"description": "Straw, violet and blue.", "params": {}},
+        "straw": {"description": "Hardly heated.", "params": {"thickest": 40}}
+      }
+    },
+    "structural_green": {
+      "ior": 1.56,
+      "presets": {
+        "green": {"description": "A beetle's.", "params": {}},
+        "copper": {"description": "A thicker skin.", "params": {"thickness": 350}},
+        "blue": {"description": "A thinner one.", "params": {"thickness": 235}}
+      }
+    },
+    "anodised_titanium": {
+      "presets": {
+        "10_volts": {"description": "Bronze.", "params": {"volts": 10}},
+        "20_volts": {"description": "Purple.", "params": {"volts": 20}},
+        "28_volts": {"description": "Blue.", "params": {"volts": 28}},
+        "55_volts": {"description": "Yellow.", "params": {"volts": 55}},
+        "75_volts": {"description": "Pink.", "params": {"volts": 75}},
+        "90_volts": {"description": "Teal.", "params": {"volts": 90}},
+        "niobium": {"description": "Niobium at 60 volts.", "params": {"metal": [0.6, 0.55, 0.52], "index": 2.3, "perVolt": 2.5, "volts": 60}}
+      }
+    },
+    "stainless_heat": {
+      "presets": {
+        "weld": {"description": "Beside a weld.", "params": {}},
+        "cut": {"description": "Beside a cut: a narrow band.", "params": {"reach": 0.004}}
+      }
+    },
+    "oil_film": {
+      "ior": 1.33,
+      "presets": {
+        "puddle": {"description": "On wet asphalt.", "params": {}},
+        "even": {"description": "One unbroken sheet.", "params": {"patchy": 0, "swirl": 0.12}}
+      }
+    },
+    "coated_glass": {
+      "ior": 1.52,
+      "presets": {
+        "single": {"description": "One quarter wave, for green light.", "params": {}},
+        "clean": {"description": "Never touched.", "params": {"smudges": 0}}
+      }
+    }
+  },
+  "growths": {
+    "mould": {
+      "sample": {"humidity": 0.95, "airTemperature": 18, "surfaceTemperature": 16, "light": 0.1, "airflow": 0.05, "nutrient": 0.8, "days": 200},
+      "presets": {
+        "black": {"description": "Black mould.", "params": {}},
+        "mildew": {"description": "Pale and thin, on cloth and paper.", "params": {"colour": [0.3, 0.32, 0.28], "young": [0.55, 0.56, 0.5], "size": 0.006, "fuzz": 0.6}}
+      }
+    },
+    "frost": {
+      "sample": {"humidity": 0.85, "airTemperature": 2, "surfaceTemperature": -9, "days": 0.2},
+      "presets": {
+        "ferns": {"description": "Feathers on cold glass.", "params": {"needle": 0.014, "feather": 1}},
+        "rime": {"description": "An even white coat.", "params": {"needle": 0.004, "feather": 0.2}}
+      }
+    },
+    "limescale": {
+      "sample": {"wetness": 0.7, "surfaceTemperature": 35, "days": 600},
+      "presets": {
+        "white": {"description": "Lime.", "params": {}},
+        "rust_runs": {"description": "Rust carried down by the water.", "params": {"colour": [0.27, 0.1, 0.03], "stain": [0.36, 0.16, 0.055], "depth": 0.0002}},
+        "salt": {"description": "Salt: white, loose.", "params": {"colour": [0.85, 0.85, 0.84], "stain": [0.7, 0.69, 0.67], "ring": 0.003}}
+      }
+    },
+    "moss": {
+      "sample": {"wetness": 0.6, "humidity": 0.9, "light": 0.6, "airTemperature": 14, "surfaceTemperature": 14, "days": 1500},
+      "presets": {
+        "moss": {"description": "Cushions.", "params": {}},
+        "algae": {"description": "Only the green film.", "params": {"film": 1}}
+      }
+    },
+    "lichen": {
+      "sample": {"wetness": 0.25, "humidity": 0.8, "light": 0.9, "days": 9000},
+      "presets": {
+        "grey_and_orange": {"description": "Two kinds.", "params": {}},
+        "map": {"description": "Yellow green, with black cups.", "params": {"colour": [0.4, 0.43, 0.13], "second": 0, "size": 0.02}}
+      }
+    },
+    "dust": {
+      "sample": {"days": 700, "airflow": 0.05},
+      "presets": {
+        "grey": {"description": "A room's.", "params": {}}
+      }
+    }
+  }
+}

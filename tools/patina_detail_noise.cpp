@@ -4,8 +4,7 @@
 //
 // SMART: a smart block asking for the detail layer ("detail": true). The
 // texture covers --tile metres (default 0.1) in --size texels (default 1024);
-// the renderer tiles it over the part at that size (there: TextureEncoder
-// OUT.pam textures NAME --linear).
+// the renderer tiles it over the part at that size.
 
 #include <patina/pam.hpp>
 #include <patina/patina.h>

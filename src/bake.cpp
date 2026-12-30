@@ -20,6 +20,18 @@ namespace patina {
 
 using namespace detail;
 
+namespace detail::shared {
+namespace {
+
+struct HeightNormals : SurfaceHooks {
+    const std::vector<float>& heights;
+    float HeightAt(uint i) const { return heights[i]; }
+#include "gpu/shaders/normal.glsl"
+};
+
+} // namespace
+} // namespace detail::shared
+
 namespace {
 
 // Fills the texels no face covers from their neighbours, coarser and coarser
@@ -375,6 +387,36 @@ Image HalfMask(const SurfaceMaps& surface, const std::vector<float>& placement) 
 
 } // namespace
 
+float detail::OfParams(const Expr& e, const std::vector<Val>& params) {
+    ExprContext c;
+    c.params = params.data();
+    return e.eval(c).v[0];
+}
+
+void detail::SplitExtra(const Material::Impl& m, Textures& t) {
+    if (m.extra.what == Material::Impl::Extra_::None)
+        return;
+    const auto split = [](Image& from, Image& to) {
+        if (from.rgba.empty())
+            return;
+        to = {from.width, from.height, std::vector<uint8_t>(from.rgba.size())};
+        for (size_t i = 0; i < from.rgba.size(); i += 4) {
+            to.rgba[i] = from.rgba[i], to.rgba[i + 1] = from.rgba[i + 3], to.rgba[i + 3] = 255;
+            from.rgba[i] = from.rgba[i + 3] = 255;
+        }
+    };
+    split(t.pbr, t.extra), split(t.variantPbr, t.variantExtra);
+}
+
+FilmLook GetFilmLook(const Look& look) {
+    const Material* material = look.material ? look.material : Material::Builtin("worn_paint");
+    const Material::Impl& m = material->impl();
+    if (m.extra.what != Material::Impl::Extra_::Film)
+        return {};
+    const std::vector<Val> params = ParamsOf(m, look);
+    return {true, detail::OfParams(m.extra.index, params), detail::OfParams(m.extra.least, params), detail::OfParams(m.extra.most, params)};
+}
+
 Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look& look, const PointCloud& scene,
               const std::vector<Contact>& contacts, const BakeOptions& options) {
     const Material* material = look.material ? look.material : Material::Builtin("worn_paint");
@@ -505,6 +547,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
             }
             if (split && m.mask.on)
                 out.placementMask = HalfMask(surface, baked->placement);
+            detail::SplitExtra(m, out);
             timer.lap("placement mask");
             return out;
         }
@@ -512,6 +555,8 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
 #endif
     drawAll(nullptr);
 
+    const bool extra = m.extra.what != Material::Impl::Extra_::None;
+    const float extraLeast = extra ? detail::OfParams(m.extra.least, params) : 0, extraMost = extra ? detail::OfParams(m.extra.most, params) : 1;
     // A texel's whole material, from its lets.
     struct Texel {
         std::array<float, 4> albedo, rough, mask;
@@ -521,10 +566,14 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
         Texel t;
         c.lets = lets;
         Val channel[Material::Impl::kChannels] = {Val{{0, 0, 0}, 3}, Val{{1, 0, 0}, 1}, Val{{0, 0, 0}, 1},
-                                                  Val{{0, 0, 0}, 1}};
+                                                  Val{{0, 0, 0}, 1}, Val{{0, 0, 0}, 1}, Val{{extraLeast, 0, 0}, 1}};
+        Val under[4];
+        c.under = under;
         for (size_t li = 0; li < m.layers.size(); ++li) {
             if (skip[li])
                 continue;
+            if (m.readsUnder)
+                std::copy(channel, channel + 4, under);
             for (const Material::Impl::Op& op : m.layers[li].ops) {
                 if (cutLater[li] && op.channel != Material::Impl::Height)
                     continue;
@@ -538,6 +587,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
                 }
             }
         }
+        c.under = nullptr;
         for (int k = 0; k < 3; ++k)
             t.mask[k] = m.debug[k] < 0 ? 0.0f : lets[m.debug[k]].v[0];
         t.mask[3] = 1;
@@ -553,6 +603,10 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
             }
         if (fine)
             t.rough[0] = shared::Clamp01(m.fine.amount.eval(c).v[0]);
+        if (extra) {
+            t.rough[0] = shared::Clamp01(channel[Material::Impl::Extra].v[0]);
+            t.rough[3] = shared::Clamp01(shared::Div(channel[Material::Impl::ExtraDepth].v[0] - extraLeast, extraMost - extraLeast));
+        }
         if (hasHeight)
             t.height = channel[Material::Impl::Height].v[0];
         return t;
@@ -681,21 +735,13 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
     auto normalOf = [&](const std::vector<float>& heights) {
         std::vector<std::array<float, 4>> normal(N);
         ParallelRows(H, [&](uint32_t y) {
+            shared::HeightNormals from{{surface}, heights};
             for (uint32_t x = 0; x < W; ++x) {
-                const size_t idx = size_t(y) * W + x;
+                const uint32_t idx = y * W + x;
                 const int32_t c = surface.chart[idx];
                 if (c < 0)
                     continue;
-                const float metres = surface.texel / atlas.charts[c].scale;
-                auto slope = [&](size_t before, bool hasBefore, size_t after, bool hasAfter) {
-                    hasBefore = hasBefore && surface.chart[before] == c;
-                    hasAfter = hasAfter && surface.chart[after] == c;
-                    return shared::Slope(heights[hasBefore ? before : idx], heights[hasAfter ? after : idx],
-                                         (hasBefore ? 1.0f : 0.0f) + (hasAfter ? 1.0f : 0.0f), metres);
-                };
-                const float gx = slope(idx - 1, x > 0, idx + 1, x + 1 < W);
-                const float gy = slope(idx - W, y > 0, idx + W, y + 1 < H);
-                const shared::vec3 n = shared::SlopeNormal(gx, gy);
+                const Vec3 n = from.NormalFrom(idx, {x, y}, surface.texel / atlas.charts[c].scale);
                 normal[idx] = {n.x, n.y, n.z, 1};
             }
         });
@@ -758,6 +804,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
         if (m.mask.on)
             out.placementMask = HalfMask(surface, placement);
     }
+    detail::SplitExtra(m, out);
     timer.lap("normal + 8-bit");
     return out;
 }

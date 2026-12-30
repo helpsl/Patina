@@ -53,6 +53,10 @@ struct Textures {
     // placement let at half the texels, grey (empty if 0 everywhere).
     Image variantAlbedo, variantPbr, variantNormal;
     Image placementMask;
+    // What a material's film or a growth baked by itself adds (empty: neither). A film, as glTF's
+    // KHR_materials_iridescence has its textures: R how much of it, G its thickness from the least to the most (FilmLook).
+    // A growth: R when it arrives, G how thick it gets, of the most (GrowthLook).
+    Image extra, variantExtra;
 };
 
 // The scene's weather, for the materials' exposure generators: directions in
@@ -124,6 +128,13 @@ struct MaskLook {
     double noiseMax = 1;                                           // the albedo alpha's 1
 };
 MaskLook GetMaskLook(const Look& look);
+
+// The numbers a material's film goes with, from the look's parameters (KHR_materials_iridescence's: the factor is 1).
+struct FilmLook {
+    bool on = false;
+    double index = 1.3, least = 100, most = 400;   // of refraction; nm where the image's G is 0, and where it is 1
+};
+FilmLook GetFilmLook(const Look& look);
 
 // The fine detail's tiling texture, size x size over `tile` metres (linear
 // RGBA, Material::Impl::Fine's channels; each noise's octaves rounded to

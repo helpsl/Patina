@@ -12,21 +12,13 @@
 
 namespace patina::detail::shared {
 
-struct TexelHooks {
-    const SurfaceMaps& surface;
+struct TexelHooks : SurfaceHooks {
     const Atlas& atlas;
     const Expr& density;
     ExprContext context;
 
-    uint AtlasWidth() const { return surface.width; }
-    uint AtlasHeight() const { return surface.height; }
-    float TexelSize() const { return surface.texel; }
-    int ChartOf(uint i) const { return surface.chart[i]; }
-    bool InsideFace(uint i) const { return surface.chart[i] >= 0 && surface.dist[i] < kInside; }
     float ChartScale(int chart) const { return atlas.charts[chart].scale; }
     float ChartAngle(int chart) const { return atlas.charts[chart].angle; }
-    vec3 PositionOf(uint i) const { return FromFloat(surface.position[i]); }
-    vec3 NormalOf(uint i) const { return FromFloat(surface.normal[i]); }
     float Density(uint i) {
         context.index = i;
         context.position = PositionOf(i);

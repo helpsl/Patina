@@ -7,6 +7,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <map>
 #include <set>
@@ -73,6 +74,10 @@ void Fields(V& v, stage::Layer& s) {
     v.channel("roughness", s.roughness, "0 to 1");
     v.channel("metalness", s.metalness, "0 to 1");
     v.channel("height", s.height, "metres, outward: the normal map");
+    v.channel("film", s.film, "how much of the material's clear film, whose colour goes with the angle, 0 to 1");
+    v.channel("filmThickness", s.filmThickness, "that film's, nm");
+    v.channel("arrival", s.arrival, "when a growth arrives, 0 to 1");
+    v.channel("thickness", s.thickness, "how thick a growth gets, metres");
 }
 template <class V>
 void Fields(V& v, stage::Mask& s) {
@@ -124,8 +129,9 @@ Value Number(float f) {
 Value Text(const std::string& s) {
     double d = 0;
     if (!s.empty() && (std::isdigit(static_cast<unsigned char>(s[0])) || s[0] == '-' || s[0] == '.')) {
-        const auto r = std::from_chars(s.data(), s.data() + s.size(), d);
-        if (r.ec == std::errc() && r.ptr == s.data() + s.size() && std::isfinite(d))
+        char* end = nullptr;
+        d = std::strtod(s.c_str(), &end);
+        if (end == s.c_str() + s.size() && std::isfinite(d) && s.find_first_of("xX") == std::string::npos)
             return Value(d);
     }
     return Value(s);
@@ -472,7 +478,7 @@ Value Head(const MaterialChain& c) {
     if (!c.more.empty()) {
         const Value more = json::parse(c.more);
         for (const auto& [key, v] : more.o) {
-            if (key != "stock" && key != "detail" && key != "fine")
+            if (key != "stock" && key != "detail" && key != "fine" && key != "film" && key != "arrival")
                 Fail(c.name.empty() ? "material" : c.name, "unknown key \"" + key + "\"");
             out.set(key, v);
         }
@@ -517,7 +523,7 @@ MaterialChain ChainOf(const Value& root) {
             if (v.type != Value::Number || !(v.n == 1 || v.n == 2 || v.n == 3 || v.n == 4))
                 Fail(where + ": samples", "1, 2, 3 or 4 expected");
             c.samples = static_cast<int>(v.n);
-        } else if (key == "stock" || key == "detail" || key == "fine")
+        } else if (key == "stock" || key == "detail" || key == "fine" || key == "film" || key == "arrival")
             more.set(key, v);
         else if (key != "generators" && key != "let" && key != "layers" && key != "mask")
             Fail(where, "unknown key \"" + key + "\"");

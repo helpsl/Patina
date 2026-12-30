@@ -1,0 +1,51 @@
+{
+  "name": "ice",
+  "description": "Ice frozen from a wall inward (the stock's axis, away from the wall): clear at first, then columns that grew side by side, pushing the water's air ahead of them until it stayed as strings of bubbles drawn out the way it froze, thickest in bands where the freezing slowed. Later it cracked: healed cracks are planes of fine bubbles. A texture has no light inside it: the clear parts are drawn darker and bluer. round: the inside radius of a tank it froze round the wall of, the axis the tank's. Also a white quartz vein, grown the same way from its walls.",
+  "stock": {"description": "the freezing: metres in from the wall"},
+  "samples": 2,
+  "params": {
+    "colour": [0.517, 0.597, 0.643],
+    "clear": [0.2, 0.31, 0.38],
+    "white": [0.78, 0.84, 0.87],
+    "column": 0.014,
+    "round": 0,
+    "cloud": 1,
+    "roughness": 0.18,
+    "frost": 0.5,
+    "contact": 1
+  },
+  "let": {
+    "bowl": "smooth(0, 0.001, $round)",
+    "rad": "sqrt(stock.x * stock.x + stock.y * stock.y)",
+    "q": "mix(stock, vec(atan2(stock.y, stock.x) * $round, stock.z, $round - rad), bowl)",
+    "p": "vec(q.x, q.y, q.z * 0.12) + 0.012 * vec(noise(q, 40, 2, 1) - 0.5, noise(q, 40, 2, 2) - 0.5, 0)",
+    "c": "grains(p, $column, 3, 0.8)",
+    "seam": "(1 - smooth(0.0002, 0.0009, c.x)) * smooth(0.45, 0.65, noise(q, 45, 3, 16))",
+    "front": "q.z + 0.012 * (noise(vec(q.x, q.y, 0), 14, 3, 4) - 0.5) + 0.002 * rand(c.z * 9973, 5)",
+    "bands": "smooth(0.35, 0.7, noise(vec(0, 0, front), 55, 3, 6))",
+    "haze": "noise(q, 26, 3, 7)",
+    "b": "grains(vec(q.x, q.y, q.z * 0.22), $column * 0.24, 8, 0.6)",
+    "bubble": "$cloud * (1 - smooth(0.036 * $column, 0.064 * $column, b.y)) * (0.35 + 0.65 * bands)",
+    "crackAt": "noise(q, 6, 2, 9) - 0.5",
+    "crack": "(1 - smooth(0.0004, 0.0026, abs(crackAt) * 0.12)) * smooth(0.4, 0.6, noise(q, 35, 3, 10))",
+    "milk": "clamp01($cloud * (0.25 + 0.55 * bands * (0.5 + haze)) + 0.8 * crack + 0.18 * seam + 0.25 * (rand(c.z * 9973, 17) - 0.5))",
+    "rime": "$frost * smooth(0.45, 0.7, noise(q, 18, 3, 11)) * (0.4 + 0.6 * noise(q, 900, 2, 12))",
+    "hand": "contact * $contact"
+  },
+  "layers": [
+    {
+      "name": "clear ice and its air",
+      "albedo": "mix(mix($clear, $white, milk), $white, bubble * 0.7) * (0.94 + 0.12 * rand(c.z * 9973, 13))",
+      "roughness": "$roughness + 0.1 * seam + 0.1 * bubble",
+      "metalness": 0,
+      "height": "0.0005 * (noise(q, 60, 2, 14) - 0.5) - 0.0002 * seam - 0.0002 * crack"
+    },
+    {
+      "name": "frost",
+      "albedo": {"to": "$white", "mask": "rime * 0.7"},
+      "roughness": {"to": 0.75, "mask": "rime"},
+      "height": {"to": "below + 0.00015 * noise(q, 1500, 2, 15)", "mask": "rime"}
+    }
+  ],
+  "debug": ["milk", "bubble", "seam"]
+}

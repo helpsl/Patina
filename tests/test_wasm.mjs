@@ -1,0 +1,81 @@
+// The WebAssembly package, in Node (no WebGL2 there: the processor bakes).
+//   node test_wasm.mjs PACKAGE [OUT]     OUT: a file for the images' bytes, to hold against another build's
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const folder = resolve(process.argv[2]);
+const { Patina } = await import(pathToFileURL(join(folder, 'Patina.mjs')).href);
+const patina = await Patina.load(readFileSync(join(folder, 'patina.wasm')));
+
+/** The block of baked_part.hpp, with a smaller one on it. */
+export function Part() {
+  const mesh = { positions: [], normals: [], uvs: [], indices: [], faces: [] };
+  const box = (lo, hi) => {
+    for (let axis = 0; axis < 3; ++axis)
+      for (let sign = 0; sign < 2; ++sign) {
+        const u = (axis + 1) % 3, v = (axis + 2) % 3, base = mesh.positions.length / 3;
+        for (let k = 0; k < 4; ++k) {
+          const p = [0, 0, 0], n = [0, 0, 0];
+          p[axis] = sign ? hi[axis] : lo[axis];
+          p[u] = k === 1 || k === 2 ? hi[u] : lo[u];
+          p[v] = k >= 2 ? hi[v] : lo[v];
+          n[axis] = sign ? 1 : -1;
+          mesh.positions.push(...p), mesh.normals.push(...n);
+          mesh.uvs.push(Math.fround(Math.fround(p[u]) - Math.fround(lo[u])), Math.fround(Math.fround(p[v]) - Math.fround(lo[v])));
+        }
+        mesh.faces.push(mesh.indices.length, 6);
+        mesh.indices.push(...(sign ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]).map((i) => base + i));
+      }
+  };
+  box([0, 0, 0], [0.2, 0.12, 0.06]);
+  box([0.05, 0.03, 0.06], [0.11, 0.08, 0.1]);
+  return mesh;
+}
+const contacts = [{ centre: [0.15, 0.1, 0.05], radius: 0.05, strength: 0.9 }];
+const mesh = Part(), bytes = [];
+
+assert(patina.builtins().includes('worn_paint'));
+assert.equal(patina.stageTypes().length, 9);
+for (const material of patina.builtins()) {
+  const stages = patina.materialStages(material);
+  assert.deepEqual(patina.materialStages(stages), stages);
+  const graph = patina.materialGraph(stages);
+  assert.equal(graph.nodes.length, stages.stages.length + 2);
+  const smart = { texel: 0.002, normals: true };
+  const named = patina.bake(mesh, { ...smart, material }, { name: 'gpu_test', contacts });
+  const chained = patina.bake(mesh, { ...smart, material: stages }, { name: 'gpu_test', contacts });
+  assert.deepEqual(named, chained);
+  assert.equal(named.webgl2, false);
+  assert.equal(named.uvs.length, 2 * (mesh.positions.length / 3 + named.copiedFrom.length));
+  for (const image of ['albedo', 'pbr', 'normal', 'masks'])
+    if (named.images[image])
+      bytes.push(Buffer.from(named.images[image].rgba));
+}
+// Films and growths.
+const { groups, growths } = patina.catalogue();
+assert.deepEqual(groups.flatMap((g) => g.materials).sort(), patina.builtins().sort());
+assert.equal(patina.growths().growths.length, Object.keys(growths).length);
+assert(patina.bake(mesh, { material: 'titanium_heat', texel: 0.004 }).images.film);
+assert.equal(patina.filmLook({ material: 'titanium_heat', thickest: 90 }).most, 90);
+assert.equal(patina.filmLook({ material: 'worn_paint' }), null);
+for (const [growth, { sample }] of Object.entries(growths)) {
+  const smart = { material: 'worn_paint', texel: 0.004, growth, conditions: sample };
+  assert(patina.growthLook(smart).amount > 0);
+  const { images } = patina.bake(mesh, smart, { name: 'gpu_test', contacts });
+  assert(images.growth && !images.film);
+  bytes.push(Buffer.from(images.albedo.rgba), Buffer.from(images.growth.rgba));
+}
+// What it won't take comes back as an error, and it goes on after one.
+assert.throws(() => patina.materialStages({ stages: [{ type: 'blur', name: 'soft', source: 'nothing + ' }] }), /soft|blur|generators/);
+assert.throws(() => patina.materialStages('no such material'), /no such material/);
+assert.throws(() => patina.bake({ ...mesh, indices: [0, 1, 99] }, {}), /vertices|face/);
+assert.throws(() => patina.bake(mesh, { gloss: 1 }), /gloss/);
+const size = patina.buffer.byteLength;
+for (let i = 0; i < 20; ++i)
+  patina.bake(mesh, { texel: 0.004 }, { contacts, mode: 'split' });
+assert(patina.buffer.byteLength <= 1.5 * size, 'memory that is not given back');
+if (process.argv[3])
+  writeFileSync(process.argv[3], Buffer.concat(bytes));
+console.log(`All package checks passed (${size >> 20} MB used)`);

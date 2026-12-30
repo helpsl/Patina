@@ -6,15 +6,40 @@
 #include "surface.hpp"
 
 #include <algorithm>
-#include <initializer_list>
 #include <utility>
 #include <vector>
 
 namespace patina::detail {
 
-// A texel within this (texels) of its face is on it: inside a triangle the
-// distance is a rounding error, not 0.
-constexpr float kInside = 1e-3f;
+using shared::kInside;
+static_assert(shared::kGutter == kGutter);
+
+namespace shared {
+
+// What the shared texts ask of a surface's texels.
+struct SurfaceHooks {
+    const SurfaceMaps& surface;
+
+    uint AtlasWidth() const { return surface.width; }
+    uint AtlasHeight() const { return surface.height; }
+    float TexelSize() const { return surface.texel; }
+    int ChartOf(uint i) const { return surface.chart[i]; }
+    bool InsideFace(uint i) const { return surface.chart[i] >= 0 && surface.dist[i] < kInside; }
+    vec3 PositionOf(uint i) const { return FromFloat(surface.position[i]); }
+    vec3 NormalOf(uint i) const { return FromFloat(surface.normal[i]); }
+};
+
+struct Gutter : SurfaceHooks {
+    const std::vector<uint8_t>& set;
+    const std::vector<float>& first;
+    const std::vector<float>* second;
+
+    uint SetAt(uint i) const { return set[i]; }
+    vec2 ValuesAt(uint i) const { return {first[i], second ? (*second)[i] : 0.0f}; }
+#include "gpu/shaders/gutter.glsl"
+};
+
+} // namespace shared
 
 class TexelGrid {
 public:
@@ -25,8 +50,7 @@ public:
         std::vector<std::pair<int64_t, uint32_t>> keyed;
         for (size_t i = 0; i < s.chart.size(); ++i)
             if (s.chart[i] >= 0 && s.dist[i] < kInside) {
-                const auto& p = s.position[i];
-                keyed.push_back({key(cellOf(p[0]), cellOf(p[1]), cellOf(p[2])), static_cast<uint32_t>(i)});
+                keyed.push_back({key(shared::CellOf(FromFloat(s.position[i]), m_perCell)), static_cast<uint32_t>(i)});
             }
         ParallelSort(keyed);
         m_order.reserve(keyed.size());
@@ -53,23 +77,26 @@ public:
 
     template <class F>
     void visit(const Vec3& p, F&& f) const {
-        const int64_t cx = cellOf(p.x), cy = cellOf(p.y), cz = cellOf(p.z);
-        for (int64_t z = cz - 1; z <= cz + 1; ++z)
-            for (int64_t y = cy - 1; y <= cy + 1; ++y)
-                for (int64_t x = cx - 1; x <= cx + 1; ++x) {
-                    const auto [from, to] = m_cells.find(key(x, y, z));
-                    for (uint32_t k = from; k < to; ++k) {
-                        // (cells sharing a hash key share a run: each texel in its own cell, once)
-                        const auto& q = m_s.position[m_order[k]];
-                        if (cellOf(q[0]) == x && cellOf(q[1]) == y && cellOf(q[2]) == z)
+        const shared::ivec3 cell = shared::CellOf(p, m_perCell);
+        for (int z = -1; z <= 1; ++z)
+            for (int y = -1; y <= 1; ++y)
+                for (int x = -1; x <= 1; ++x) {
+                    const shared::ivec3 here = cell + shared::ivec3(x, y, z);
+                    const auto [from, to] = run(here);
+                    // (cells sharing a hash key share a run: each texel in its own cell, once)
+                    for (uint32_t k = from; k < to; ++k)
+                        if (shared::CellOf(FromFloat(m_s.position[m_order[k]]), m_perCell) == here)
                             f(m_order[k]);
-                    }
                 }
     }
 
+    // The texels that may lie in a cell: texel(from) up to texel(to).
+    std::pair<uint32_t, uint32_t> run(shared::ivec3 cell) const { return m_cells.find(key(cell)); }
+    uint32_t texel(uint32_t k) const { return m_order[k]; }
+    float perCell() const { return m_perCell; }
+
 private:
-    int64_t cellOf(float v) const { return static_cast<int64_t>(std::floor(v * m_perCell)); }
-    static int64_t key(int64_t x, int64_t y, int64_t z) { return (x * 73856093) ^ (y * 19349663) ^ (z * 83492791); }
+    static int64_t key(shared::ivec3 c) { return (int64_t(c.x) * 73856093) ^ (int64_t(c.y) * 19349663) ^ (int64_t(c.z) * 83492791); }
     const SurfaceMaps& m_s;
     float m_perCell;
     std::vector<uint32_t> m_order;
@@ -77,45 +104,34 @@ private:
 };
 
 // The gutter (the texels round each chart, outside its faces) takes the
-// maps' values (up to 4) from the chart's texels next to it, a ring at a time.
-inline void FillGutter(const SurfaceMaps& surface, std::initializer_list<std::vector<float>*> list) {
-    const std::vector<std::vector<float>*> maps(list);
+// maps' values (one's, or two's) from the chart's texels next to it, a ring at a time.
+inline void FillGutter(const SurfaceMaps& surface, std::vector<float>& first, std::vector<float>* second = nullptr) {
     const uint32_t W = surface.width, H = surface.height;
     const size_t N = size_t(W) * H;
-    std::vector<uint8_t> set(N);
+    std::vector<uint8_t> set(N);   // (the ring that set each and 1; 0: none yet)
+    shared::Gutter gutter{{surface}, set, first, second};
     for (size_t i = 0; i < N; ++i)
-        set[i] = surface.chart[i] >= 0 && surface.dist[i] < kInside;
-    for (int ring = 0; ring < kGutter + 1; ++ring) {
+        set[i] = gutter.InsideFace(static_cast<uint32_t>(i));
+    for (uint32_t ring = 1; ring <= kGutter + 1; ++ring) {
         // (a row at a time: a texel reads only those set before this ring)
         std::vector<std::vector<size_t>> now(H);
         ParallelRows(H, [&](uint32_t y) {
             for (uint32_t x = 0; x < W; ++x) {
-                const size_t i = size_t(y) * W + x;
+                const uint32_t i = y * W + x;
                 if (set[i] || surface.chart[i] < 0)
                     continue;
-                float sum[4] = {0, 0, 0, 0};
-                int n = 0;
-                auto take = [&](size_t j) {
-                    if (set[j] == 1 && surface.chart[j] == surface.chart[i]) {
-                        for (size_t k = 0; k < maps.size(); ++k)
-                            sum[k] += (*maps[k])[j];
-                        ++n;
-                    }
-                };
-                if (x > 0) take(i - 1);
-                if (x + 1 < W) take(i + 1);
-                if (y > 0) take(i - W);
-                if (y + 1 < H) take(i + W);
-                if (n) {
-                    for (size_t k = 0; k < maps.size(); ++k)
-                        (*maps[k])[i] = sum[k] / float(n);
+                const Vec3 v = gutter.FromBeside(i, {x, y}, ring);
+                if (v.z > 0) {
+                    first[i] = v.x;
+                    if (second)
+                        (*second)[i] = v.y;
                     now[y].push_back(i);
                 }
             }
         });
         for (const std::vector<size_t>& row : now)
             for (size_t i : row)
-                set[i] = 1;
+                set[i] = static_cast<uint8_t>(ring + 1);
     }
 }
 

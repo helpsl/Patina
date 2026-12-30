@@ -3,7 +3,9 @@
 #include "shared_shaders.hpp"
 #include "surface.hpp"
 
+#include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <stdexcept>
 
@@ -58,6 +60,28 @@ constexpr FnInfo kFunctions[] = {
 
 bool Solid(Node::Fn fn) { return fn >= Node::Vec; }
 
+float Worked(const Node& n);
+
+// What is made of numbers alone, as its number, and a product with 1 as what it multiplies: before a graphics driver does
+// it, and then finds another order for the rest.
+NodeP Folded(NodeP n) {
+    const auto number = [](const NodeP& a) { return a->kind == Node::Const; };
+    if (n->size != 1 || (n->kind == Node::Call && n->fn > Node::Cos) || !std::all_of(n->args.begin(), n->args.end(), number)) {
+        if (n->kind == Node::Mul)
+            for (const int k : {0, 1})
+                if (number(n->args[k]) && static_cast<float>(n->args[k]->value) == 1.0f && n->args[1 - k]->size == n->size)
+                    return n->args[1 - k];
+        return n;
+    }
+    const float value = Worked(*n);
+    if (!std::isfinite(value))
+        return n;
+    auto out = std::make_shared<Node>();
+    out->kind = Node::Const;
+    out->value = value;
+    return out;
+}
+
 class Parser {
 public:
     Parser(const std::string& text, const ExprNames& names)
@@ -99,11 +123,21 @@ private:
             Fail(m_text, m_at, "sizes " + std::to_string(a->size) + " and " + std::to_string(b->size) + " do not match");
         if (a->size == 2 || b->size == 2)
             Fail(m_text, m_at, "a pair (specks) must be unpacked by a let first");
+        // A colour times several numbers: the numbers' product first. (A graphics driver does it in that order whatever is
+        // written, for one product less a component: so all do.)
+        if (kind == Node::Mul && a->size != b->size) {
+            const NodeP& colour = a->size > 1 ? a : b;
+            const NodeP& by = a->size > 1 ? b : a;
+            if (colour->kind == Node::Mul && colour->args[0]->size != colour->args[1]->size) {
+                const bool first = colour->args[0]->size > 1;
+                return binary(Node::Mul, colour->args[first ? 0 : 1], binary(Node::Mul, colour->args[first ? 1 : 0], by));
+            }
+        }
         auto n = std::make_shared<Node>();
         n->kind = kind;
         n->size = std::max(a->size, b->size);
         n->args = {std::move(a), std::move(b)};
-        return n;
+        return Folded(std::move(n));
     }
 
     NodeP sum() {
@@ -135,7 +169,7 @@ private:
             n->kind = Node::Neg;
             n->size = a->size;
             n->args = {std::move(a)};
-            return n;
+            return Folded(std::move(n));
         }
         NodeP n = primary();
         while (eat('.')) {
@@ -195,6 +229,16 @@ private:
             n->size = static_cast<uint8_t>(m_names.belowSize);
             return n;
         }
+        const char* under[] = {"underAlbedo", "underRoughness", "underMetalness", "underHeight"};
+        for (int i = 0; i < 4; ++i)
+            if (name == under[i]) {
+                if (!m_names.belowSize)
+                    Fail(m_text, at, name + " (as the layer found it) is only in a layer");
+                n->kind = Node::Under;
+                n->index = i;
+                n->size = i == 0 ? 3 : 1;
+                return n;
+            }
         if (!m_names.texel)
             Fail(m_text, at, name + ": only parameters and numbers here");
         if (name == "position" || name == "normal") {
@@ -272,7 +316,7 @@ private:
             size = info->fn == Node::Specks ? 2 : 1;
         }
         n->size = size;
-        return n;
+        return Folded(std::move(n));
     }
     // The solid nodes' arguments: points (3) and numbers, each in its place.
     NodeP solid(std::shared_ptr<Node> n, const std::string& name, size_t at) {
@@ -378,6 +422,9 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot, size_t first =
         case Node::Below:
             out = c.below;
             continue;
+        case Node::Under:
+            out = c.under[n.index];
+            continue;
         case Node::Neg: {
             const Val& a = slot[arg[0]];
             for (int k = 0; k < out.n; ++k)
@@ -479,6 +526,18 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot, size_t first =
 
 } // namespace
 
+namespace {
+
+float Worked(const Node& n) {
+    Expr::Program program;
+    program.add(n);
+    std::vector<Val> slots(program.steps.size());
+    Run(program, {}, slots.data());
+    return slots.back().v[0];
+}
+
+} // namespace
+
 Expr Expr::Compile(const std::string& text, const ExprNames& names) {
     Expr e;
     e.m_text = text;
@@ -508,6 +567,10 @@ void Expr::references(std::vector<int>& maps, std::vector<int>& lets) const {
             maps.push_back(s.index);
         else if (s.kind == Node::Let)
             lets.push_back(s.index);
+}
+
+bool Expr::readsUnder() const {
+    return m_program && std::any_of(m_program->steps.begin(), m_program->steps.end(), [](const Program::Step& s) { return s.kind == Node::Under; });
 }
 
 Val EvalStep(const Expr::Program::Step& step, const std::vector<Val>& args) {

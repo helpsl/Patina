@@ -13,11 +13,11 @@ Textures generated from geometry, baked per part the way a texturing tool bakes 
 
 Exposure rays hit the triangles the caller gives (`occluders.hpp`, a bounding volume hierarchy): in the C API, the part itself, within the material's reach (`Material::reach`). The scene's weather (`Weathering` in `bake.hpp`) gives the directions up, toward the rain and toward the sun.
 
-There are no dependencies. The caller brings the meshes and encodes the images. A host's plugin does both for a whole scene: it finds the worn parts, their poses, the contact spheres and the weather (a `Weathering` component), and the host keeps the textures as `.basis` files. A part's wear reads nothing of the other parts, so it is easy to predict and a part is baked again only when it, its material or a contact over it changes.
+There are no dependencies. The caller brings the meshes and encodes the images. An engine's adapter does that for a whole scene, and lives with the engine: nothing here knows of one. A part's wear reads nothing of the other parts, so it is easy to predict and a part is baked again only when it, its material or a contact over it changes.
 
 ## C API and host plugins
 
-`include/patina/patina.h` bakes one part from plain C (`patina_bake_part`): its mesh, pose, contacts, focus, weather and smart block in; the part laid out in its atlas and the RGBA images out. `patina_part_key` gives a key for everything that bake reads (the code, the material, the part, its pose and the contacts that reach it), so a host that keeps its bakes redoes only the stale ones. Hosts use it through thin adapters that live with the host, not here: a host's (`patina_gem.so`) is in a host's repo, `src/plugins/patina`. It bakes the wear of a scene's parts once the scene has settled and keeps it in a host's data folder with each part's key. On load it bakes again only what has changed, and a part edited live gets new wear. Beside it in the host, `wear_contacts` is a Luau script plugin that draws each `WearContact` (`{"radius", "strength"}`, in its entity's units) as a helper for authoring them: a translucent sphere at the radius coloured by strength, with rings at the radius and at half strength. H shows and hides it; it is never saved.
+`include/patina/patina.h` bakes one part from plain C (`patina_bake_part`): its mesh, pose, contacts, focus, weather and smart block in; the part laid out in its atlas and the RGBA images out. `patina_part_key` gives a key for everything that bake reads (the code, the material, the part, its pose and the contacts that reach it), so a host that keeps its bakes redoes only the stale ones. Hosts use it through thin adapters that live with the host, not here.
 
 ## On the GPU
 
@@ -25,9 +25,9 @@ Where there is a Vulkan device, `patina_bake_part` bakes on it (`src/gpu`); the 
 
 - **One submission a part.** The atlas is laid out on the CPU, the mesh uploaded once, and every step runs as a chain of short dispatches (sized to about 1.5 ms each from what the last ones took). Only the finished 8-bit images are read back.
 - **A device of its own**, for compute alone, on a low-priority queue where the driver offers one, so a game's frame goes first. The loader is opened when the first part is baked: nothing links to Vulkan. It needs Vulkan 1.2, 64-bit integers and buffer addresses. Exposure uses ray queries if there are any, else the CPU's hierarchy walked in the shader: the same rays, the same result.
-- **Not beside a game's frames.** At three parts at a time, 9 of 10 frames of a 144 Hz test frame on the same card came late, against 1 in 20 beside the CPU's bake: even a low-priority queue gives way only between submissions. Submissions of 0.4 ms with half as long idle between them made no more frames late than the CPU's bake, but the worst took 11.7 ms, and little of the speed was left (2.2 parts a second of 11.7; the CPU's bake 1.1 in the same run). That is the setting to try again on a quiet machine or a faster card. `patina_use_device(0)` keeps to the CPU; a host's plugin does so unless the run is unattended (`GEM_BAKE_NICE=0`).
+- **Not beside a game's frames.** At three parts at a time, 9 of 10 frames of a 144 Hz test frame on the same card came late, against 1 in 20 beside the CPU's bake: even a low-priority queue gives way only between submissions. Submissions of 0.4 ms with half as long idle between them made no more frames late than the CPU's bake, but the worst took 11.7 ms, and little of the speed was left (2.2 parts a second of 11.7; the CPU's bake 1.1 in the same run). That is the setting to try again on a quiet machine or a faster card. `patina_use_device(0)` keeps to the CPU: for a host that bakes while it is played.
 - **Materials** become SPIR-V directly (`spirv_graph.cpp`), written into templates compiled at build time by `glslc`; no compiler is needed at run time. Each material's pipeline is made once, and only the parts that need it wait for it.
-- **The same bytes.** The CPU and the device give the same images, bit for bit: both work in float, from one text (`src/gpu/shaders/*.glsl`, which C++ compiles too, through `shared_shaders.hpp`). It uses none of GLSL's own `sin`, `pow` or `dot`, which every device rounds its own way; quotients and roots are brought to IEEE's last bit, and no multiplication is fused with a sum. What is added up from any thread is added in whole numbers. Only a ray that grazes a triangle's side can come out otherwise where the card has rays of its own. A part's key doesn't say which baked it.
+- **The same bytes.** The CPU and the device give the same images, bit for bit: both work in float, from one text (`src/gpu/shaders/*.glsl`, which C++ compiles too, through `shared_shaders.hpp`). It uses none of GLSL's own `sin`, `pow` or `dot`, which every device rounds its own way; quotients and roots are brought to IEEE's last bit, no multiplication is fused with a sum, and a colour's factors are grouped when an expression is read, as a driver would group them itself. What is added up from any thread is added in whole numbers. Only a ray that grazes a triangle's side can come out otherwise where the card has rays of its own. A part's key doesn't say which baked it.
 - **Float, everywhere.** No step of the bake uses a double. What stays in double is what comes in that way: a material's numbers as its file has them, the C API's inputs, and with them where a contact lies on its part, which is worked out before anything is rounded.
 - **Failures.** No device, a device lost, a bake over 20 s or not enough memory: the CPU does the part, from its start, and stderr says why: once where there is no device, else for each part by name. No picture is read back from a bake that failed. After three failures of the device it isn't tried again, and the CPU does the rest.
 - **Memory** is kept for the next bake, 1.5 GB at most (a single big part may take more); `patina_release_memory` gives it back. `patina_bakes_at_once` says how many parts are worth baking at a time.
@@ -35,7 +35,7 @@ Where there is a Vulkan device, `patina_bake_part` bakes on it (`src/gpu`); the 
 
 `PATINA_DEVICE=cpu` bakes on the CPU alone, `gpu` on the device alone (a failure is then the part's error), `gpu-bvh` likewise without ray queries. `PATINA_STAGE_TIMES=1` prints each step's time. `-DPATINA_VULKAN=OFF` builds without it, as does a build for Android, or one that finds no `glslc` or Vulkan headers.
 
-**The next step: encoding there too.** Compressing the textures (UASTC) now takes more processor time than the bake. Written as another chain of dispatches after the last step, only the compressed blocks would be read back, a quarter of the bytes. Our bakes use few of UASTC's modes: 8 (one colour) for 52 % of the albedo's blocks and 80 % of the normals', and 0, 1, 4, 5, 6 and 8 for about 98 % of the other maps' blocks; the albedo's alpha needs 10 to 13 as well. That is about ten of the 19 modes, with a search over their end points and partitions. The rest is the .basis file's header and the mip levels, made before encoding. This is an estimate from which modes the processor's encoder picks: how close ten modes come to its quality has to be measured first.
+**The next step: encoding there too.** Compressing the textures (UASTC, in an engine that keeps them so) now takes more processor time than the bake. Written as another chain of dispatches after the last step, only the compressed blocks would be read back, a quarter of the bytes. Our bakes use few of UASTC's modes: 8 (one colour) for 52 % of the albedo's blocks and 80 % of the normals', and 0, 1, 4, 5, 6 and 8 for about 98 % of the other maps' blocks; the albedo's alpha needs 10 to 13 as well. That is about ten of the 19 modes, with a search over their end points and partitions. The rest is the .basis file's header and the mip levels, made before encoding. This is an estimate from which modes the processor's encoder picks: how close ten modes come to its quality has to be measured first.
 
 ## In WebGL2
 
@@ -43,12 +43,23 @@ Where there is a Vulkan device, `patina_bake_part` bakes on it (`src/gpu`); the 
 
 - **Stage by stage, read back once.** The bake is a list of stages (`plan.hpp`), each drawing maps that later ones read. In WebGL2 (`src/gl`) a stage is a pass or a few over the atlas and its map a layer of one texture, so nothing leaves the card until the finished images are read, all in one, at the end. A map nothing reads isn't drawn. Heavy passes go a band of rows at a time, so that a browser doesn't give the context up.
 - **What the CPU still does first.** The atlas, tracing texels back to the solid, sorting points into cells, and the `flow` and `flecks` generators (and any map those read), which write to texels anywhere: WebGL2 has no such writes. Their maps are uploaded; none come back. If anything fails, the CPU does the whole part, and stderr says why once.
-- **The same shaders.** Each stage's arithmetic is one text in `src/gpu/shaders` for both APIs, and for C++ where the CPU's stage isn't written for its own speed. For WebGL2 CMake turns it into GLSL ES 3.00: 64-bit words into pairs of 32. What differs is how data is reached: `src/gl` has its own `numbers.glsl` (64-bit arithmetic), `read.glsl` (textures for buffers) and a short main for each stage. `spirv_graph.cpp` writes a material's expressions for both, as SPIR-V or as text.
-- **Nearly the same bytes.** WebGL2 lets a driver fuse a multiplication with a sum, round a quotient its own way and rearrange sums, and can't be told not to. In the test parts at most 1 texel in 600 differs from the CPU's, each by 1 of 255; for most materials it is 1 in several thousand. It grows with the distance from the scene's origin, for a part baked in place (`PATINA_POSED`): at 50 m up to 1 texel in 100, nearly all by 1; at 500 m up to 1 in 30, a few of them by 10 to 35 (the other side of a chip's border). Parts baked in their own frame (`PATINA_INTRINSIC`, `PATINA_SPLIT`) don't have that.
+- **The same shaders.** Each stage's arithmetic is one text in `src/gpu/shaders` for both APIs, and for C++: the scratches, flecks, water, exposure, blur, normals and the rays are drawn by the same text on the processor. Only the curvature is written twice, there for four points at a time (`simd4.hpp`): point by point it took two thirds of a bake. For WebGL2 CMake turns it into GLSL ES 3.00: 64-bit words into pairs of 32. What differs is how data is reached: `src/gl` has its own `numbers.glsl` (64-bit arithmetic), `read.glsl` (textures for buffers) and a short main for each stage. `spirv_graph.cpp` writes a material's expressions for both, as SPIR-V or as text.
+- **Nearly the same bytes.** WebGL2 lets a driver fuse a multiplication with a sum, round a quotient its own way and rearrange sums, and can't be told not to. In the test parts at most 1 texel in 400 differs from the CPU's, nearly all by 1 of 255 (a few, on the other side of a grain's or a layer's border, by more); for most materials it is 1 in several thousand. The debug values, which can be lines far finer than a texel, differ in up to 1 in 40. It grows with the distance from the scene's origin, for a part baked in place (`PATINA_POSED`): at 50 m up to 1 texel in 100, nearly all by 1; at 500 m up to 1 in 30, a few of them by 10 to 35 (the other side of a chip's border). Parts baked in their own frame (`PATINA_INTRINSIC`, `PATINA_SPLIT`) don't have that.
 - **The first bake of a material** waits for the driver to compile its shaders; the parameters aren't part of them.
 - **Speed.** The wear split of the test part at 688 x 720, layout and all, on a machine and a card both busy with other work: `worn_paint` 228 ms against the CPU's 495, `anodised` 192 against 311, `plastic` 159 against 300, `scorched_tps` (its flow on the CPU) 256 against 448: the best of six, after a first bake of 390 to 1470 ms that compiles the shaders.
 
-`patina_webgl2_tests` compares it with the CPU, and with ANGLE under WebGL's rules where that is installed. It hasn't been run in a browser: that needs a WebAssembly build, which there isn't yet. `-DPATINA_WEBGL2=OFF` builds without it.
+`patina_webgl2_tests` compares it with the CPU, and with ANGLE under WebGL's rules where that is installed. In a browser (the package below) it gives the processor's textures too: at most 1 texel in 600 differs, by 1. `-DPATINA_WEBGL2=OFF` builds without it.
+
+## In a page
+
+`wasm/` makes the library a WebAssembly module with a small JavaScript package round it: `patina.wasm`, `Patina.mjs` and its types. It bakes a mesh in WebGL2, and gives what an editor needs (the types of stages, a material's stages, their graph) as plain data. It shows nothing itself: a page, like an engine, has its own repository.
+
+```sh
+cmake -S . -B build-wasm -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/wasi-sdk.cmake -DWASI_SDK_PREFIX=/path/to/wasi-sdk
+ninja -C build-wasm && ctest --test-dir build-wasm    # build-wasm/package; the test needs Node
+```
+
+[wasi-sdk](https://github.com/WebAssembly/wasi-sdk) 25's C++ library has no exceptions, so `wasm/Exceptions.cpp` has the little of it that Patina needs. There are no threads (a page has them only with headers that many servers can't send). On the processor it bakes the same bytes as a native build.
 
 ## Build
 
@@ -120,7 +131,60 @@ With a `stock` there are also `stock` (the texel's point in it, metres) and `sto
 - `grains(p, size, salt [, start [, sx, sy, sz, facet]])`: crystals grown from a nucleus in each cell `size` across until they meet, as (`edge`: metres to the next grain, about; `time`: when it reached `p`, metres; `id`: its own number, 0 to 1). `start` spreads the times they begin (in sizes). With `sx sy sz` (each up to 1) and `facet`, each lies its own way round and grows at those speeds along its axes, as an ellipsoid (`facet` 0) or a flat-faced box (1). Where `time` is under a limit they stand apart: crystals in a melt, bubbles, pores, pebbles, shells. The bands where `edge` is small are cracks or veins between pieces;
 - `grainPoint(...)`, the same arguments: `p` from its grain's nucleus, along the grain's own axes: for zones, shells, and a pore's true depth below a cut.
 
-The expressions are evaluated in float, one operation at a time, in the order they are written.
+The expressions are evaluated in float, one operation at a time, in the order they are written, but for two things done when they are read: what is made of numbers alone becomes its number, and a colour times several numbers has the numbers multiplied first.
+
+### The library
+
+`materials/library` has 46 more, compiled in like the others (`-DPATINA_LIBRARY=OFF` leaves them out; embedded, they are out unless asked for): stones, woods, laminates, castings, printed parts, foams, ice, outdoor panels, things aged for decades, cloths, foils, tapes, and finishes whose colour goes with the angle. Most of the first are solids, with a `stock`.
+
+`catalogue.json` (`patina_catalogue`) goes with them, for whatever lets a person choose: the materials by group, each one's named presets (a description and the parameters to set: marble's `carrara`, wood's `walnut`), and two things for a renderer that no texture says, the index of refraction and how far light spreads inside, in metres for red, green and blue. They are hints from general knowledge, not measurements. [SOURCES.md](materials/library/SOURCES.md) says what the patterns are based on.
+
+### Clear films: colour by angle
+
+A film a few hundred nanometres thick over a surface colours what it reflects, and the colour changes with the angle: heated or anodised titanium, oil, pearl, a coated lens. A material has one with `film` at its root, and two channels in its layers:
+
+```json
+"film": {"index": 2.4, "least": 0, "most": "$thickest"},
+"layers": [
+  {"albedo": "$metal", "metalness": 1, "film": 1, "filmThickness": "mix(0, $thickest, heat)"},
+  {"film": {"to": 0, "mask": "rubbed"}}
+]
+```
+
+`film` is how much of it there is, 0 to 1, so wear can rub it off; `filmThickness` is in nanometres. They come out as an image of their own (`PATINA_FILM`: R how much, G the thickness from `least` to `most`), and `patina_film_look` gives the three numbers. That is what glTF's `KHR_materials_iridescence` takes: the image as both `iridescenceTexture` and `iridescenceThicknessTexture`, `index` as `iridescenceIor`, `least` and `most` as the thickness limits. The colour itself is the renderer's to work out, since it depends on the view. A material without `film` has no such image, and costs nothing more.
+
+The film travels in the pbr image's R and A while it is baked, where the runtime `detail` also goes: a material can't have both.
+
+### Growths
+
+Mould, frost, limescale, moss, lichen and dust grow *on* a material, whichever it is, so each is a definition of its own (`materials/library/growths`). A part's settings name them, beside its material:
+
+```json
+{"material": "marble",
+ "growths": [{"growth": "limescale", "hardness": 0.8}],
+ "conditions": {"wetness": 0.6, "surfaceTemperature": 30, "days": 400,
+                "spots": [{"at": [0, 0.1, 0], "radius": 0.05, "wetness": 1}]}}
+```
+
+- **`conditions`** are plain numbers; where they come from is the host's affair. `patina_growths` lists them, with their limits: `surfaceTemperature` and `airTemperature` (degrees C), `humidity`, `wetness`, `light` and `nutrient` (0 to 1), `days`, `airflow` (m/s). With none given `days` is 0, and nothing grows. Inside a spot some of them differ, fading out to its radius.
+- **`amount`** in a growth's settings, 0 to 1, takes the place of what the conditions make of it.
+- **`growths`** are baked into the part's own images, one over the other.
+- **`growth`** (one) is baked by itself instead, over everything else the block says, for an amount that changes while it is watched. Its albedo, pbr and normal are the growth's own look everywhere, and `PATINA_GROWTH` says when it arrives (R) and how thick it gets (G). `patina_growth_look` gives `amount`, `soft` and `thickest`. The renderer covers the part with it, and needs no other bake to change the amount:
+
+```glsl
+float cover = smoothstep(arrival, arrival + soft, amount);   // arrival: the growth image's R
+albedo = mix(albedo, growthAlbedo, cover);                   // and so roughness, metalness, the normal; a film: * (1 - cover)
+float raised = cover * thickness * thickest;                 // metres, for a host that adds shape
+```
+
+A part without growths has the key it always had, and a condition none of its growths reads changes nothing.
+
+A definition has `params`, `generators` and `let` as a material has, and can read the conditions by name, `dewPoint` and `frostPoint` (from the air's temperature and humidity), `surfaceHumidity` (the air's, at the surface's temperature) and how the material under it is: `underAlbedo`, `underRoughness`, `underMetalness`, `underHeight`. Then:
+
+- `amount`: how far it has got, 0 to 1, from the conditions and parameters alone;
+- `arrival`: at each texel, the amount at which it gets there (1 or more: never);
+- `soft`: how gradually, `thickest` (metres), and `thickness`;
+- `look`: its albedo, roughness and metalness. It can read `grown`, how long ago it arrived.
 
 ## A material as stages
 
@@ -155,3 +219,7 @@ patina_bake part.obj out/part --scale 0.001 --texel 0.0025 --paint 0.56 0.54 0.4
 - Any `--<name>` sets one of the material's parameters.
 - `--up`, `--rain` and `--sun x y z` point the weather (each toward where it comes from; default +Y). The part alone is all its exposure rays can hit.
 - `--masks` bakes the material's debug values in place of the paint. For `worn_paint` these are R for edges, G for enclosure and B for hands.
+
+## Licence
+
+Copyright 2026 Lawrence Helps. Under the Apache License 2.0: see [LICENSE](LICENSE).

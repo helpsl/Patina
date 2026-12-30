@@ -71,6 +71,8 @@ struct Value {
 // A layer painted over those before it.
 struct Layer {
     Channel albedo = {}, roughness = {}, metalness = {}, height = {};
+    Channel film = {}, filmThickness = {};   // of a material with a "film" (MaterialChain::more)
+    Channel arrival = {}, thickness = {};    // of a growth by itself ("arrival": growth.hpp)
 };
 // The last layer, drawn by the renderer over a bake that copies of a part share: a value of the placement's times one of the
 // part's own (its largest: noiseMax).
@@ -141,7 +143,7 @@ struct MaterialChain {
     std::vector<Stage> stages = {};       // in order: each reads only those before it, and one that draws a map only maps
     int samples = 1;                      // a side, of each texel (1 to 4)
     std::vector<std::string> debug = {};  // up to 3 values shown as the masks image
-    std::string more = {};                // a JSON object of the rest: "stock", "detail" and "fine" (the README)
+    std::string more = {};                // a JSON object of the rest: "stock", "detail", "fine", "film" and "arrival" (the README)
 
     // All throw std::runtime_error naming the stage and the problem.
     static MaterialChain Parse(const std::string& json);   // a material's JSON, either way it is written

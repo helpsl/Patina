@@ -1,0 +1,310 @@
+{
+  "name": "old_bare",
+  "description": "Bare or anodised metal after decades of use, then left: aged_bare at the strength that shows from across a room. Broad patches gone matt, hardly darker (an oxide film takes the shine, not the colour), with brighter ones where cloths passed, skin oil and soot along the edges people take hold of (soil), pits and grey-white oxide; bright and smooth where hands go (contacts), a dirty rim round it.",
+  "params": {
+    "metal": [
+      0.91,
+      0.92,
+      0.92
+    ],
+    "roughness": 0.3,
+    "brushed": 1,
+    "edge": 1,
+    "grime": 1,
+    "contact": 1,
+    "scratches": 1,
+    "soot": [
+      0.06,
+      0.055,
+      0.05
+    ],
+    "dull": 0.6,
+    "stain": 0.0,
+    "stainColour": [
+      0.42,
+      0.3,
+      0.17
+    ],
+    "band": 0.0,
+    "bloom": 0.0,
+    "rust": 0.0,
+    "rustColour": [
+      0.21,
+      0.075,
+      0.026
+    ],
+    "soil": 0.7,
+    "soilColour": [
+      0.1,
+      0.085,
+      0.065
+    ],
+    "pits": 0.5,
+    "bright": [
+      0.91,
+      0.92,
+      0.92
+    ]
+  },
+  "generators": [
+    {
+      "type": "scratches",
+      "name": "scratch",
+      "amount": "$scratches",
+      "density": "0.2 + 0.9 * contact + 0.3 * smooth(0.08, 0.3, convex)"
+    },
+    {
+      "type": "blur",
+      "name": "weld",
+      "source": "smooth(0.05, 0.25, crease)",
+      "radius": 0.006
+    },
+    {
+      "type": "blur",
+      "name": "reach",
+      "source": "smooth(0.06, 0.3, max(convex, 0.6 * crease))",
+      "radius": 0.03
+    }
+  ],
+  "let": {
+    "brush": "fbm(900, 2, 21, 0.02, 1, 1)",
+    "medium": "fbm(45, 3, 2)",
+    "fine": "fbm(380, 3, 3)",
+    "edgeMask": "max(smooth(0.08, 0.4, convex), 0.45 * smooth(0.25, 0.5, broadConvex))",
+    "hand": "clamp01(contact * $contact * clamp01(2.6 * noise(position, 17, 4, 95) - 0.30))",
+    "smudge": "smooth(0.5, 0.8, fbm(60, 3, 9)) * smooth(0.05, 0.5, hand) * (0.6 + 0.4 * medium)",
+    "grime": "$grime * clamp01((smooth(0.02, 0.22, occlusion) + 0.7 * smooth(0.04, 0.3, crease)) * (0.5 + medium))",
+    "sc": "scratch * (0.5 + 0.5 * smooth(0.0, 0.5, hand + edgeMask))",
+    "slow": "noise(position, 2.2, 3, 31)",
+    "drift": "smooth(0.32, 0.68, noise(position, 5, 4, 32))",
+    "blot": "noise(position, 28, 4, 34)",
+    "dulled": "clamp01($dull * (0.62 + 0.30 * drift + 0.5 * (blot - 0.5)) * (1 - smooth(0.2, 0.65, hand)) * (1 - 0.6 * edgeMask))",
+    "bandAt": "$band * smooth(0.03, 0.16, weld) * (1 - 0.6 * smooth(0.25, 0.6, weld)) * (0.6 + 0.8 * (medium - 0.2))",
+    "spot, spotBig": "specks(0.0035, 0.10 + 0.55 * smooth(0.45, 0.7, blot) + 0.5 * bandAt, 41)",
+    "tea": "clamp01($stain * (0.30 * smooth(0.45, 0.72, noise(position, 55, 4, 42)) * drift + 0.75 * bandAt + 0.7 * spot * smooth(0.4, 0.65, blot)))",
+    "white": "clamp01($bloom * smooth(0.42, 0.86, 0.6 * blot + 0.4 * noise(position, 160, 3, 43) + 0.35 * (slow - 0.5) + 0.3 * smooth(0.05, 0.3, crease)))",
+    "rusted": "clamp01($rust * smooth(0.52, 0.68, 0.5 * blot + 0.3 * noise(position, 210, 3, 44) + 0.45 * smooth(0.04, 0.25, max(crease, weld)) + 0.15 * smooth(0.02, 0.2, occlusion) + 0.2 * (slow - 0.4)))",
+    "soiled": "clamp01($soil * (0.95 * smooth(0.03, 0.50, reach) * (0.2 + smooth(0.36, 0.66, noise(position, 9, 4, 63))) + 0.12 * smooth(0.52, 0.74, noise(position, 5.5, 5, 64)) + 0.8 * smooth(0.04, 0.28, hand)) * (0.55 + 0.9 * blot) * (1 - smooth(0.28, 0.6, hand)))",
+    "pitA, pitB": "specks(0.006, $pits * (0.02 + 0.30 * smooth(0.50, 0.72, slow) * smooth(0.45, 0.62, blot) + 0.25 * smooth(0.1, 0.5, reach) * smooth(0.45, 0.62, blot)), 71)"
+  },
+  "layers": [
+    {
+      "name": "metal",
+      "albedo": "$metal * (0.97 + 0.04 * (brush - 0.5) * $brushed + 0.02 * (medium - 0.5))",
+      "roughness": "$roughness * (1 + 0.5 * (brush - 0.5) * $brushed + 0.1 * (fine - 0.5))",
+      "metalness": 1,
+      "height": "0.000004 * brush * $brushed"
+    },
+    {
+      "name": "polished edges",
+      "roughness": {
+        "to": "$roughness * 0.55",
+        "mask": "edgeMask * $edge * 0.8"
+      }
+    },
+    {
+      "name": "dulled",
+      "albedo": {
+        "to": "below * 0.88",
+        "mask": "dulled"
+      },
+      "roughness": {
+        "to": "max(0.55, $roughness * 1.5)",
+        "mask": "dulled * 0.85"
+      }
+    },
+    {
+      "name": "weld band",
+      "albedo": {
+        "to": "below * 0.70",
+        "mask": "clamp01(bandAt * 0.7)"
+      },
+      "roughness": {
+        "to": 0.6,
+        "mask": "clamp01(bandAt * 0.8)"
+      }
+    },
+    {
+      "name": "tea stain",
+      "description": "iron traces oxidised into a film too thin to scale",
+      "albedo": {
+        "to": "below * 0.35 + $stainColour * 0.45",
+        "mask": "tea * 0.7"
+      },
+      "roughness": {
+        "to": 0.6,
+        "mask": "tea * 0.6"
+      },
+      "metalness": {
+        "to": 0.55,
+        "mask": "tea * 0.6"
+      }
+    },
+    {
+      "name": "white bloom",
+      "albedo": {
+        "to": "vec(0.60, 0.62, 0.62)",
+        "mask": "white * 0.5"
+      },
+      "roughness": {
+        "to": 0.92,
+        "mask": "white * 0.8"
+      },
+      "metalness": {
+        "to": 0.1,
+        "mask": "white * 0.7"
+      }
+    },
+    {
+      "name": "rust",
+      "albedo": {
+        "to": "$rustColour * (0.6 + 1.0 * (fine - 0.1))",
+        "mask": "rusted * 0.9"
+      },
+      "roughness": {
+        "to": 0.95,
+        "mask": "rusted"
+      },
+      "metalness": {
+        "to": 0,
+        "mask": "rusted"
+      }
+    },
+    {
+      "name": "soil",
+      "albedo": {
+        "to": "below * 0.35 + $soilColour * 0.6",
+        "mask": "soiled * 0.8"
+      },
+      "roughness": {
+        "to": 0.62,
+        "mask": "soiled * 0.8"
+      },
+      "metalness": {
+        "to": 0.3,
+        "mask": "soiled * 0.8"
+      }
+    },
+    {
+      "name": "pits",
+      "albedo": {
+        "to": "mix($metal * 0.35, vec(0.50, 0.50, 0.48), 0.5 * $bloom)",
+        "mask": "pitA * 0.8"
+      },
+      "roughness": {
+        "to": 0.9,
+        "mask": "pitA"
+      },
+      "metalness": {
+        "to": 0.2,
+        "mask": "pitA * 0.9"
+      }
+    },
+    {
+      "name": "fingers",
+      "albedo": {
+        "to": "below * 0.9",
+        "mask": "smudge * 0.6"
+      },
+      "roughness": {
+        "to": "$roughness + 0.2",
+        "mask": "smudge"
+      }
+    },
+    {
+      "name": "dirt",
+      "albedo": {
+        "to": "$soot",
+        "mask": "clamp01(grime * 0.7)"
+      },
+      "roughness": {
+        "to": 0.85,
+        "mask": "clamp01(grime * 0.7)"
+      },
+      "metalness": {
+        "to": 0,
+        "mask": "clamp01(grime * 0.7)"
+      }
+    },
+    {
+      "name": "scratches",
+      "albedo": {
+        "to": "$metal",
+        "mask": "sc * 0.5"
+      },
+      "roughness": {
+        "to": "$roughness * 1.6",
+        "mask": "sc * 0.6"
+      },
+      "height": {
+        "to": "below - 0.00002",
+        "mask": "clamp01(sc * 1.5)"
+      }
+    },
+    {
+      "name": "hand polish",
+      "description": "through the oxide or the anodising to bright metal",
+      "albedo": {
+        "to": "$bright * 0.97",
+        "mask": "0.95 * smooth(0.22, 0.70, hand + 0.4 * (medium - 0.5))"
+      },
+      "roughness": {
+        "to": 0.26,
+        "mask": "0.95 * smooth(0.22, 0.70, hand + 0.4 * (medium - 0.5))"
+      },
+      "metalness": {
+        "to": 1,
+        "mask": "0.95 * smooth(0.22, 0.70, hand + 0.4 * (medium - 0.5))"
+      }
+    }
+  ],
+  "debug": [
+    "dulled",
+    "soiled",
+    "rusted"
+  ],
+  "fine": {
+    "description": "For a part baked coarse (\"detail\": true): the brushing, the fine variation and the scratches, finer than its texels, tiled by the renderer; the bake keeps the polished edges, the finger haze and the dirt, and where the scratches gather (their amount).",
+    "brush": {
+      "frequency": 2500,
+      "octaves": 3,
+      "stretch": 0.004
+    },
+    "grain": {
+      "frequency": 380,
+      "octaves": 3
+    },
+    "scratches": {
+      "count": 70,
+      "length": [
+        0.003,
+        0.035
+      ],
+      "width": [
+        6e-05,
+        0.00018
+      ]
+    },
+    "roughness": {
+      "brush": "0.8 * $brushed",
+      "grain": 0.1
+    },
+    "albedo": {
+      "brush": "0.0412 * $brushed",
+      "grain": 0
+    },
+    "scratch": {
+      "amount": "clamp01((0.2 + 0.9 * contact + 0.3 * smooth(0.08, 0.3, convex)) * (0.5 + 0.5 * smooth(0.0, 0.5, hand + edgeMask)) * $scratches * (1 - 0.6 * rusted))",
+      "albedo": 1.06,
+      "add": 0,
+      "roughness": 1.4,
+      "strength": 0.5
+    },
+    "anisotropy": "0.7 * $brushed",
+    "standIns": {
+      "brush": "0.5",
+      "sc": "0"
+    },
+    "normals": false
+  }
+}

@@ -31,34 +31,32 @@ int main(int argc, char** argv) {
         return 77;
     }
 
-    std::vector<std::array<std::string, 2>> materials;   // name, folder
-    for (uint32_t i = 0; i < patina_builtin_count(); ++i)
-        materials.push_back({patina_builtin_name(i), ""});
+    std::vector<Case> cases = BuiltinCases();
     for (const std::string& dir : {std::string(PATINA_TEST_DIR), folder})
         if (!dir.empty())
             for (const auto& f : std::filesystem::directory_iterator(dir))
                 if (f.path().extension() == ".json")
-                    materials.push_back({f.path().filename().string(), dir});
-    const auto smart = [](const std::string& material) { return "{\"material\": \"" + material + "\", \"texel\": 0.001, \"normals\": true}"; };
+                    cases.push_back({f.path().filename().string(), dir, ""});
+    const auto smart = [](const std::string& material) { return Case{material, "", ""}.smart(); };
     // (the same bytes, but where a ray grazes a side: the device's own say which side it is on)
     const size_t kOne = device == "gpu-bvh" ? size_t(1) << 40 : 50000;
     size_t compared = 0;
-    for (const auto& [name, dir] : materials)
+    for (const Case& c : cases)
         for (const int mode : {PATINA_POSED, PATINA_INTRINSIC, PATINA_SPLIT}) {
             Use("cpu");
-            const Baked cpu = Bake(smart(name), dir, mode);
+            const Baked cpu = Bake(c.smart(), c.dir, mode);
             if (!cpu.baked) {   // (not a material)
-                std::printf("%s left out: %s\n", name.c_str(), cpu.error.c_str());
+                std::printf("%s left out: %s\n", c.what().c_str(), cpu.error.c_str());
                 break;
             }
             Use(device.c_str());
-            const Baked gpu = Bake(smart(name), dir, mode);
+            const Baked gpu = Bake(c.smart(), c.dir, mode);
             if (!gpu.baked) {
-                std::fprintf(stderr, "%s, mode %d: %s\n", name.c_str(), mode, gpu.error.c_str());
+                std::fprintf(stderr, "%s, mode %d: %s\n", c.what().c_str(), mode, gpu.error.c_str());
                 ++g_failures;
                 continue;
             }
-            Compare(name + ", mode " + std::to_string(mode), cpu, gpu, kOne);
+            Compare(c.what() + ", mode " + std::to_string(mode), cpu, gpu, kOne);
             ++compared;
         }
     // Turned, scaled and far out, on long thin triangles: every product rounded.

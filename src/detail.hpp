@@ -5,6 +5,8 @@
 
 #include "shared_shaders.hpp"
 
+#include "threads.hpp"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -14,7 +16,6 @@
 #include <string>
 #include <cmath>
 #include <cstdint>
-#include <thread>
 #include <vector>
 
 namespace patina::detail {
@@ -81,6 +82,10 @@ struct StageTimer {
 
 template <class F>
 void ParallelRows(uint32_t rows, F&& row) {
+#if defined(__wasi__) && !defined(_REENTRANT)
+    for (uint32_t y = 0; y < rows; ++y)
+        row(y);
+#else
     const uint32_t threads = std::min(rows, std::max(1u, std::thread::hardware_concurrency()));
     if (threads <= 1) {
         for (uint32_t y = 0; y < rows; ++y)
@@ -96,6 +101,7 @@ void ParallelRows(uint32_t rows, F&& row) {
         });
     for (auto& th : pool)
         th.join();
+#endif
 }
 
 // n things in blocks of about `block`, over the threads: f(from, to). (A few blocks: here, no thread is worth starting.)

@@ -1,0 +1,21 @@
+{
+  "name": "coated_glass",
+  "description": "Glass with a coating against reflections: a quarter wave of magnesium fluoride, which leaves a faint purple bloom. Seen on black, as a lens in its barrel. Fingers leave their grease where it is held. The coating is index 1.38, about 100 nm.",
+  "params": {
+    "colour": [0.006, 0.006, 0.007],
+    "roughness": 0.04,
+    "amount": 1,
+    "index": 1.38,
+    "thickness": 100,
+    "smudges": 1,
+    "contact": 1
+  },
+  "film": {"index": "$index", "least": 0, "most": "max($thickness, 1)"},
+  "let": {
+    "grease": "clamp01($smudges * contact * $contact * smooth(0.35, 0.6, fbm(420, 3, 21)))"
+  },
+  "layers": [
+    {"name": "glass", "albedo": "$colour", "roughness": "$roughness", "metalness": 0, "film": "$amount", "filmThickness": "$thickness"},
+    {"name": "grease", "albedo": {"to": "$colour + 0.02", "mask": "grease"}, "roughness": {"to": 0.35, "mask": "grease"}, "film": {"to": "0.4 * $amount", "mask": "grease"}}
+  ]
+}

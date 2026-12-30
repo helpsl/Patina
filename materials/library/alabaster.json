@@ -1,0 +1,75 @@
+{
+  "name": "alabaster",
+  "description": "Alabaster (gypsum), as a drying sea left it: white lumps of sulphate growing in soft mud beside the shore, pushing the mud aside into thin films between them, then all pressed flat by what came after; water came back into it and turned it to a felt of very fine crystals, cloudy and clear by turns, the iron of the mud spreading a little way into the white; last, thin seams of fibrous gypsum opened along the beds. Soft: its edges round and its polish is a glow. The stock's axis is up through the beds.",
+  "stock": {"description": "the bed: metres"},
+  "samples": 2,
+  "params": {
+    "colour": [0.734, 0.671, 0.594],
+    "white": [0.8, 0.765, 0.71],
+    "cloud": [0.69, 0.62, 0.53],
+    "mud": [0.33, 0.17, 0.1],
+    "stain": [0.68, 0.47, 0.31],
+    "lump": 0.075,
+    "flat": 2.1,
+    "muddy": 1,
+    "seams": 1,
+    "roughness": 0.24,
+    "contact": 1,
+    "edge": 1
+  },
+  "generators": [
+    {"type": "blur", "name": "broken", "source": "smooth(0.03, 0.12, crease)", "radius": 0.006}
+  ],
+  "let": {
+    "w": "stock + (vec(noise(stock, 7, 3, 1), noise(stock, 7, 3, 2), noise(stock, 7, 3, 3)) - 0.5) * vec(0.13, 0.13, 0.06) + (vec(noise(stock, 60, 3, 4), noise(stock, 60, 3, 5), noise(stock, 60, 3, 6)) - 0.5) * vec(0.024, 0.024, 0.009)",
+    "p": "vec(w.x, w.y, w.z * $flat)",
+    "big": "grains(p, $lump, 7, 0.9)",
+    "small": "grains(p, $lump * 0.3, 8, 0.9)",
+    "dirty": "smooth(0.4, 0.68, noise(vec(stock.x * 0.5, stock.y * 0.5, stock.z), 5, 3, 9))",
+    "film": "$muddy * dirty * smooth(0.36, 0.58, noise(stock, 21, 3, 30)) * (1 - smooth(0.0002, 0.0005 + 0.0032 * dirty * noise(stock, 55, 3, 10), big.x))",
+    "thread": "$muddy * dirty * smooth(0.45, 0.65, noise(stock, 16, 2, 11)) * (1 - smooth(0.0001, 0.0009, small.x))",
+    "bled": "$muddy * clamp01(dirty * (1 - smooth(0, 0.011, big.x)) * (0.3 + 0.9 * noise(stock, 38, 3, 12)))",
+    "cloudy": "clamp01(0.5 + 1.5 * (noise(p, 26, 4, 13) - 0.5) + 0.5 * (rand(big.z * 9973, 14) - 0.5) + 0.35 * (rand(small.z * 9973, 15) - 0.5))",
+    "felt": "noise(stock, 1400, 2, 16)",
+    "sparkle": "noise(stock, 480, 2, 17)",
+    "s": "layers(stock.z + 0.02 * (noise(vec(stock.x, stock.y, stock.z * 0.5), 8, 3, 18) - 0.5), 0.16, 0.9, 19)",
+    "seam": "$seams * smooth(0.5, 0.62, noise(stock, 5, 2, 20)) * (1 - smooth(0.0006, 0.0012, min(s.y, 1 - s.y) * s.z))",
+    "rough": "broken",
+    "hand": "contact * $contact"
+  },
+  "layers": [
+    {
+      "name": "felt of gypsum",
+      "albedo": "mix($white, $cloud, cloudy) * (0.95 + 0.06 * felt + 0.04 * sparkle)",
+      "roughness": "$roughness + 0.08 * (cloudy - 0.5)",
+      "metalness": 0,
+      "height": "0.000004 * felt"
+    },
+    {
+      "name": "iron bled from the mud",
+      "albedo": {"to": "$stain", "mask": "bled * 0.7"}
+    },
+    {
+      "name": "mud between the lumps",
+      "albedo": {"to": "$mud * (0.8 + 0.5 * sparkle)", "mask": "clamp01(film * 0.85 + thread * 0.45)"},
+      "roughness": {"to": "$roughness + 0.2", "mask": "film"},
+      "height": {"to": "below - 0.00002", "mask": "film"}
+    },
+    {
+      "name": "fibrous seams",
+      "albedo": {"to": "$white * (0.95 + 0.13 * noise(vec(stock.x, stock.y, stock.z * 0.08), 1500, 2, 21))", "mask": "seam * 0.85"}
+    },
+    {
+      "name": "broken",
+      "albedo": {"to": "below * 1.03", "mask": "rough"},
+      "roughness": {"to": 0.55, "mask": "rough"},
+      "height": {"to": "0.0005 * noise(stock, 230, 4, 90)", "mask": "rough"}
+    },
+    {
+      "name": "hands and edges",
+      "albedo": {"to": "below * vec(0.93, 0.89, 0.82)", "mask": "hand * 0.5"},
+      "roughness": {"to": "below - 0.06", "mask": "hand"}
+    }
+  ],
+  "debug": ["film", "bled", "seam"]
+}

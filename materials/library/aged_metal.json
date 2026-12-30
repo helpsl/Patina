@@ -1,0 +1,134 @@
+{
+  "name": "aged_metal",
+  "description": "Keepsake metal that has lived for decades (brass, steel, plated zinc or aluminium). Clean and bright over much of its face, with tarnish in broad streaky patches whose fronts are sometimes soft and sometimes sharp, and darkest in every recess and in a band just inside its edges. The edges and high points are rubbed bright and glossy. Fingers have left oval smudges near the edges, and it carries a few soft, uneven dents, clusters of short scratches, brown crud round screw heads and in joints, and, where it is steel, rust gathered in the recesses and a few patches. Only a faint, patchy trace of its first brushing is left.",
+  "params": {
+    "metal": [0.8, 0.56, 0.18],
+    "roughness": 0.2,
+    "tarnish": [0.17, 0.09, 0.035],
+    "tarnishAmount": 1,
+    "tarnishRoughness": 0.22,
+    "polish": 1,
+    "brushed": 0.15,
+    "mottle": 0,
+    "pitting": 0,
+    "dents": 1,
+    "scratches": 1,
+    "grime": 1,
+    "rust": 0,
+    "contact": 1,
+    "soot": [0.05, 0.03, 0.015],
+    "rustColour": [0.17, 0.075, 0.03]
+  },
+  "generators": [
+    {
+      "type": "scratches",
+      "name": "scratch",
+      "amount": "2.2 * $scratches",
+      "density": "0.08 + 0.85 * smooth(0.47, 0.6, fbm(16, 2, 30)) + 0.6 * smooth(0.05, 0.5, contact * $contact)"
+    },
+    {"type": "blur", "name": "scratchSoft", "source": "smooth(0.3, 0.7, scratch)", "radius": 0.0006},
+    {
+      "type": "flecks",
+      "name": "dentSeed",
+      "amount": "0.08 * $dents",
+      "size": [0.0015, 0.005],
+      "smear": 0.6,
+      "direction": [1, 0.45, 0.7]
+    },
+    {"type": "blur", "name": "dent", "source": "dentSeed * smooth(0.4, 0.6, fbm(300, 2, 51))", "radius": 0.0025},
+    {
+      "type": "blur",
+      "name": "nearEdge",
+      "source": "smooth(0.06, 0.25, convex - 0.3 * broadConvex)",
+      "radius": 0.005
+    }
+  ],
+  "let": {
+    "broad": "fbm(7, 3, 1)",
+    "medium": "fbm(45, 3, 2)",
+    "fine": "fbm(220, 3, 3)",
+    "streak": "fbm(40, 3, 7, 0.12, 1, 1)",
+    "ripple": "fbm(70, 2, 4)",
+    "brush": "fbm(450, 2, 21, 0.03, 1, 1)",
+    "brushPatch": "$brushed * smooth(0.5, 0.75, fbm(25, 2, 22))",
+    "edge": "smooth(0.06, 0.25, convex - 0.3 * broadConvex)",
+    "hand": "smooth(0.05, 0.5, contact * $contact)",
+    "smudge": "smooth(0.5, 0.64, fbm(55, 3, 6, 1, 1.7, 1)) * (0.5 + 0.5 * smooth(0.35, 0.65, fbm(160, 2, 61))) * clamp01(0.3 + 1.2 * smooth(0.1, 0.4, nearEdge) + hand)",
+    "rub": "clamp01($polish * (1 - 0.4 * smooth(0.75, 1, broadConvex)) * max(edge, max(0.5 * smooth(0.2, 0.45, broadConvex), 0.8 * hand)) * (0.35 + 0.9 * smooth(0.35, 0.62, medium) + 0.6 * (fine - 0.5)))",
+    "recess": "clamp01(smooth(0.05, 0.3, occlusion) + smooth(0.03, 0.16, crease))",
+    "inner": "smooth(0.04, 0.25, nearEdge + (0.4 * (medium - 0.5) + 0.4 * (fine - 0.5)) * smooth(0.01, 0.1, nearEdge)) * (1 - edge)",
+    "field": "0.15 * broad + 0.85 * medium + 1.1 * (streak - 0.5)",
+    "front": "smooth(0.48, 0.62 + 0.2 * smooth(0.4, 0.6, fbm(12, 2, 9)), field)",
+    "tarn": "$tarnishAmount * clamp01(0.75 * front + 1.1 * inner + 0.9 * recess + 0.15 * (fine - 0.5) - 0.05) * (1 - 0.9 * rub)",
+    "deep": "smooth(0.58, 0.72, field + 0.25 * recess)",
+    "mott": "$mottle * smooth(0.3, 0.75, fbm(170, 4, 8))",
+    "pit, pitBig": "specks(0.003, 0.4, 12)",
+    "pits": "$pitting * pit",
+    "grimeLine": "$grime * clamp01(1.3 * (smooth(0.06, 0.13, crease) + smooth(0.3, 0.6, occlusion))) * (0.8 + 0.5 * (medium - 0.5))",
+    "sc": "clamp01(1.6 * scratchSoft) * (0.15 + 0.85 * smooth(0.42, 0.6, fbm(120, 2, 31)))",
+    "rustZone": "clamp01(1.3 * recess + 0.7 * smooth(0.68, 0.76, fbm(25, 2, 41)))",
+    "rs, rsBig": "specks(0.003, 0.5, 42)",
+    "rustSeed": "$rust * rustZone * rs * smooth(0.35, 0.6, fbm(400, 2, 43, 1, 2.5, 1))",
+    "rustStain": "$rust * rustZone * smooth(0.45, 0.68, fbm(120, 3, 44))"
+  },
+  "layers": [
+    {
+      "name": "metal",
+      "albedo": "$metal * (0.97 + 0.06 * (medium - 0.5) + 0.05 * (brush - 0.5) * brushPatch)",
+      "roughness": "$roughness * (1 + 0.3 * (fine - 0.5) + 0.4 * (brush - 0.5) * brushPatch)",
+      "metalness": 1,
+      "height": "0.00004 * ripple - 0.00012 * dent * $dents * (0.5 + fine) - 0.00003 * pits"
+    },
+    {
+      "name": "mottle",
+      "albedo": {"to": "below * 0.82", "mask": "mott * 0.6"},
+      "roughness": {"to": "below + 0.18", "mask": "mott"}
+    },
+    {
+      "name": "tarnish",
+      "albedo": {"to": "$tarnish * (0.8 + 0.5 * (medium - 0.5) + 0.4 * (fine - 0.5))", "mask": "tarn * (0.72 + 0.2 * deep)"},
+      "roughness": {"to": "$roughness + $tarnishRoughness", "mask": "tarn"}
+    },
+    {
+      "name": "rubbed bright",
+      "albedo": {"to": "$metal * 1.1", "mask": "rub * 0.85"},
+      "roughness": {"to": "$roughness * 0.6", "mask": "rub"}
+    },
+    {
+      "name": "fingerprints",
+      "albedo": {"to": "below * 0.95", "mask": "smudge * 0.3"},
+      "roughness": {"to": "below + 0.18", "mask": "smudge"}
+    },
+    {
+      "name": "pitting",
+      "albedo": {"to": "below * 0.55", "mask": "pits"},
+      "roughness": {"to": 0.75, "mask": "pits"}
+    },
+    {
+      "name": "grime",
+      "albedo": {"to": "$soot * (0.7 + 0.6 * fine)", "mask": "clamp01(1.2 * grimeLine)"},
+      "roughness": {"to": 0.8, "mask": "clamp01(1.2 * grimeLine)"},
+      "metalness": {"to": 0, "mask": "clamp01(1.2 * grimeLine)"}
+    },
+    {
+      "name": "rust stain",
+      "albedo": {"to": "$rustColour * 1.5", "mask": "rustStain * 0.5"},
+      "roughness": {"to": 0.7, "mask": "rustStain * 0.5"},
+      "metalness": {"to": 0.4, "mask": "rustStain * 0.5"}
+    },
+    {
+      "name": "rust",
+      "albedo": {"to": "$rustColour * (0.7 + 0.6 * fine)", "mask": "rustSeed"},
+      "roughness": {"to": 0.9, "mask": "rustSeed"},
+      "metalness": {"to": 0, "mask": "rustSeed"},
+      "height": {"to": "below + 0.00003", "mask": "rustSeed"}
+    },
+    {
+      "name": "scratches",
+      "albedo": {"to": "mix($metal * 1.05, below * 0.6, 0.5 * tarn)", "mask": "sc * 0.35"},
+      "roughness": {"to": "$roughness * 0.7 + 0.15 * tarn", "mask": "sc * 0.6"},
+      "height": {"to": "below - 0.000015", "mask": "sc"}
+    }
+  ],
+  "debug": ["tarn", "rub", "grimeLine"]
+}

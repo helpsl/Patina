@@ -1,0 +1,105 @@
+{
+  "name": "wood",
+  "description": "Wood, as a tree lays it down: a ring a year round the pith, wide in good years and narrow in poor ones, pale early wood to dark late wood, on a stem that tapers and bends, so a board cut along it shows arches and its end shows arcs; heartwood stained in streaks that keep to the rings, pale sapwood outside it; vessels along the stem, short dark dashes on a long face and dots on an end; rays out from the pith. The defaults are black walnut, scraped and oiled. The stock is the log: its axis the pith, stockAt how far from the pith the piece was sawn. ply over 0: plywood instead, of veneers that thick peeled round the log, every other one turned across, glued; the stock's axis is then through the sheet, its zero on a face, and along is the face veneer's grain. bent (half sizes and the exponent of a rounded outline, across the stock's axis) for a strip bent round it, its ends meeting at seam (the angle, and how far round it goes to a metre along the axis: a scarf). End grain drinks the oil and is darker.",
+  "stock": {"at": [0.075, 0.06, 0], "description": "the log: metres from the pith"},
+  "samples": 2,
+  "params": {
+    "colour": [0.149, 0.079, 0.041],
+    "light": [0.225, 0.122, 0.063],
+    "dark": [0.05, 0.023, 0.012],
+    "sap": [0.42, 0.29, 0.17],
+    "pore": [0.02, 0.0095, 0.0055],
+    "ring": 0.0032,
+    "heart": 0.3,
+    "figure": 1,
+    "late": 1,
+    "streaks": 1,
+    "pores": 1,
+    "rays": 0,
+    "ply": 0,
+    "bent": [0, 0, 2],
+    "seam": [0, 0, 0],
+    "roughness": 0.42,
+    "broke": 0,
+    "contact": 1,
+    "edge": 1,
+    "knocks": 0
+  },
+  "let": {
+    "broken": "$broke * smooth(0.03, 0.12, crease)",
+    "dent": "$knocks * smooth(0.3, 0.8, convex) * smooth(0.56, 0.64, noise(stock, 60, 3, 40))",
+    "cut": "stock - stockNormal * (0.0005 * dent)",
+
+    "sheet": "layers(cut.z, max($ply, 0.0001), 0, 1)",
+    "isPly": "smooth(0, 0.00005, $ply)",
+    "across": "isPly * (sheet.x - 2 * floor(sheet.x / 2))",
+    "peel": "0.1 + 0.04 * rand(sheet.x, 2) + $ply * sheet.y",
+    "round": "mix(cut.y, cut.x, across) / peel + 6 * rand(sheet.x, 3)",
+    "veneer": "vec(peel * cos(round), peel * sin(round), mix(cut.x, cut.y, across) + 2 * rand(sheet.x, 4))",
+    "isBent": "smooth(0, 0.00001, $bent.x)",
+    "bx": "cut.x / max($bent.x, 0.0001)",
+    "by": "cut.y / max($bent.y, 0.0001)",
+    "hoop": "0.54 * ($bent.x + $bent.y)",
+    "swing": "(atan2(by, bx) - $seam.x - $seam.y * cut.z / max(hoop, 0.0001)) / 6.2831853",
+    "strip": "vec(0.05 * pow(pow(abs(bx), $bent.z) + pow(abs(by), $bent.z), 1 / $bent.z) + 0.03, cut.z + 0.02, 6.2831853 * (swing - floor(swing)) * hoop)",
+    "q": "mix(mix(cut, veneer, isPly), strip, isBent)",
+    "along": "mix(abs(stockNormal.z), abs(mix(stockNormal.x, stockNormal.y, across)), isPly) * (1 - isBent)",
+    "end": "smooth(0.35, 0.9, along)",
+
+    "sway": "$figure * 0.02 * (vec(noise(vec(q.x * 0.25, q.y * 0.25, q.z), 3.2, 2, 5), noise(vec(q.x * 0.25, q.y * 0.25, q.z), 3.2, 2, 6), 0.5) - 0.5)",
+    "p": "q + sway",
+    "turn": "atan2(p.y, p.x)",
+    "r0": "sqrt(p.x * p.x + p.y * p.y) + 0.012 * p.z",
+    "r": "r0 + $figure * (0.007 * (noise(vec(p.x, p.y, p.z * 0.35), 17, 2, 7) - 0.5) + 0.0012 * (noise(vec(p.x, p.y, p.z * 0.25), 75, 2, 8) - 0.5))",
+    "year": "layers(r, $ring, 0.65, 9)",
+    "lateness": "$late * smooth(0.3, 0.94, year.y) * (1 - smooth(0.965, 1, year.y)) * (0.55 + 0.45 * rand(year.x, 10))",
+    "yearTone": "rand(year.x, 11)",
+    "streak": "$streaks * smooth(0.5, 0.72, noise(vec(turn * 0.05, r, p.z * 0.02), 95, 2, 12)) * smooth(0.36, 0.6, noise(vec(p.x, p.y, p.z * 0.15), 14, 2, 13))",
+    "fibre": "noise(vec(p.x, p.y, p.z * 0.016), 1700, 2, 14)",
+    "ray": "$rays * smooth(0.56, 0.66, noise(vec(turn * 0.12, r * 0.14, p.z * 0.4), 2600, 1, 15)) * (1 - end)",
+    "v": "grains(vec(p.x, p.y, p.z * 0.03), 0.0004, 16, 0.6)",
+    "vessel": "$pores * (1 - smooth(0.00005, 0.00009, v.y - 0.00008 * (1 - 0.6 * year.y)))",
+    "sapwood": "smooth($heart, $heart + 0.0015, r)",
+    "glue": "isPly * (1 - smooth(0.02, 0.07, min(sheet.y, 1 - sheet.y))) * (1 - smooth(0.85, 0.98, abs(stockNormal.z)))",
+
+    "hand": "contact * $contact",
+    "tone": "clamp01(0.3 + 0.34 * (yearTone - 0.5) + 0.5 * lateness + 0.55 * streak + 0.42 * (fibre - 0.5) + 0.34 * (noise(vec(p.x, p.y, p.z * 0.2), 55, 2, 17) - 0.5))",
+    "wood": "mix(mix($light, $dark, tone), $sap * (1.12 - 0.35 * tone), sapwood)",
+    "rubbed": "$edge * smooth(0.25, 0.7, convex) * (0.5 + 0.5 * fibre)"
+  },
+  "layers": [
+    {
+      "name": "wood",
+      "albedo": "wood * (1 + 0.22 * ray) * (1 - 0.42 * end)",
+      "roughness": "$roughness + 0.08 * (fibre - 0.5) - 0.05 * lateness - 0.06 * ray + 0.12 * end",
+      "metalness": 0,
+      "height": "0.000006 * fibre + 0.00001 * lateness - 0.0005 * dent"
+    },
+    {
+      "name": "glue between veneers",
+      "albedo": {"to": "below * 0.35", "mask": "glue"}
+    },
+    {
+      "name": "hands",
+      "albedo": {"to": "below * 0.72", "mask": "hand * 0.6"},
+      "roughness": {"to": "below - 0.12", "mask": "hand"}
+    },
+    {
+      "name": "rubbed edges",
+      "albedo": {"to": "below * 1.22 + 0.006", "mask": "rubbed * 0.6"}
+    },
+    {
+      "name": "bare in dents and breaks: no oil or varnish",
+      "albedo": {"to": "below * 1.25 + 0.01", "mask": "max(dent, broken)"},
+      "roughness": {"to": 0.82, "mask": "max(dent, broken)"},
+      "height": {"to": "below + 0.0004 * noise(vec(p.x, p.y, p.z * 0.06), 900, 3, 18)", "mask": "broken"}
+    },
+    {
+      "name": "vessels",
+      "albedo": {"to": "$pore", "mask": "vessel * 0.65"},
+      "roughness": {"to": 0.65, "mask": "vessel * 0.65"},
+      "height": {"to": "below - 0.00005", "mask": "vessel"}
+    }
+  ],
+  "debug": ["lateness", "streak", "vessel"]
+}

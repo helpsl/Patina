@@ -1,4 +1,4 @@
-// The part's triangles in occluders.hpp's tree, for rays where there are none in the hardware. An API has NodeAt, TriAt.
+// The triangles in occluders.hpp's tree, for rays where there are none in the hardware. An API has NodeAt, TriAt.
 struct BvhNode { vec3 lo, hi; uint first, count; };   // (Occluders::Node)
 struct BvhTri { vec3 a, e1, e2; };
 BvhNode NodeAt(uint i);
@@ -6,10 +6,8 @@ BvhTri TriAt(uint i);
 // The nearest triangle along a ray between two distances (any: the first found); its distance, or -1.
 float TraceTree(vec3 o, vec3 d, float tNear, float tMost, bool any) {
     float tFar = tMost;
-    vec3 inv;
-    for (int k = 0; k < 3; ++k)
-        inv[k] = d[k] != 0.0 ? Div(1.0, d[k]) : 1e30;
-    float found = -1.0;
+    const vec3 inv = vec3(d.x != 0.0f ? Div(1.0f, d.x) : 1e30f, d.y != 0.0f ? Div(1.0f, d.y) : 1e30f, d.z != 0.0f ? Div(1.0f, d.z) : 1e30f);
+    float found = -1.0f;
     uint stack[40];
     int top = 0;
     stack[top++] = 0u;
@@ -28,7 +26,7 @@ float TraceTree(vec3 o, vec3 d, float tNear, float tMost, bool any) {
         for (uint i = n.first; i < n.first + n.count; ++i) {
             const BvhTri t = TriAt(i);
             const float at = RayTriangle(o, d, t.a, t.e1, t.e2, tNear, tFar);
-            if (at >= 0.0) {
+            if (at >= 0.0f) {
                 if (any)
                     return at;
                 found = tFar = at;

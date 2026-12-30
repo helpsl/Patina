@@ -2,6 +2,7 @@
 
 // A material compiled: its expressions parsed, its names resolved to indices.
 
+#include <patina/bake.hpp>
 #include <patina/material.hpp>
 
 #include "expr.hpp"
@@ -62,7 +63,8 @@ struct Material::Impl {
     std::vector<Let> lets;
     int letCount = 0;
 
-    enum Channel { Albedo, Roughness, Metalness, Height, kChannels };
+    // (Extra, ExtraDepth: a film's amount and thickness, or when a growth arrives and how thick it gets)
+    enum Channel { Albedo, Roughness, Metalness, Height, Extra, ExtraDepth, kChannels };
     // A channel set (mask empty) or blended over what is below.
     struct Op {
         Channel channel;
@@ -83,6 +85,15 @@ struct Material::Impl {
     // for a pattern finer than the texels, of which one point a texel would draw noise.
     int samples = 1;
     bool hasHeight = false; // a layer sets the height: a normal map is baked
+    bool readsUnder = false; // a layer reads underAlbedo, underRoughness, underMetalness or underHeight
+    // What the Extra channels are, if anything: a clear film whose colour goes with the angle ("film": layers set "film" 0 to
+    // 1 and "filmThickness" nm), or a growth baked by itself ("arrival": layers set "arrival" 0 to 1 and "thickness" m).
+    // They go through every bake in the roughness image's R and A (the depth from least to most as 0 to 1), which a runtime
+    // detail has otherwise, and are taken out into an image of their own at the end (SplitExtra).
+    struct Extra_ {
+        enum { None, Film, Growth } what = None;
+        detail::Expr index, least, most;   // params only; index: a film's index of refraction
+    } extra;
 
     int debug[3] = {-1, -1, -1}; // lets shown as the masks
 
@@ -148,12 +159,20 @@ struct Material::Impl {
 
 namespace detail {
 
+// The Extra channels out of the roughness image into their own: R the first, G the depth from least to most.
+void SplitExtra(const Material::Impl& m, Textures& textures);
+// A number of a material's that reads only its parameters.
+float OfParams(const Expr& e, const std::vector<Val>& params);
+
 struct BuiltinMaterial {
     const char* name;
     const char* json;
 };
 extern const BuiltinMaterial kBuiltinMaterials[];
 extern const size_t kBuiltinMaterialCount;
+extern const BuiltinMaterial kBuiltinGrowths[];   // materials/library/growths (none: built without the library)
+extern const size_t kBuiltinGrowthCount;
+extern const char* const kCatalogue;   // materials/library/catalogue.json ("{}": built without the library)
 
 } // namespace detail
 

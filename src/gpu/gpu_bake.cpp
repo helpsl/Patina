@@ -1015,6 +1015,7 @@ Textures BakeWith(const std::shared_ptr<Device>& device, const PartInput& in) {
     }
     if (flags.placement && flags.placed8)
         t.placementMask = ImageFrom(r, out.placement, out.halfWidth, out.halfHeight);
+    detail::SplitExtra((in.look.material ? in.look.material : Material::Builtin("worn_paint"))->impl(), t);
     timer.lap("gpu:read");
     return t;
 }

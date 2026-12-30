@@ -73,25 +73,23 @@ int main(int argc, char** argv) {
     }
     std::printf("%s\n", reinterpret_cast<const char* (*)(unsigned)>(Proc("glGetString"))(0x1F02));
 
-    std::vector<std::array<std::string, 2>> materials;   // name, folder
-    for (uint32_t i = 0; i < patina_builtin_count(); ++i)
-        materials.push_back({patina_builtin_name(i), ""});
+    std::vector<Case> cases = BuiltinCases();
     for (const auto& f : std::filesystem::directory_iterator(PATINA_TEST_DIR))
         if (f.path().extension() == ".json")
-            materials.push_back({f.path().filename().string(), PATINA_TEST_DIR});
-    std::sort(materials.begin(), materials.end());
+            cases.push_back({f.path().filename().string(), PATINA_TEST_DIR, ""});
+    std::sort(cases.begin(), cases.end(), [](const Case& a, const Case& b) { return a.what() < b.what(); });
     if (argc > 3) {
-        std::vector<std::array<std::string, 2>> own;
-        for (size_t i = std::strtoul(argv[2], nullptr, 10); i < materials.size(); i += std::max(1ul, std::strtoul(argv[3], nullptr, 10)))
-            own.push_back(materials[i]);
-        materials = own;
+        std::vector<Case> own;
+        for (size_t i = std::strtoul(argv[2], nullptr, 10); i < cases.size(); i += std::max(1ul, std::strtoul(argv[3], nullptr, 10)))
+            own.push_back(cases[i]);
+        cases = own;
     }
     char error[300] = "";
     uint64_t baked_ = 0;
-    for (const auto& [name, dir] : materials)
+    for (const Case& c : cases)
         for (const int mode : {PATINA_POSED, PATINA_INTRINSIC, PATINA_SPLIT})
             for (const char* detail : {"false", "true"}) {
-                const std::string smart = "{\"material\": \"" + name + "\", \"texel\": 0.001, \"normals\": true, \"detail\": " + detail + "}";
+                const std::string smart = Case{c.name, "", c.more + ", \"detail\": " + detail, c.normals}.smart(), &dir = c.dir;
                 patina_use_webgl2(nullptr, nullptr, 0);
                 const Baked cpu = Bake(smart, dir, mode);
                 if (!patina_use_webgl2(Proc, error, sizeof error)) {
@@ -103,14 +101,14 @@ int main(int argc, char** argv) {
                 CHECK(cpu.baked && gl.baked && patina::gl::Bakes() == baked_);   // (not left to the CPU)
                 CHECK(patina::gl::Reads() == baked_);   // (read back once each, at the end)
                 CHECK(Same(gl, again));
-                Compare(name + ", mode " + std::to_string(mode) + ", detail " + detail, cpu, gl, 500);
+                Compare(c.what() + ", mode " + std::to_string(mode) + ", detail " + detail, cpu, gl, 400, 40);
             }
 
     // One that fails part of the way: all of it is the CPU's.
     {
-        const std::string smart = "{\"material\": \"" + materials.front()[0] + "\", \"texel\": 0.002, \"normals\": true}";
+        const std::string smart = "{\"material\": \"worn_paint\", \"texel\": 0.002, \"normals\": true}";
         patina_use_webgl2(nullptr, nullptr, 0);
-        const Baked cpu = Bake(smart, materials.front()[1], PATINA_SPLIT);
+        const Baked cpu = Bake(smart, "", PATINA_SPLIT);
         static unsigned (*status)(unsigned) = nullptr;
         static int left = 0;
         status = reinterpret_cast<unsigned (*)(unsigned)>(Proc("glCheckFramebufferStatus"));
@@ -123,7 +121,7 @@ int main(int argc, char** argv) {
         for (const int at : {0, 3, 9}) {
             left = at;
             const uint64_t before = patina::gl::Bakes();
-            CHECK(Same(cpu, Bake(smart, materials.front()[1], PATINA_SPLIT)));
+            CHECK(Same(cpu, Bake(smart, "", PATINA_SPLIT)));
             CHECK(patina::gl::Bakes() == before);
         }
     }

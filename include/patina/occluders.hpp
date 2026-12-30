@@ -38,8 +38,6 @@ public:
     const std::vector<Node>& nodes() const { return m_nodes; }
 
 private:
-    template <bool kAny>
-    float trace(const Vec3& origin, const Vec3& direction, float near, float far) const;
     std::vector<Tri> m_tris;
     std::vector<Node> m_nodes;
 };

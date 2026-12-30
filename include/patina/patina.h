@@ -1,5 +1,5 @@
 /* Patina's C interface: one part's smart-material textures, baked from its
- * mesh, for any host (a host's plugin, an FFI binding, a tool). Plain C,
+ * mesh, for any host (an engine's plugin, an FFI binding, a page, a tool). Plain C,
  * no Patina types; the C++ API (bake.hpp) is what it calls.
  *
  * A host hands over a part as the bake sees it -- its triangles split into the
@@ -32,7 +32,7 @@
 extern "C" {
 #endif
 
-#define PATINA_C_API 8u   /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split; 7: bakes at once; 8: WebGL2 */
+#define PATINA_C_API 10u  /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split; 7: bakes at once; 8: WebGL2; 9: stages; 10: the library, films, growths */
 
 /* How a part is baked (PatinaPartDesc.mode). */
 enum PatinaBakeMode {
@@ -103,7 +103,12 @@ enum PatinaImageKind {
   PATINA_VARIANT_ALBEDO = 4,   /* SPLIT: the bake with its placement (as ALBEDO, PBR, NORMAL); none if the same */
   PATINA_VARIANT_PBR = 5,
   PATINA_VARIANT_NORMAL = 6,
-  PATINA_PLACEMENT_MASK = 7    /* SPLIT: the mask's placement, grey, half the albedo's size; none if 0 everywhere */
+  PATINA_PLACEMENT_MASK = 7,   /* SPLIT: the mask's placement, grey, half the albedo's size; none if 0 everywhere */
+  PATINA_FILM = 8,             /* (C API 10) linear, none if the material has no film: R how much of it, G its thickness from
+                                * the least to the most (patina_film_look): one image for glTF's iridescenceTexture and
+                                * iridescenceThicknessTexture (KHR_materials_iridescence) */
+  PATINA_VARIANT_FILM = 9,
+  PATINA_GROWTH = 8            /* a growth baked by itself: R when it arrives, G how thick it gets, of the thickest */
 };
 
 typedef struct PatinaBaked PatinaBaked;
@@ -218,6 +223,35 @@ typedef struct PatinaMaskLook {
   double noiseMax;
 } PatinaMaskLook;
 int patina_mask_look(const char* smart, const char* materialDir, PatinaMaskLook* out);
+/* (C API 10) What a material's clear film goes with, as KHR_materials_iridescence has it: the film's index of refraction, and
+ * its thickness (nm) where PATINA_FILM's G is 0 and where it is 1. The factor is 1. 0: it has none. */
+typedef struct PatinaFilmLook {
+  double index, least, most;
+} PatinaFilmLook;
+int patina_film_look(const char* smart, const char* materialDir, PatinaFilmLook* out);
+
+/* (C API 10) Growths (frost, mould, moss...) over any material, by the smart block:
+ *   "growths": [{"growth": NAME, ...its parameters, "amount": 0 to 1}]   baked in, one over the other; NAME: a built-in's, a
+ *              .json file's in materialDir, or its definition; "amount" only to go before what the conditions make of it
+ *   "conditions": {"surfaceTemperature": C, "humidity": 0 to 1, ... "spots": [{"at": [x, y, z], "radius": m, ...}]}
+ *              (patina_growths lists them; spots in the frame the part is baked in: the part's own for INTRINSIC and SPLIT)
+ *   "growth": {"growth": NAME, ...}   bakes that growth by itself, over the material and its "growths": ALBEDO, PBR and
+ *              NORMAL are then its look at its fullest, everywhere, and PATINA_GROWTH says when it reaches each texel. So its
+ *              amount can change with no bake: with t = PATINA_GROWTH's R and a the amount (0 to 1),
+ *                cover = smoothstep(t, t + soft, a)
+ *              and albedo, roughness, metalness and normal are each mix(the part's, the growth's, cover); G * thickest is its
+ *              thickness in metres, for a host that adds shape. The part itself is a bake of its own, without "growth",
+ *              whose key knows nothing of it.
+ * This is what the last needs; 0 if the block has no "growth". */
+typedef struct PatinaGrowthLook {
+  double amount;                 /* what the conditions make of it now */
+  double soft, thickest;         /* metres */
+} PatinaGrowthLook;
+int patina_growth_look(const char* smart, const char* materialDir, PatinaGrowthLook* out);
+/* The conditions and the built-in growths, as JSON: {"conditions": [{"name", "description", "default", "least", "most"}],
+ * "growths": [definitions]}. */
+const char* patina_growths(void);
+
 /* That look's tiling noise: size x size RGBA8 (the noise in RGB, mean 0.5;
  * A 255) covering tile metres, to sample linear, repeating, in each part's
  * metres (one tile per `tile`). NULL: no noise. Free with patina_free. */
@@ -242,6 +276,10 @@ char* patina_material_graph(const char* material, const char* materialDir, char*
 /* The built-in materials. */
 uint32_t patina_builtin_count(void);
 const char* patina_builtin_name(uint32_t index);
+/* (C API 10) The built-in library's materials by kind, as JSON: {"groups": [{"name", "materials": [names]}], "materials":
+ * {name: {"ior", "scatter" (metres, for red, green and blue), "presets": {name: {"description", "params"}}}}}: a preset's
+ * params go into a smart block as they are. "{}" where Patina is built without the library (CMake's PATINA_LIBRARY). */
+const char* patina_catalogue(void);
 
 #ifdef __cplusplus
 }

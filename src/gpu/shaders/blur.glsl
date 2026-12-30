@@ -1,4 +1,4 @@
-// A texel's value the mean of those round it on the solid, nearer ones more (generators.cpp's DrawBlur), from the texels
+// A texel's value the mean of those round it on the solid, nearer ones more, from the texels
 // hashed by cell. An API has BucketFrom, BucketTo, TexelAt (where one is, and what its value is by), ValueBy, PointNormalAt.
 float Blurred(vec3 p, vec3 n, float own, float perCell, float r, uint mask) {
     const ivec3 cell = CellOf(p, perCell);
@@ -12,9 +12,9 @@ float Blurred(vec3 p, vec3 n, float own, float perCell, float r, uint mask) {
                 for (uint i = BucketFrom(b); i < to; ++i) {
                     const vec4 q = TexelAt(i);
                     const float d = Length(q.xyz - p);
-                    if (d >= r || CellOf(q.xyz, perCell) != here || Dot(PointNormalAt(i), n) <= 0.0)
+                    if (d >= r || CellOf(q.xyz, perCell) != here || Dot(PointNormalAt(i), n) <= 0.0f)
                         continue;
-                    const float w = 1.0 - Div(d, r);
+                    const float w = 1.0f - Div(d, r);
                     sum = AddedLong(sum, w * ValueBy(q.w) * kShare);
                     weight = Added(weight, int(w * kShare));
                 }

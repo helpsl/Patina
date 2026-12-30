@@ -1,0 +1,30 @@
+{
+  "name": "mould",
+  "description": "Mould and mildew: round colonies from scattered spores, each spreading until they meet, older and darker in the middle with a pale growing rim. It wants a surface damp for weeks (above a critical humidity that falls as it gets warmer, to 80 % at 20 C and up: Hukka and Viitanen), dark, still air and something to live on. It starts in creases, pores and scratches; hands rub it away. rate: 1 as slow as on painted wood.",
+  "params": {
+    "colour": [0.035, 0.042, 0.034],
+    "young": [0.33, 0.35, 0.3],
+    "size": 0.011,
+    "rate": 1,
+    "fuzz": 1,
+    "crowd": 1
+  },
+  "let": {
+    "critical": "clamp01(max(80, (1 - smooth(20, 21, airTemperature)) * (100 - 3.13 * airTemperature + 0.16 * airTemperature * airTemperature - 0.00267 * airTemperature * airTemperature * airTemperature) + 80 * smooth(20, 21, airTemperature)) / 100)",
+    "damp": "max(smooth(critical - 0.03, 1, surfaceHumidity), 0.9 * smooth(0.15, 0.6, wetness))",
+    "alive": "damp * smooth(0, 8, surfaceTemperature) * (1 - smooth(38, 48, surfaceTemperature))",
+    "still": "1 - 0.7 * smooth(0.3, 4, airflow)",
+    "dim": "1 - 0.55 * light",
+    "wander": "position + 0.0012 * (vec(noise(position, 350, 3, 31), noise(position, 350, 3, 32), noise(position, 350, 3, 33)) - 0.5)",
+    "colony": "grains(wander, $size, 34, 1.2)",
+    "shelter": "clamp01(0.55 * occlusion + 0.8 * crease)",
+    "likes": "clamp01(alive * still * dim * (0.25 + nutrient) * (0.75 + 0.8 * shelter) * (0.55 + 0.9 * noise(position, 22, 3, 35)))",
+    "out": "clamp01(colony.y / ($size * 1.35))"
+  },
+  "amount": "clamp01($rate * days / (days + 120)) * smooth(0, 1, days)",
+  "arrival": "mix(1, clamp01(0.06 + 0.62 * out * (1.35 - likes) + 0.62 * (1 - likes) - 0.12 * smooth(0.00002, 0.0002, 0 - underHeight) - 0.2 * ($crowd - 1)), smooth(0.02, 0.12, likes)) + contact",
+  "soft": "0.04",
+  "thickest": "0.0008",
+  "thickness": "$fuzz * 0.0006 * (0.35 + 0.65 * grown) * (0.6 + 0.8 * (noise(position, 2600, 2, 36) - 0.2))",
+  "look": {"albedo": "mix($young, $colour, smooth(0.03, 0.3, grown)) * (0.75 + 0.5 * noise(position, 1900, 3, 37))", "roughness": 0.97, "metalness": 0}
+}

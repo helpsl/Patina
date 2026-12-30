@@ -105,8 +105,32 @@ inline Baked Bake(const std::string& smart, const std::string& dir, int mode, co
     return out;
 }
 
+// What to bake: a material's name, where its file is, and what else its smart block says.
+struct Case {
+    std::string name, dir, more;
+    bool normals = true;
+    std::string smart() const { return "{\"material\": \"" + name + "\", \"texel\": 0.001, \"normals\": " + (normals ? "true" : "false") + more + "}"; }
+    std::string what() const { return name + more + (normals ? "" : ", no normals"); }
+};
+// Every built-in, and every growth: baked in, and by itself.
+inline std::vector<Case> BuiltinCases() {
+    std::vector<Case> out;
+    for (uint32_t i = 0; i < patina_builtin_count(); ++i)
+        out.push_back({patina_builtin_name(i), "", ""});
+    const std::string all = patina_growths();
+    for (const char* growth : {"mould", "frost", "limescale", "moss", "lichen", "dust"}) {
+        if (all.find("\"" + std::string(growth) + "\"") == std::string::npos)
+            continue;   // (built without the library)
+        const std::string one = "{\"growth\": \"" + std::string(growth) + "\", \"amount\": 0.6}";
+        out.push_back({"worn_paint", "", ", \"growths\": [" + one + "]"});
+        out.push_back({"bare_metal", "", ", \"growth\": " + one});
+        out.push_back({"bare_metal", "", ", \"growth\": " + one, false});   // (it reads the heights under it all the same)
+    }
+    return out;
+}
+
 inline bool Same(const Baked& a, const Baked& b) {
-    for (int kind = PATINA_ALBEDO; kind <= PATINA_PLACEMENT_MASK; ++kind) {
+    for (int kind = PATINA_ALBEDO; kind <= PATINA_VARIANT_FILM; ++kind) {
         const PatinaImage x = a.image(kind), y = b.image(kind);
         if (x.width != y.width || x.height != y.height || !x.rgba != !y.rgba ||
             (x.rgba && !std::equal(x.rgba, x.rgba + size_t(x.width) * x.height * 4, y.rgba)))
@@ -116,9 +140,9 @@ inline bool Same(const Baked& a, const Baked& b) {
 }
 
 // The same images, but for 1 texel in `one` that may differ by 1 of 255, and 1 in 5 of those by more (the other side of a
-// border: a grain's, a layer's).
-inline void Compare(const std::string& what, const Baked& cpu, const Baked& other, size_t one) {
-    for (int kind = PATINA_ALBEDO; kind <= PATINA_PLACEMENT_MASK; ++kind) {
+// border: a grain's, a layer's). `oneMask`: the same for the debug values, which can be lines far finer than a texel.
+inline void Compare(const std::string& what, const Baked& cpu, const Baked& other, size_t one, size_t oneMask = 0) {
+    for (int kind = PATINA_ALBEDO; kind <= PATINA_VARIANT_FILM; ++kind) {
         const PatinaImage a = cpu.image(kind), b = other.image(kind);
         CHECK(a.width == b.width && a.height == b.height && !a.rgba == !b.rgba);
         if (!a.rgba || !b.rgba || a.width != b.width || a.height != b.height)
@@ -131,9 +155,14 @@ inline void Compare(const std::string& what, const Baked& cpu, const Baked& othe
             for (int c = 0; c < 4; ++c)
                 d = std::max(d, std::abs(int(a.rgba[4 * i + c]) - int(b.rgba[4 * i + c])));
             worst = std::max(worst, d);
+            // (what no face covers is filled in flat squares, each from one value: one that differs counts once)
+            const auto as = [&](size_t j) { return std::equal(a.rgba + 4 * i, a.rgba + 4 * i + 4, a.rgba + 4 * j) && std::equal(b.rgba + 4 * i, b.rgba + 4 * i + 4, b.rgba + 4 * j); };
+            if (d > 0 && ((i % a.width && as(i - 1)) || (i >= a.width && as(i - a.width))))
+                continue;
             any += d > 0, over += d > 1;
         }
-        if (any * one > n || over * one * 5 > n) {
+        const size_t allowed = kind == PATINA_MASKS && oneMask ? oneMask : one;
+        if (any * allowed > n || over * one * 5 > n) {
             std::fprintf(stderr, "%s, image %d: %zu of %zu texels differ, %zu by more than 1, by up to %d\n", what.c_str(), kind, any, n,
                          over, worst);
             ++g_failures;

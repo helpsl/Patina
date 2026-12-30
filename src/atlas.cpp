@@ -230,7 +230,7 @@ Atlas LayOut(Mesh& mesh, const Pose& pose, float texelsPerUnit, const LayOutOpti
                 for (float r = focusRadius; d > r && band < 5; r *= 2)
                     ++band;
                 // turned away from the focus: seen, if at all, from somewhere else (the
-                // walk-round camera), or never (a liner's back, against the hull)
+                // walk-round camera), or never (a liner's back, against a wall)
                 const Vec3 n = pose.direction(tv[0]->normal) + pose.direction(tv[1]->normal) + pose.direction(tv[2]->normal);
                 if (Dot(n, *focus - c) < 0)
                     band += 2;

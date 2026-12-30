@@ -2,13 +2,12 @@
 #include "gl_bake.hpp"
 
 #include <cstring>
-#include <mutex>
 
 namespace patina::gl {
 
 namespace {
 
-std::mutex s_mutex;
+detail::Mutex s_mutex;
 std::unique_ptr<Context> s_context;
 
 void Append(std::string& out, const char* name) {
@@ -91,13 +90,13 @@ unsigned Context::program(const std::string& defines, const std::vector<Part>& v
 
 Lease::Lease() {
     s_mutex.lock();
-    if (s_context && s_context->thread == std::this_thread::get_id())
+    if (s_context && s_context->thread == detail::ThisThread())
         m_context = s_context.get();
 }
 Lease::~Lease() { s_mutex.unlock(); }
 
 std::string Use(GetProc get) {
-    std::lock_guard<std::mutex> lock(s_mutex);
+    const detail::Locked lock(s_mutex);
     s_context.reset();
     if (!get)
         return {};
@@ -121,7 +120,7 @@ std::string Use(GetProc get) {
     g->GetIntegerv(MAX_TEXTURE_SIZE, &g->maxSize);
     g->GetIntegerv(MAX_ARRAY_TEXTURE_LAYERS, &g->maxLayers);
     g->GenVertexArrays(1, &g->vertexArray);
-    g->thread = std::this_thread::get_id();
+    g->thread = detail::ThisThread();
     s_context = std::move(g);
     return {};
 }

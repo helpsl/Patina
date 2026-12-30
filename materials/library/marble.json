@@ -1,0 +1,114 @@
+{
+  "name": "marble",
+  "description": "White marble, worked back from last to first: limestone beds, some grey with carbon, folded and drawn out under heat until the beds were smears; the whole recrystallised to grains of calcite; then, cold, cracked: an older set of cracks healed grey, a shattering whose pieces shifted and were cemented, and a last few faults that cut and offset all of it. The stock's axis is across the old beds. shattered 0 to 1: from quiet statuary marble to a breccia. Polished.",
+  "stock": {"description": "the quarry block: metres"},
+  "samples": 2,
+  "params": {
+    "colour": [0.696, 0.693, 0.682],
+    "grey": [0.31, 0.325, 0.345],
+    "vein": [0.2, 0.205, 0.21],
+    "cement": [0.5, 0.48, 0.43],
+    "carbon": 1,
+    "shattered": 0.2,
+    "veins": 1,
+    "fold": 1,
+    "polish": 1,
+    "roughness": 0.1,
+    "contact": 1,
+    "edge": 1
+  },
+  "generators": [
+    {"type": "blur", "name": "broken", "source": "smooth(0.03, 0.12, crease)", "radius": 0.006}
+  ],
+  "let": {
+    "f": "0.62 * stock.x + 0.35 * stock.y + 0.7 * stock.z + 0.03 * (noise(stock, 7, 3, 1) - 0.5)",
+    "fault": "layers(f, 0.23, 0.9, 2)",
+    "p1": "stock + vec(0.7, 0.2, -0.72) * 0.05 * (rand(fault.x, 3) - 0.5) + vec(-0.2, 0.9, -0.27) * 0.04 * (rand(fault.x, 4) - 0.5)",
+    "atFault": "min(fault.y, 1 - fault.y) * fault.z",
+
+    "w": "p1 + (vec(noise(p1, 11, 4, 5), noise(p1, 11, 4, 6), noise(p1, 11, 4, 7)) - 0.5) * 0.12",
+    "piece": "grains(vec(w.x, w.y * 0.8, w.z * 1.25), 0.1, 8, 0.5)",
+    "crack": "piece.x",
+    "width": "0.03 * pow(max(0, noise(p1, 8, 4, 9) - 0.62 + 0.3 * $shattered + 0.2 * (smooth(0.5, 0.7, noise(p1, 2.2, 2, 69)) - 0.6)), 1.7)",
+    "p2": "p1 + (vec(rand(piece.z * 9973, 10), rand(piece.z * 9973, 11), rand(piece.z * 9973, 12)) - 0.5) * 0.02 * $shattered",
+
+    "v": "p2 + (vec(noise(p2, 5, 4, 13), noise(p2, 5, 4, 14), noise(p2, 5, 4, 15)) - 0.5) * 0.14",
+    "oldA": "abs(noise(vec(v.x, v.y * 0.45, v.z), 6.5, 2, 16) - 0.5)",
+    "oldB": "abs(noise(vec(v.x * 0.5, v.y, v.z), 15, 2, 17) - 0.5)",
+    "thick": "smooth(0.35, 0.75, noise(p2, 8, 3, 18))",
+    "healed": "$veins * (0.15 + 0.85 * smooth(0.4, 0.62, noise(p2, 2.6, 2, 68))) * clamp01(0.95 * (1 - smooth(0.001, 0.007 + 0.03 * thick * thick, oldA)) * (0.35 + 0.65 * thick) + 0.7 * (1 - smooth(0.002, 0.02, oldB)) * smooth(0.42, 0.65, noise(p2, 10, 2, 19)))",
+
+    "swing": "(vec(noise(p2, 1.1, 2, 60), noise(p2, 1.1, 2, 61), noise(p2, 1.1, 2, 62)) - 0.5) * 0.5",
+    "e": "p2 + swing + (vec(noise(p2, 9, 4, 41), noise(p2, 9, 4, 42), noise(p2, 9, 4, 43)) - 0.5) * 0.06",
+    "across": "dot(e, vec(0.8, -0.5, 0.33))",
+    "along": "vec(across, 0.22 * dot(e, vec(0.53, 0.85, 0)), 0.22 * dot(e, vec(-0.28, 0.17, 0.94)))",
+    "belt": "smooth(0.46, 0.68, noise(along, 5.5, 3, 63))",
+    "main": "layers(across, 0.34, 0.9, 64)",
+    "lineM": "min(main.y, 1 - main.y) * main.z",
+    "openM": "smooth(0.3, 0.6, noise(along + vec(0, 0, main.x * 0.37), 6, 3, 65))",
+    "great": "$veins * openM * (1 - smooth(0.001, 0.003 + 0.011 * openM * noise(e, 24, 3, 66), lineM))",
+    "greatHalo": "$veins * openM * (1 - smooth(0, 0.07, lineM)) * noise(along, 34, 4, 67)",
+    "setA": "layers(dot(e, vec(0.8, -0.5, 0.33)), 0.075, 0.95, 44)",
+    "setB": "layers(dot(e, vec(0.35, 0.85, -0.4)), 0.12, 0.95, 45)",
+    "lineA": "min(setA.y, 1 - setA.y) * setA.z",
+    "lineB": "min(setB.y, 1 - setB.y) * setB.z",
+    "openA": "belt * smooth(0.44, 0.68, noise(e + vec(0, 0, setA.x * 0.37), 9, 3, 46))",
+    "openB": "0.8 * belt * smooth(0.55, 0.72, noise(e + vec(0, 0, setB.x * 0.37), 9, 3, 47))",
+    "ragged": "0.0012 * noise(p2, 120, 3, 48)",
+    "tension": "$veins * max(openA * (1 - smooth(0, 0.0009 + 0.0028 * openA * openA, lineA - ragged)), openB * (1 - smooth(0, 0.0008 + 0.002 * openB * openB, lineB - ragged)))",
+    "stain": "$veins * max(openA * (1 - smooth(0, 0.016, lineA)), openB * (1 - smooth(0, 0.012, lineB))) * noise(e, 60, 3, 49)",
+
+    "bend": "0.12 * sin(8 * p2.x + 3 * noise(p2, 3, 2, 20)) + 0.05 * sin(23 * p2.x + 9 * p2.y)",
+    "d": "vec(p2.x * 0.22, p2.y * 0.3, p2.z + $fold * bend + 0.05 * (noise(p2, 6, 3, 21) - 0.5))",
+    "halo": "$veins * (1 - smooth(0, 0.11, oldA)) * thick * (0.5 + noise(d, 45, 4, 36))",
+    "bed": "layers(d.z, 0.05, 0.95, 22)",
+    "smear": "noise(d, 32, 5, 23)",
+    "sooty": "$carbon * clamp01(0.55 * smooth(0.55, 1, rand(bed.x, 24)) * smooth(0, 0.35, bed.y) * (1 - smooth(0.6, 1, bed.y)) + 0.9 * smooth(0.5, 0.78, smear)) * smooth(0.3, 0.65, noise(p2, 4, 2, 25))",
+
+    "g": "grains(stock, 0.0011, 26, 0.5)",
+    "calcite": "0.97 + 0.05 * rand(g.z * 9973, 27) + 0.05 * (noise(stock, 14, 3, 28) - 0.5)",
+    "last": "$veins * (1 - smooth(0.00015, 0.0006, atFault - 0.0004 * noise(p1, 30, 2, 29))) * smooth(0.42, 0.55, noise(stock, 6, 2, 30))",
+    "cemented": "smooth(-0.0002, 0.0003, width - crack)",
+    "rim": "cemented * (1 - smooth(0.0002, 0.0009, width - crack))",
+    "rough": "clamp01(1 - $polish + broken)",
+    "hand": "contact * $contact"
+  },
+  "layers": [
+    {
+      "name": "calcite and its smeared beds",
+      "albedo": "mix(($colour * vec(1.092, 1.0895, 1.085)), $grey, clamp01(0.7 * sooty * (0.3 + 0.7 * openM) + 0.3 * halo + 0.5 * stain + 0.75 * greatHalo)) * calcite",
+      "roughness": "$roughness + 0.025 * (rand(g.z * 9973, 31) - 0.5)",
+      "metalness": 0,
+      "height": "0"
+    },
+    {
+      "name": "old healed cracks",
+      "albedo": {"to": "$vein * (0.8 + 0.4 * noise(p2, 200, 2, 32))", "mask": "healed * 0.45"}
+    },
+    {
+      "name": "cracks opened along two directions, dark with what the water brought",
+      "albedo": {"to": "$vein * (0.55 + 0.5 * noise(p2, 300, 2, 50))", "mask": "max(tension * 0.85, great * 0.62)"}
+    },
+    {
+      "name": "the shattering's cement",
+      "albedo": {"to": "mix($cement * (0.8 + 0.4 * noise(p1, 260, 3, 33)), $vein, 0.7 * rim)", "mask": "cemented * 0.8"},
+      "roughness": {"to": "$roughness + 0.05", "mask": "cemented"}
+    },
+    {
+      "name": "the last faults",
+      "albedo": {"to": "$cement * 0.7", "mask": "last * 0.75"}
+    },
+    {
+      "name": "honed or broken",
+      "albedo": {"to": "below * 1.04 + 0.01", "mask": "rough"},
+      "roughness": {"to": 0.6, "mask": "smooth(0, 0.7, rough)"},
+      "height": {"to": "0.0006 * rand(g.z * 9973, 34) + 0.0004 * noise(stock, 240, 3, 35)", "mask": "smooth(0.6, 1, rough)"}
+    },
+    {
+      "name": "hands and edges",
+      "albedo": {"to": "below * vec(0.93, 0.9, 0.84)", "mask": "hand * 0.5"},
+      "roughness": {"to": "below + 0.06", "mask": "hand"}
+    }
+  ],
+  "debug": ["healed", "cemented", "sooty"]
+}

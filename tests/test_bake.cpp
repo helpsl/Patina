@@ -9,6 +9,7 @@
 // and nothing else.
 
 #include <patina/bake.hpp>
+#include <patina/stages.hpp>
 #include <patina/patina.h>
 
 #include <algorithm>
@@ -379,7 +380,12 @@ int main() {
         const patina::Textures t1 = patina::Bake(m1, a1, pose, look, scene, {}, {.occluders = &occluders});
         const patina::Textures t2 = patina::Bake(m2, a2, pose, look, scene, {}, {.occluders = &occluders});
         CHECK(t1.albedo.rgba == t2.albedo.rgba && t1.pbr.rgba == t2.pbr.rgba && t1.normal.rgba == t2.normal.rgba);
-        CHECK(!t1.normal.rgba.empty());
+        const std::vector<patina::Stage> stages = patina::MaterialChain::Builtin(name).stages;
+        const bool height = std::any_of(stages.begin(), stages.end(), [](const patina::Stage& s) {
+            const auto* l = std::get_if<patina::stage::Layer>(&s.does);
+            return l && !l->height.to.empty();
+        });
+        CHECK(height == !t1.normal.rgba.empty());
         if (t1.albedo.rgba != t2.albedo.rgba)
             std::fprintf(stderr, "  %s bakes differently twice\n", name.c_str());
     }

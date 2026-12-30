@@ -21,10 +21,27 @@ using vec3 = Vec3;
 inline vec2 operator+(vec2 a, vec2 b) { return {a.x + b.x, a.y + b.y}; }
 inline vec2 operator-(vec2 a, vec2 b) { return {a.x - b.x, a.y - b.y}; }
 inline vec2 operator*(vec2 a, float b) { return {a.x * b, a.y * b}; }
+struct uvec2 {
+    uint x, y;
+    uvec2(uint x, uint y) : x(x), y(y) { }
+};
+struct ivec3 {
+    int x, y, z;
+    ivec3(int x, int y, int z) : x(x), y(y), z(z) { }
+    explicit ivec3(vec3 v) : x(int(v.x)), y(int(v.y)), z(int(v.z)) { }
+    bool operator==(const ivec3&) const = default;
+};
+inline ivec3 operator+(ivec3 a, ivec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+struct vec4 {
+    vec3 xyz;
+    float w;
+};
 inline float min(float a, float b) { return std::min(a, b); }
 inline float max(float a, float b) { return std::max(a, b); }
 inline int min(int a, int b) { return std::min(a, b); }
 inline int max(int a, int b) { return std::max(a, b); }
+inline vec3 min(vec3 a, vec3 b) { return {std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)}; }
+inline vec3 max(vec3 a, vec3 b) { return {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)}; }
 inline float abs(float x) { return std::fabs(x); }
 inline float Div(float a, float b) { return a / b; }
 inline float Root(float x) { return std::sqrt(x); }
@@ -39,6 +56,7 @@ inline float uintBitsToFloat(uint x) { return std::bit_cast<float>(x); }
 #include "gpu/shaders/arithmetic.glsl"
 #include "gpu/shaders/geometry.glsl"
 #include "gpu/shaders/wide.glsl"
+#include "gpu/shaders/cells.glsl"
 #include "gpu/shaders/noise.glsl"
 #undef UNROLL
 #undef SHARED

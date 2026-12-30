@@ -42,7 +42,8 @@ struct ExprNames {
     std::vector<uint8_t> letSizes;
     bool stock = false;                   // the material has a stock: `stock` and `stockNormal` are available
     bool texel = true;                    // false: maps, lets, position and noise are not available
-    int belowSize = 0;                    // > 0: `below` (the layer's channel so far) is available
+    int belowSize = 0;                    // > 0: `below` (the layer's channel so far) is available, and underAlbedo, ...
+                                          // (every channel as the layer found it)
 };
 
 // Where it is evaluated.
@@ -56,6 +57,7 @@ struct ExprContext {
     int samples = 1;                      // so many share the texel, across (Material::Impl::samples)
     const Val* lets = nullptr;
     Val below{};
+    const Val* under = nullptr;           // the channels as the layer found them (Material::Impl::Channel)
     // The maps' values in their place, map by map (null: the maps' own): the wear split's neutral pass.
     const std::vector<float>* const* mapValues = nullptr;
 };
@@ -69,6 +71,7 @@ public:
     const std::string& text() const { return m_text; }
     // The maps and lets it reads (their indices, as compiled).
     void references(std::vector<int>& maps, std::vector<int>& lets) const;
+    bool readsUnder() const;
 
     struct Node;
     struct Program;

@@ -16,6 +16,27 @@ struct FleckDraws : TexelHooks {
 #include "gpu/shaders/flecks.glsl"
 };
 
+struct Open {
+    const std::vector<Vec3>& ways;
+    const Occluders* occluders;
+    vec3 WayAt(uint k) const { return ways[k]; }
+    bool Stopped(vec3 origin, vec3 way, float least, float most) const { return occluders && occluders->hit(origin, way, least, most); }
+#include "gpu/shaders/exposure.glsl"
+};
+
+struct Blur : SurfaceHooks {
+    const TexelGrid& grid;
+    const std::vector<float>& values;
+    std::pair<uint, uint> run{};
+    uint Bucket(ivec3 cell, uint) { return run = grid.run(cell), 0; }
+    uint BucketFrom(uint) const { return run.first; }
+    uint BucketTo(uint) const { return run.second; }
+    vec4 TexelAt(uint k) const { return {PositionOf(grid.texel(k)), values[grid.texel(k)]}; }
+    float ValueBy(float value) const { return value; }
+    vec3 PointNormalAt(uint k) const { return NormalOf(grid.texel(k)); }
+#include "gpu/shaders/blur.glsl"
+};
+
 } // namespace
 } // namespace shared
 
@@ -29,14 +50,14 @@ void DrawScratches(const SurfaceMaps& surface, const Atlas& atlas, float amount,
                    ExprContext context, std::vector<float>& out) {
     const size_t N = size_t(surface.width) * surface.height;
     // an empty surface (the atlas found no layout: W = H = 0, texel infinite) has nothing to
-    // scratch; its stroke count would be inf * 0 (a crash in the host's plugin, 2026-11-27)
+    // scratch; its stroke count would be inf * 0
     if (N == 0 || surface.chart.size() < N || atlas.charts.empty() || !std::isfinite(surface.texel))
         return;
     context.maps = &surface;
     const ScratchSet set = ScratchesOf(context.seed, amount, N, surface.texel);
     shared::Most most(N);
     ParallelBlocks(set.candidates, 4096, [&](size_t from, size_t to) {
-        shared::Scratches draw{{surface, atlas, density, context}};
+        shared::Scratches draw{{{surface}, atlas, density, context}};
         for (size_t s = from; s < to; ++s) {
             const auto k = draw.StrokeOf(static_cast<uint32_t>(s), set.stream, set.sweep);
             for (int i = 0; k.steps > 0 && i <= k.steps; ++i) {
@@ -75,21 +96,12 @@ void DrawExposure(const SurfaceMaps& surface, const Occluders* occluders, const 
     // off the surface by half a texel (at least 0.3 mm), past the facets round it
     const float lift = std::max(0.0003f, surface.texel * 0.5f);
     ParallelRows(H, [&](uint32_t y) {
+        shared::Open open{ways, occluders};
         for (uint32_t x = 0; x < W; ++x) {
             const size_t idx = size_t(y) * W + x;
             if (surface.chart[idx] < 0)
                 continue;
-            const Vec3 n = FromFloat(surface.normal[idx]), t = shared::Aside(n), b = Cross(n, t);
-            const Vec3 origin = FromFloat(surface.position[idx]) + n * lift;
-            int open = 0;
-            for (const Vec3& l : ways) {
-                const Vec3 d = aroundNormal ? t * l.x + b * l.y + n * l.z : l;
-                if (Dot(d, n) <= 0)
-                    continue; // into the surface
-                if (!occluders || !occluders->hit(origin, d, lift * 0.5f, reach))
-                    ++open;
-            }
-            out[idx] = float(open) / float(rays);
+            out[idx] = open.Openness(FromFloat(surface.position[idx]), FromFloat(surface.normal[idx]), static_cast<uint32_t>(rays), aroundNormal, lift, reach);
         }
     });
 }
@@ -110,7 +122,7 @@ void DrawFlecks(const SurfaceMaps& surface, const Atlas& atlas, float amount, co
     context.maps = &surface;
     shared::Most most(size_t(W) * H);
     ParallelRows(H, [&](uint32_t y) {
-        shared::FleckDraws draw{{surface, atlas, density, context}, most};
+        shared::FleckDraws draw{{{surface}, atlas, density, context}, most};
         for (uint32_t x = 0; x < W; ++x)
             draw.Flecks(y * W + x, context.seed, {amount, sizeMin, sizeMax, smear, direction});
     });
@@ -138,25 +150,12 @@ void DrawBlur(const SurfaceMaps& surface, const Expr& source, ExprContext contex
     const float r = std::max(radius, surface.texel * 0.75f);
     const TexelGrid grid(surface, r);
     ParallelRows(H, [&](uint32_t y) {
-        for (uint32_t x = 0; x < W; ++x) {
-            const size_t idx = size_t(y) * W + x;
-            if (surface.chart[idx] < 0 || surface.dist[idx] >= kInside)
-                continue;
-            const Vec3 p = FromFloat(surface.position[idx]), n = FromFloat(surface.normal[idx]);
-            // (whole numbers of 2^-20: the same in any order)
-            int64_t sum = 0, weight = 0;
-            grid.visit(p, [&](uint32_t j) {
-                const float d = Length(FromFloat(surface.position[j]) - p);
-                if (d >= r || Dot(FromFloat(surface.normal[j]), n) <= 0)
-                    return;
-                const float w = 1 - d / r;
-                sum += static_cast<int64_t>(w * in[j] * shared::kShare);
-                weight += static_cast<int64_t>(w * shared::kShare);
-            });
-            out[idx] = weight > 0 ? shared::Ratio(sum, weight) : in[idx];
-        }
+        shared::Blur blur{{surface}, grid, in};
+        for (uint32_t x = 0; x < W; ++x)
+            if (const uint32_t idx = y * W + x; blur.InsideFace(idx))
+                out[idx] = blur.Blurred(blur.PositionOf(idx), blur.NormalOf(idx), in[idx], grid.perCell(), r, 0);
     });
-    FillGutter(surface, {&out});
+    FillGutter(surface, out);
 }
 
 } // namespace patina::detail

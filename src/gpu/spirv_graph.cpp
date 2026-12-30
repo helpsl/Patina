@@ -108,7 +108,7 @@ public:
         ShaderText out;
         std::map<uint32_t, std::string> names;   // each value's: a variable, or a number as written
         std::map<uint32_t, uint32_t> types;
-        std::set<uint32_t> sines;   // what comes of a sine
+        std::map<uint32_t, float> sines;   // what comes of a sine, and how many times larger
         const auto number = [](float v) {
             if (!std::isfinite(v))
                 return std::format("uintBitsToFloat({}u)", std::bit_cast<uint32_t>(v));
@@ -117,8 +117,11 @@ public:
                 s += ".0";
             return v < 0 || std::signbit(v) ? "(" + s + ")" : s;
         };
+        std::map<uint32_t, float> numbers;
         for (size_t at = 0; at < m_constants.size(); at += m_constants[at] >> 16) {
             const uint32_t* w = &m_constants[at];
+            if (w[1] == m_float)
+                numbers[w[2]] = std::bit_cast<float>(w[3]);
             names[w[2]] = w[1] == m_float    ? number(std::bit_cast<float>(w[3]))
                           : w[1] == m_int    ? std::to_string(static_cast<int32_t>(w[3]))
                                              : std::format("uvec2({}u, {}u)", w[3], w[4]);
@@ -143,12 +146,19 @@ public:
             const auto between = [&](const char* sign) { return names.at(w[3]) + sign + names.at(w[4]); };
             // floor(x) of x = sin(n) * 43758.5: a random number from digits that hang on the last bits of a float, which
             // WebGL2 has no way to hold to (rand() is one it has).
-            bool sine = op == OpFunctionCall && (m_byId.at(w[3]) == "sin_" || m_byId.at(w[3]) == "cos_");
+            // (One that turns a point, or bends a line, is no such thing.)
+            const std::string called = op == OpFunctionCall ? m_byId.at(w[3]) : "";
+            float sine = called == "sin_" || called == "cos_" ? 1.0f : 0.0f;
             for (uint32_t k = op == OpFunctionCall ? 4 : op == OpExtInst ? 5 : 3; k < (op == OpCompositeExtract ? 4 : count); ++k)
-                sine = sine || sines.contains(w[k]);
-            if (sine)
-                sines.insert(w[2]);
-            if (sine && op == OpExtInst && w[4] == Floor)
+                if (const auto from = sines.find(w[k]); from != sines.end())
+                    sine = std::max(sine, from->second);
+            if (sine > 0 && op == OpFMul)
+                for (const uint32_t k : {w[3], w[4]})
+                    if (const auto by = numbers.find(k); by != numbers.end())
+                        sine *= std::max(1.0f, std::abs(by->second));
+            if (sine > 0)
+                sines[w[2]] = sine;
+            if (sine > 5000 && op == OpExtInst && w[4] == Floor)
                 throw std::runtime_error("the floor of a sine is another on each device (for a random number, use rand)");
             std::string value;
             switch (op) {
@@ -213,7 +223,7 @@ public:
     Value number(double x) { return know(Val{{static_cast<float>(x), 0, 0}, 1}, false); }
 
     // An expression's value; `below` for a layer's.
-    Value expression(const Expr& e, const std::vector<Value>& lets, const Value* below = nullptr) {
+    Value expression(const Expr& e, const std::vector<Value>& lets, const Value* below = nullptr, const Value* under = nullptr) {
         const Expr::Program* p = e.program();
         if (!p)
             throw std::runtime_error("no expression");
@@ -222,7 +232,7 @@ public:
             std::vector<Value> args;
             for (int k = 0; k < s.argCount; ++k)
                 args.push_back(slot[p->args[s.firstArg + k]]);
-            slot.push_back(step(s, args, lets, below));
+            slot.push_back(step(s, args, lets, below, under));
         }
         return slot.back();
     }
@@ -380,7 +390,7 @@ private:
         return true;
     }
 
-    Value step(const Step& s, std::vector<Value>& a, const std::vector<Value>& lets, const Value* below) {
+    Value step(const Step& s, std::vector<Value>& a, const std::vector<Value>& lets, const Value* below, const Value* under) {
         switch (s.kind) {
         case Node::Const: return number(s.value);
         case Node::Param: return m_params.at(s.index);
@@ -395,6 +405,10 @@ private:
             if (!below)
                 throw std::runtime_error("nothing below");
             return *below;
+        case Node::Under:
+            if (!under)
+                throw std::runtime_error("nothing under");
+            return under[s.index];
         case Node::Member: {
             const Value& v = a[0];
             if (v.known >= 0) {
@@ -529,7 +543,10 @@ void WriteLook(Writer& w, const Material::Impl& m, const GraphOptions& o) {
             lets[let.first] = v;
     }
 
-    Value channel[Material::Impl::kChannels] = {w.know(Val{{0, 0, 0}, 3}, false), w.number(1), w.number(0), w.number(0)};
+    Value channel[Material::Impl::kChannels] = {w.know(Val{{0, 0, 0}, 3}, false), w.number(1), w.number(0), w.number(0), w.number(0), w.number(0)};
+    const bool extra = m.extra.what != Material::Impl::Extra_::None;
+    if (extra)
+        channel[Material::Impl::ExtraDepth] = w.expression(m.extra.least, {});
     for (size_t li = 0; li < m.layers.size(); ++li) {
         if (o.masked && int(li) == m.mask.layer)
             continue;
@@ -537,14 +554,16 @@ void WriteLook(Writer& w, const Material::Impl& m, const GraphOptions& o) {
         if (o.detailed)
             for (const Material::Impl::DetailLayer& d : m.detailLayers)
                 cutLater = cutLater || d.layer == int(li);
+        Value under[4];
+        std::copy(channel, channel + 4, under);
         for (const Material::Impl::Op& op : m.layers[li].ops) {
-            if ((cutLater && op.channel != Material::Impl::Height) || (op.channel == Material::Impl::Height && !o.height))
-                continue;
+            if ((cutLater && op.channel != Material::Impl::Height) || (op.channel == Material::Impl::Height && !o.height && !m.readsUnder))
+                continue;   // (a height nobody asked for, unless a layer reads it)
             Value& below = channel[op.channel];
             const uint8_t n = op.channel == Material::Impl::Albedo ? 3 : 1;
-            const Value to = w.expression(op.to, lets, &below);
+            const Value to = w.expression(op.to, lets, &below, under);
             if (op.blend)
-                below = w.mix(below, to, w.expression(op.mask, lets, &below), n);
+                below = w.mix(below, to, w.expression(op.mask, lets, &below, under), n);
             else if (to.n == n)
                 below = to;
             else {
@@ -569,6 +588,11 @@ void WriteLook(Writer& w, const Material::Impl& m, const GraphOptions& o) {
         }
     if (o.fine)
         w.output(1, w.clamp01(w.expression(m.fine.amount, lets)));
+    if (extra) {
+        const Value least = w.expression(m.extra.least, {}), most = w.expression(m.extra.most, {});
+        w.output(1, w.clamp01(channel[Material::Impl::Extra]));
+        w.output(4, w.clamp01(w.over(w.binary(OpFSub, channel[Material::Impl::ExtraDepth], least), w.binary(OpFSub, most, least))));
+    }
     if (m.mask.on)
         w.output(6, lets[m.mask.placement]);
     for (int k = 0; k < 3; ++k)

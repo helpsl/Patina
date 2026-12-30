@@ -1,0 +1,28 @@
+{
+  "name": "stainless_heat",
+  "description": "Stainless steel beside a weld: oxide in bands that follow the heat, thickest at the weld (blue, then purple, then brown) thinning to straw and to bare steel away from it. The weld runs along the stock's axis, through its zero: stockAt moves it. reach: how far the colour goes. From general knowledge, not measured.",
+  "stock": {"at": [0, 0.004, 0], "description": "the weld: metres, its axis along it"},
+  "params": {
+    "metal": [0.6, 0.57, 0.54],
+    "roughness": 0.28,
+    "amount": 1,
+    "index": 2.6,
+    "thickest": 110,
+    "reach": 0.014,
+    "uneven": 1,
+    "brushed": 1,
+    "contact": 0.3,
+    "edge": 0.3
+  },
+  "film": {"index": "$index", "least": 0, "most": "max($thickest, 1)"},
+  "let": {
+    "rubbed": "clamp01(contact * $contact + $edge * smooth(0.35, 0.8, convex + 0.25 * (fbm(160, 3, 71) - 0.5)))",
+    "away": "sqrt(stock.x * stock.x + stock.y * stock.y)",
+    "brush": "fbm(1100, 2, 16, 0.05, 1, 1) - 0.5",
+    "heat": "pow(2.71828, 0 - pow(away / max($reach * (1 + 0.5 * $uneven * (fbm(70, 3, 17) - 0.5)), 0.0001), 1.5))"
+  },
+  "layers": [
+    {"name": "steel", "albedo": "$metal", "roughness": "$roughness * (1 + 0.5 * $brushed * brush)", "metalness": 1, "film": "$amount * smooth(0.02, 0.08, heat)", "filmThickness": "$thickest * heat"},
+    {"name": "rubbed", "film": {"to": 0, "mask": "rubbed"}}
+  ]
+}
