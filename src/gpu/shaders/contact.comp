@@ -1,0 +1,23 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define PARAMETERS ContactParameters
+#include "common.glsl"
+// How near each texel is to the marks of hands.
+REF(MarkRef, ContactMark);
+TEXELS
+void main() {
+    const uvec2 at = TexelHere();
+    if (at.x >= P.width || at.y >= P.height2)
+        return;
+    const uint idx = at.y * P.width + at.x;
+    float v = 0;
+    if (ChartOf(idx) >= 0) {
+        const vec3 p = PositionOf(idx);
+        for (uint i = 0; i < P.contactCount; ++i) {
+            const ContactMark m = MarkRef(P.contacts).v[i];
+            v += Touch(p - m.centre, m.radius, m.strength);
+        }
+        v = min(1.0, v);
+    }
+    F1(push.by.map).v[idx] = v;
+}

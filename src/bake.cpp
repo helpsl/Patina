@@ -125,9 +125,11 @@ Vec3 detail::DirectionOf(const Material::Impl::Generator& g, const BakeOptions& 
 }
 
 BranchOptions detail::BranchesOf(const Material::Impl::Generator& g, const BakeOptions& options, const ExprContext& once) {
-    return {.amount = g.amount.eval(once).v[0], .way = g.direction.empty() ? Vec3{} : Normalised(DirectionOf(g, options)),
-            .least = g.sizeMin, .most = g.sizeMax, .angle = g.angle, .width = g.width, .wander = g.meander, .spread = g.uneven, .side = g.sideways,
-            .splits = g.splits, .twigs = g.splits ? g.twigs : 0};
+    const Vec3 way = g.direction.empty() ? Vec3{} : Normalised(DirectionOf(g, options));
+    return {g.amount.eval(once).v[0],
+            {.way = way, .least = g.sizeMin, .most = g.sizeMax, .turn = g.angle * 0.017453293f, .width = g.width, .wander = g.meander,
+             .spread = g.uneven, .side = g.sideways, .jagged = g.jagged, .follow = g.follow, .splits = g.splits, .twigs = g.splits ? g.twigs : 0},
+            g.imperfections ? &*g.imperfections : nullptr, g.growth ? &*g.growth : nullptr};
 }
 
 MaskLook GetMaskLook(const Look& look) {

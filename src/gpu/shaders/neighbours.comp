@@ -1,14 +1,13 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#define PARAMETERS NeighboursParameters
 #include "common.glsl"
-// What is round each texel (neighbours.glsl). p0: the buckets' ends, p1 and p2 the points and
-// their normals by bucket, c the buckets' mask, d0 1 / cell, d1 the radius. p3: convexity; p4: concavity (0: not
-// wanted). ENCLOSURE: p3: how much is over the texel.
+// What is round each texel (neighbours.glsl): convexity and concavity. ENCLOSURE: how much is over it.
 TEXELS
-uint BucketFrom(uint b) { return BucketStart(U1(push.p0), b); }
-uint BucketTo(uint b) { return U1(push.p0).v[b]; }
-vec3 PointAt(uint i) { return F3(push.p1).v[i]; }
-vec3 PointNormalAt(uint i) { return F3(push.p2).v[i]; }
+uint BucketFrom(uint b) { return BucketStart(U1(push.by.ends), b); }
+uint BucketTo(uint b) { return U1(push.by.ends).v[b]; }
+vec3 PointAt(uint i) { return F3(push.by.points).v[i]; }
+vec3 PointNormalAt(uint i) { return F3(push.by.normals).v[i]; }
 #include "neighbours.glsl"
 void main() {
     const uvec2 at = TexelHere();
@@ -16,14 +15,14 @@ void main() {
         return;
     const uint idx = at.y * P.width + at.x;
     if (ChartOf(idx) < 0) {
-        F1(push.p3).v[idx] = 0;
-        if (push.p4 != 0UL)
-            F1(push.p4).v[idx] = 0;
+        F1(push.by.first).v[idx] = 0;
+        if (push.by.second != 0UL)
+            F1(push.by.second).v[idx] = 0;
         return;
     }
     const vec3 p = PositionOf(idx), n = NormalOf(idx);
-    const vec2 r = RoundIt(p, n, push.d0, push.d1, push.c);
-    F1(push.p3).v[idx] = r.x;
-    if (push.p4 != 0UL)
-        F1(push.p4).v[idx] = r.y;
+    const vec2 r = RoundIt(p, n, push.by.perCell, push.by.radius, push.by.mask);
+    F1(push.by.first).v[idx] = r.x;
+    if (push.by.second != 0UL)
+        F1(push.by.second).v[idx] = r.y;
 }

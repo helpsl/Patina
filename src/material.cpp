@@ -164,7 +164,11 @@ Material::Impl Build(const json::Value& given) {
             } else if (const auto* d = std::get_if<stage::Branches>(&s.does)) {
                 gen.amount = expression("amount", d->amount, false), gen.density = expression("source", d->source, true);
                 gen.sizeMin = d->shortest, gen.sizeMax = d->longest, gen.width = d->width, gen.meander = d->wander;
-                gen.angle = d->angle, gen.uneven = d->spread, gen.sideways = d->side, gen.splits = d->splits, gen.twigs = d->twigs;
+                gen.angle = d->angle, gen.uneven = d->spread, gen.sideways = d->side, gen.jagged = d->jagged, gen.splits = d->splits, gen.twigs = d->twigs;
+                if (!d->imperfections.empty())
+                    gen.imperfections = expression("imperfections", d->imperfections, true), gen.follow = d->follow;
+                if (!d->growth.empty())
+                    gen.growth = expression("growth", d->growth, true);
                 toward(d->direction);
             } else if (const auto* d = std::get_if<stage::Blur>(&s.does)) {
                 gen.density = expression("source", d->source, true), gen.radius = d->radius;

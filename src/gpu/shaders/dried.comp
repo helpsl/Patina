@@ -1,7 +1,8 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#define PARAMETERS DriedParameters
 #include "common.glsl"
-// The water counted by flow.comp (p0) as two maps, 0 to 1: p1 and p2.
+// The water counted by flow.comp as two maps, 0 to 1.
 TEXELS
 void main() {
     const uvec2 at = TexelHere();
@@ -9,5 +10,5 @@ void main() {
         return;
     const uint idx = at.y * P.width + at.x;
     for (uint k = 0; k < 2; ++k)
-        F1(k == 0 ? push.p1 : push.p2).v[idx] = Dried(U2(push.p0).v[k * P.width * P.height2 + idx]);
+        F1(k == 0 ? push.by.passed : push.by.left).v[idx] = Dried(U2(push.by.water).v[k * P.width * P.height2 + idx]);
 }

@@ -1,27 +1,26 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#define PARAMETERS ScratchParameters
 #include "common.glsl"
 #include "expr.glsl"
-// Fine scratches (scratches.glsl), into p0 (cleared): a stroke each of b candidates, each its own stream (p2), the
-// deepest over a texel kept. d0: the sweep. c: the maps with the placement neutral.
+// Fine scratches (scratches.glsl): a stroke each candidate, each its own stream, the deepest over a texel kept.
 layout(local_size_x = 16) in;
 float Density(uint idx) {
     Here(idx);
-    cNeutral = push.c != 0;
+    cNeutral = push.by.neutral != 0;
     Noises();
     return expression_();
 }
-#include "strokes.glsl"
 #include "scratches.glsl"
 void main() {
-    const uint s = gl_GlobalInvocationID.x + push.a * 16;
-    if (s >= push.b)
+    const uint s = gl_GlobalInvocationID.x + push.firstGroup * 16;
+    if (s >= push.by.count)
         return;
-    const Stroke k = StrokeOf(s, push.p2, push.d0);
+    const Stroke k = StrokeOf(s, push.by.stream, push.by.sweep);
     for (int i = 0; k.steps > 0 && i <= k.steps; ++i) {
         const int j = StrokeAt(k, i);
         if (j < 0 || ChartOf(j) != k.face)
             break;
-        atomicMax(U1(push.p0).v[j], floatBitsToUint(StrokeDepth(k, i)));
+        atomicMax(U1(push.by.deepest).v[j], floatBitsToUint(StrokeDepth(k, i)));
     }
 }

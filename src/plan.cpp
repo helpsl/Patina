@@ -28,6 +28,9 @@ BakePlan PlanOf(const Material::Impl& m, const BakeOptions& options, bool contac
         if (drawsOver) {
             std::vector<int> lets;
             g.density.references(s.reads, lets);
+            for (const auto* more : {&g.imperfections, &g.growth})
+                if (*more)
+                    (*more)->references(s.reads, lets);
             std::sort(s.reads.begin(), s.reads.end());
             s.reads.erase(std::unique(s.reads.begin(), s.reads.end()), s.reads.end());
         }

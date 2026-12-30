@@ -1,0 +1,13 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define PARAMETERS FacingParameters
+#include "common.glsl"
+// The cosine between each texel's normal and a way (geometry.glsl's Facing).
+TEXELS
+void main() {
+    const uvec2 at = TexelHere();
+    if (at.x >= P.width || at.y >= P.height2)
+        return;
+    const uint idx = at.y * P.width + at.x;
+    F1(push.by.map).v[idx] = ChartOf(idx) < 0 ? 0 : Facing(NormalOf(idx), push.by.way, push.by.side != 0);
+}

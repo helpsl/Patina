@@ -2,6 +2,7 @@
 
 // A material compiled: its expressions parsed, its names resolved to indices.
 
+#include <optional>
 #include <patina/bake.hpp>
 #include <patina/material.hpp>
 
@@ -41,8 +42,9 @@ struct Material::Impl {
         // flecks: their sizes (m) and smear; blur: its radius (m)
         float sizeMin = 0.0005f, sizeMax = 0.004f, smear = 0, radius = 0.005f;
         // branches: a stem's length (sizeMin, sizeMax, m), width, wandering (meander), and these: the angle they leave at
-        // (degrees), how unevenly stems set out, how long a branch is (of what is left), how many leave a stem, and one of those
-        float angle = 60, uneven = 0.1f, sideways = 0.5f;
+        // (degrees), how unevenly stems set out, how long a branch is (of what is left), how far they stray, how many leave a stem, and one of those
+        float angle = 60, uneven = 0.1f, sideways = 0.5f, jagged = 0.5f, follow = 0;
+        std::optional<detail::Expr> imperfections, growth;   // branches: per texel
         int splits = 6, twigs = 3;
     };
     std::vector<Generator> generators;

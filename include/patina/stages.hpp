@@ -62,10 +62,11 @@ struct Flecks {
 };
 struct Branches {   // (how early each texel is reached: 1 where a stem starts, 0 where one ends and where none goes)
     std::string source = "1", amount = "1";
+    std::string imperfections, growth;   // (not given: none, and as fast everywhere)
     Direction direction = {};   // (not given: away from the source)
     float shortest = 0.01f, longest = 0.03f, angle = 60;
     int splits = 6, twigs = 3;
-    float width = 0, wander = 0.5f, spread = 0.1f, side = 0.5f;
+    float width = 0, wander = 0.5f, spread = 0.1f, side = 0.5f, jagged = 0.5f, follow = 0.7f;
 };
 struct Blur {
     std::string source;

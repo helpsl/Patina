@@ -1,23 +1,24 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#define PARAMETERS ScanParameters
 #include "common.glsl"
-// Prefix sums, in blocks of 512. SUM: each block of p0 (a numbers) added up into p1. Else: each block of p0
-// becomes its running sum before each number, from the block's own start in p1 (0: from nothing). b: the first block / 32.
+// Prefix sums, in blocks of 512. SUM: each block added up. Else: each becomes its running sum before each number, from the
+// block's own start.
 layout(local_size_x = 32) in;
 void main() {
-    const uint block = gl_GlobalInvocationID.x + push.b * 32;
+    const uint block = gl_GlobalInvocationID.x + push.firstGroup * 32;
     const uint from = block * 512;
-    if (from >= push.a)
+    if (from >= push.by.count)
         return;
-    const uint to = min(push.a, from + 512);
-    U1 at = U1(push.p0);
+    const uint to = min(push.by.count, from + 512);
+    U1 at = U1(push.by.values);
 #ifdef SUM
     uint sum = 0;
     for (uint i = from; i < to; ++i)
         sum += at.v[i];
-    U1(push.p1).v[block] = sum;
+    U1(push.by.sums).v[block] = sum;
 #else
-    uint run = push.p1 != 0UL ? U1(push.p1).v[block] : 0;
+    uint run = push.by.sums != 0UL ? U1(push.by.sums).v[block] : 0;
     for (uint i = from; i < to; ++i) {
         const uint n = at.v[i];
         at.v[i] = run;

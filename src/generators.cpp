@@ -7,13 +7,32 @@ namespace shared {
 namespace {
 
 struct Scratches : TexelHooks {
-#include "gpu/shaders/strokes.glsl"
 #include "gpu/shaders/scratches.glsl"
 };
 
 struct Branches : TexelHooks {
-#include "gpu/shaders/strokes.glsl"
-#include "gpu/shaders/branches.glsl"
+    const Most &settled, &lines;
+    const std::vector<float> &flaws, &speeds;   // (empty: 0, and 1)
+    float Taken(uint i) const { return max(settled.at(i), lines.at(i)); }
+    float Flaw(uint i) const { return flaws.empty() ? 0 : flaws[i]; }
+    float Speed(uint i) const { return speeds.empty() ? 1 : speeds[i]; }
+#include "gpu/shaders/branch.glsl"
+#include "gpu/shaders/branch_trace.glsl"
+#include "gpu/shaders/branch_path.glsl"
+#include "gpu/shaders/branch_tree.glsl"
+#include "gpu/shaders/branch_walk.glsl"
+#include "gpu/shaders/branch_wide.glsl"
+};
+
+// (as if they started everywhere, and forked wherever they may: their lengths, which no imperfection or growth changes)
+struct BranchLengths : TexelHooks {
+    float Density(uint) const { return 1; }
+    float Flaw(uint) const { return 1; }
+    float Speed(uint) const { return 1; }
+#include "gpu/shaders/branch.glsl"
+#include "gpu/shaders/branch_trace.glsl"
+#include "gpu/shaders/branch_path.glsl"
+#include "gpu/shaders/branch_tree.glsl"
 };
 
 struct FleckDraws : TexelHooks {
@@ -77,10 +96,81 @@ void DrawScratches(const SurfaceMaps& surface, const Atlas& atlas, float amount,
     most.into(out);
 }
 
+// An expression at each texel inside its face; `gutter`: and round it.
+std::vector<float> ValuesOf(const SurfaceMaps& surface, const Expr& source, ExprContext context, bool gutter = true) {
+    const uint32_t W = surface.width, H = surface.height;
+    context.maps = &surface;
+    std::vector<float> in(size_t(W) * H, 0.0f);
+    ParallelRows(H, [&](uint32_t y) {
+        ExprContext c = context;
+        for (uint32_t x = 0; x < W; ++x) {
+            const size_t idx = size_t(y) * W + x;
+            if (surface.chart[idx] < 0 || surface.dist[idx] >= kInside)
+                continue;
+            c.index = idx;
+            c.position = FromFloat(surface.position[idx]);
+            c.normal = FromFloat(surface.normal[idx]);
+            in[idx] = source.eval(c).v[0];
+        }
+    });
+    if (gutter)
+        FillGutter(surface, in);
+    return in;
+}
+
 BranchSet BranchesOf(uint64_t seed, const BranchOptions& o, size_t texels, float texel) {
-    const int strokes = 1 + o.splits + o.splits * o.twigs;
+    const int strokes = 1 + o.kind.splits + o.kind.splits * o.kind.twigs;
     const float area = float(texels) * (texel * 100) * (texel * 100);
     return {Mix64(seed ^ 0xb4a2c), static_cast<uint32_t>(std::clamp(area * o.amount, 0.0f, 4e9f / float(strokes))), strokes};
+}
+
+std::vector<BranchRun> BranchList(const SurfaceMaps& surface, const Atlas& atlas, const BranchOptions& o, const BranchSet& set, std::vector<std::array<uint32_t, 3>>& list) {
+    const Expr none;
+    const size_t strokes = size_t(set.trees) * set.strokes;
+    std::vector<int> steps(strokes, 0);
+    shared::BranchKind kind = o.kind;
+    kind.follow = 0;   // (none is left out for want of an imperfection: that is known only once they are walked)
+    ParallelBlocks(set.trees, 256, [&](size_t from, size_t to) {
+        shared::BranchLengths of{{{surface}, atlas, none, {}}, {}};
+        for (size_t s = from; s < to; ++s) {
+            int* out = &steps[s * set.strokes];
+            const uint64_t tree = of.TreeDraws(static_cast<uint32_t>(s), set.stream);
+            const auto stem = of.StemOf(tree, kind);
+            out[0] = stem.steps;
+            for (int b = 0; stem.steps && b < kind.splits; ++b) {
+                const uint64_t own = of.SideDraws(tree, b);
+                const auto branch = of.SideOf(stem, own, b, kind.splits, kind);
+                out[1 + b] = branch.steps;
+                for (int c = 0; c < kind.twigs; ++c)
+                    out[1 + kind.splits + b * kind.twigs + c] = of.SideOf(branch, of.SideDraws(own, c), c, kind.twigs, kind).steps;
+            }
+        }
+    });
+    // By level, and in each by the power of two their steps come to.
+    const auto of = [&](size_t n) {
+        const int j = static_cast<int>(n % set.strokes);
+        return (j == 0 ? 0 : j <= o.kind.splits ? 1 : 2) * 32 + std::bit_width(static_cast<uint32_t>(steps[n]));
+    };
+    std::array<uint32_t, 97> many{};
+    for (size_t n = 0; n < strokes; ++n)
+        if (steps[n])
+            ++many[of(n) + 1];
+    std::vector<BranchRun> runs;
+    for (int b = 0; b < 96; ++b) {
+        if (many[b + 1])
+            runs.push_back({b / 32, many[b], many[b + 1], (1 << b % 32)});
+        many[b + 1] += many[b];
+    }
+    std::vector<uint32_t> place(strokes);
+    list.resize(many[96]);
+    for (size_t n = 0; n < strokes; ++n)
+        if (steps[n]) {
+            const int j = static_cast<int>(n % set.strokes);
+            const size_t tree = n - j, leaves = j <= o.kind.splits ? tree : tree + 1 + (j - 1 - o.kind.splits) / o.kind.twigs;
+            place[n] = many[of(n)]++;
+            list[place[n]] = {uint32_t(n / set.strokes), uint32_t(j), place[leaves]};   // (what it leaves is before it in the tree)
+        }
+    return runs;
 }
 
 void DrawBranches(const SurfaceMaps& surface, const Atlas& atlas, const Expr& source, ExprContext context, const BranchOptions& o,
@@ -90,22 +180,69 @@ void DrawBranches(const SurfaceMaps& surface, const Atlas& atlas, const Expr& so
         return;
     context.maps = &surface;
     const BranchSet set = BranchesOf(context.seed, o, N, surface.texel);
-    shared::Most most(N);
-    ParallelBlocks(set.trees, 256, [&](size_t from, size_t to) {
-        shared::Branches draw{{{surface}, atlas, source, context}};
-        const shared::Branches::BranchKind kind{o.way, o.least, o.most, o.angle * 0.017453293f, o.width, o.wander, o.spread, o.side, o.splits, o.twigs};
-        for (size_t s = from; s < to; ++s)
-            for (int j = 0; j < set.strokes; ++j) {
-                const auto k = draw.BranchOf(static_cast<uint32_t>(s), j, set.stream, kind);
-                if (k.line.face < 0)
-                    break;   // (no such tree)
-                const int drawn = draw.StrokeSteps(k.line), lanes = draw.BranchLanes(k, o.width);
-                for (int i = 0; i < drawn; ++i)
-                    for (int lane = -lanes; lane <= lanes; ++lane)
-                        if (const auto r = draw.BranchAt(k, i, lane, o.width); r.at >= 0)
-                            most.cover(static_cast<uint32_t>(r.at), r.early);
+    shared::Most most(N), lines(N);
+    const shared::BranchKind& kind = o.kind;
+    std::vector<int> stops(size_t(set.trees) * set.strokes);   // how many of a stroke's steps are drawn
+    const std::vector<float> flaws = o.imperfections ? ValuesOf(surface, *o.imperfections, context) : std::vector<float>(),
+                             speeds = o.growth ? ValuesOf(surface, *o.growth, context) : std::vector<float>();
+    // Each stroke of a level, walked; what it leaves is walked once for all of them.
+    const auto each = [&](int level, const auto& does) {
+        ParallelBlocks(set.trees, 64, [&](size_t from, size_t to) {
+            shared::Branches draw{{{surface}, atlas, source, context}, most, lines, flaws, speeds, {}};
+            const auto walk = [&](const auto& k) { draw.Trace(k, kind.follow, shared::kMostLegs); };
+            for (size_t s = from; s < to; ++s) {
+                int* stop = &stops[s * set.strokes];
+                const uint64_t tree = draw.TreeDraws(static_cast<uint32_t>(s), set.stream);
+                const auto stem = draw.StemOf(tree, kind);
+                if (!stem.steps)
+                    continue;
+                walk(stem);
+                if (level == 0) {
+                    does(draw, stem, stop[0], 1);
+                    continue;
+                }
+                const auto stemNodes = std::to_array(draw.cNodes);
+                for (int b = 0; b < kind.splits; ++b) {
+                    const uint64_t own = draw.SideDraws(tree, b);
+                    std::copy(stemNodes.begin(), stemNodes.end(), draw.cNodes);
+                    const auto branch = draw.SideOf(stem, own, b, kind.splits, kind);
+                    if (!branch.steps)
+                        continue;
+                    walk(branch);
+                    if (level == 1) {
+                        does(draw, branch, stop[1 + b], stop[0]);
+                        continue;
+                    }
+                    const auto branchNodes = std::to_array(draw.cNodes);
+                    for (int c = 0; stop[1 + b] && c < kind.twigs; ++c) {
+                        std::copy(branchNodes.begin(), branchNodes.end(), draw.cNodes);
+                        const auto twig = draw.SideOf(branch, draw.SideDraws(own, c), c, kind.twigs, kind);
+                        if (!twig.steps)
+                            continue;
+                        walk(twig);
+                        does(draw, twig, stop[1 + kind.splits + b * kind.twigs + c], stop[1 + b]);
+                    }
+                }
             }
-    });
+        });
+    };
+    // The stems, the branches, the twigs.
+    for (int level = 0; level < 3; ++level) {
+        lines.clear();
+        each(level, [&](auto& draw, const auto& k, int& stop, int left) {
+            stop = !level || k.from * float(k.left) < float(left) ? draw.StepsFree(k) : 0;   // (what it leaves got that far)
+            for (int i = 0; i < stop; ++i)
+                lines.cover(static_cast<uint32_t>(draw.BranchTexel(k, i)), draw.EarlyAt(k, i));
+        });
+        each(level, [&](auto& draw, const auto& k, int& stop, int) { if (stop) stop = draw.StepsTaken(k); });
+        each(level, [&](auto& draw, const auto& k, int& stop, int) {
+            const int lanes = draw.BranchLanes(k, kind.width);
+            for (int i = 0; i < stop; ++i)
+                for (int lane = -lanes; lane <= lanes; ++lane)
+                    if (const auto r = draw.BranchAt(k, i, lane, stop, kind.width); r.at >= 0)
+                        most.cover(static_cast<uint32_t>(r.at), r.early);
+        });
+    }
     most.into(out);
 }
 
@@ -170,21 +307,8 @@ void DrawFlecks(const SurfaceMaps& surface, const Atlas& atlas, float amount, co
 void DrawBlur(const SurfaceMaps& surface, const Expr& source, ExprContext context, float radius,
               std::vector<float>& out) {
     const uint32_t W = surface.width, H = surface.height;
-    const size_t N = size_t(W) * H;
     context.maps = &surface;
-    std::vector<float> in(N, 0.0f);
-    ParallelRows(H, [&](uint32_t y) {
-        ExprContext c = context;
-        for (uint32_t x = 0; x < W; ++x) {
-            const size_t idx = size_t(y) * W + x;
-            if (surface.chart[idx] < 0 || surface.dist[idx] >= kInside)
-                continue;
-            c.index = idx;
-            c.position = FromFloat(surface.position[idx]);
-            c.normal = FromFloat(surface.normal[idx]);
-            in[idx] = source.eval(c).v[0];
-        }
-    });
+    const std::vector<float> in = ValuesOf(surface, source, context, false);
     const float r = std::max(radius, surface.texel * 0.75f);
     const TexelGrid grid(surface, r);
     ParallelRows(H, [&](uint32_t y) {

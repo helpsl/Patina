@@ -1,29 +1,29 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#define PARAMETERS GutterParameters
 #include "common.glsl"
-// The texels round each chart from those beside them, a ring at a time (gutter.glsl): ring b (0: which
-// texels are set to begin with), in p0 the ring that set each and 1; the maps p1 and p2 (0: none).
+// The texels round each chart from those beside them, a ring at a time (gutter.glsl).
 TEXELS
-uint SetAt(uint i) { return U1(push.p0).v[i]; }
-vec2 ValuesAt(uint i) { return vec2(F1(push.p1).v[i], push.p2 != 0UL ? F1(push.p2).v[i] : 0); }
+uint SetAt(uint i) { return U1(push.by.rings).v[i]; }
+vec2 ValuesAt(uint i) { return vec2(F1(push.by.first).v[i], push.by.second != 0UL ? F1(push.by.second).v[i] : 0); }
 #include "gutter.glsl"
 void main() {
     const uvec2 at = TexelHere();
     if (at.x >= P.width || at.y >= P.height2)
         return;
     const uint idx = at.y * P.width + at.x;
-    U1 set = U1(push.p0);
-    if (push.b == 0) {
+    U1 set = U1(push.by.rings);
+    if (push.by.ring == 0) {
         set.v[idx] = InsideFace(idx) ? 1 : 0;
         return;
     }
     if (set.v[idx] != 0 || ChartOf(idx) < 0)
         return;
-    const vec3 v = FromBeside(idx, at, push.b);
+    const vec3 v = FromBeside(idx, at, push.by.ring);
     if (v.z > 0) {
-        F1(push.p1).v[idx] = v.x;
-        if (push.p2 != 0UL)
-            F1(push.p2).v[idx] = v.y;
-        set.v[idx] = push.b + 1;
+        F1(push.by.first).v[idx] = v.x;
+        if (push.by.second != 0UL)
+            F1(push.by.second).v[idx] = v.y;
+        set.v[idx] = push.by.ring + 1;
     }
 }

@@ -1,0 +1,20 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define PARAMETERS FillParameters
+#include "common.glsl"
+#include "first_above.glsl"
+// The texels no face covers, as 8 bits.
+TEXELS
+void main() {
+    const uvec2 at = TexelHere();
+    if (at.x >= P.width || at.y >= P.height2)
+        return;
+    const uint idx = at.y * P.width + at.x;
+    if (ChartOf(idx) >= 0)
+        return;
+    uint i;
+    vec4 v = FirstAbove(at, P.width, P.height2, U1(push.by.covers), i) ? F4(push.by.smaller).v[i] : vec4(0);
+    if (push.by.srgb != 0)
+        v.xyz = vec3(ToSrgb(v.x), ToSrgb(v.y), ToSrgb(v.z));
+    U1(push.by.bytes).v[idx] = Packed(v);
+}

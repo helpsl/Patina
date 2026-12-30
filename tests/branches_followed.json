@@ -1,0 +1,9 @@
+{"name": "branches_followed", "description": "Branches that fork at scratches and run along them, and grow by how cold it is.",
+ "stages": [
+  {"type": "scratches", "name": "scratch", "amount": 0.6},
+  {"type": "blur", "name": "flaw", "source": "smooth(0, 0.3, scratch)", "radius": 0.003},
+  {"type": "branches", "name": "both", "source": "smooth(0.012, 0, min(position.x, position.y))", "amount": 3, "length": [0.015, 0.08], "splits": 12, "twigs": 5, "imperfections": "smooth(0.05, 0.5, flaw)", "follow": 0.8, "growth": "smooth(0.12, 0.02, position.y)", "width": 0.003},
+  {"type": "branches", "name": "slow", "source": "0.5", "amount": 0.4, "growth": "0.2 + 0.8 * convex", "jagged": 1.5},
+  {"type": "branches", "name": "flawed", "source": "0.5", "amount": 0.4, "imperfections": "convex", "follow": 1, "jagged": 0, "wander": 2},
+  {"type": "layer", "name": "base", "albedo": "vec(0.2, 0.25, 0.3) + 0.5 * slow", "roughness": "0.9 - 0.5 * flawed", "metalness": 0, "height": "0.002 * both"},
+  {"type": "layer", "name": "over", "albedo": {"to": "vec(0.8, 0.8, 0.7)", "mask": "smooth(0, 0.3, both)"}}]}

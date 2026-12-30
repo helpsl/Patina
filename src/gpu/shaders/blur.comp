@@ -1,15 +1,14 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#define PARAMETERS BlurParameters
 #include "common.glsl"
-// Each texel the mean of those round it (blur.glsl), into p3.
-// p0: the buckets' ends, p1: the texels by bucket and their values, p2: their normals; c, d0, d1 as for neighbours.comp.
-// p4: the values, texel by texel.
+// Each texel the mean of those round it (blur.glsl).
 TEXELS
-uint BucketFrom(uint b) { return BucketStart(U1(push.p0), b); }
-uint BucketTo(uint b) { return U1(push.p0).v[b]; }
-vec4 TexelAt(uint i) { return F4(push.p1).v[i]; }
+uint BucketFrom(uint b) { return BucketStart(U1(push.by.ends), b); }
+uint BucketTo(uint b) { return U1(push.by.ends).v[b]; }
+vec4 TexelAt(uint i) { return F4(push.by.points).v[i]; }   // (a TexelPoint with its value)
 float ValueBy(float value) { return value; }
-vec3 PointNormalAt(uint i) { return F3(push.p2).v[i]; }
+vec3 PointNormalAt(uint i) { return F3(push.by.normals).v[i]; }
 #include "blur.glsl"
 void main() {
     const uvec2 at = TexelHere();
@@ -17,8 +16,8 @@ void main() {
         return;
     const uint idx = at.y * P.width + at.x;
     if (!InsideFace(idx)) {
-        F1(push.p3).v[idx] = 0;
+        F1(push.by.blurred).v[idx] = 0;
         return;
     }
-    F1(push.p3).v[idx] = Blurred(PositionOf(idx), NormalOf(idx), F1(push.p4).v[idx], push.d0, push.d1, push.c);
+    F1(push.by.blurred).v[idx] = Blurred(PositionOf(idx), NormalOf(idx), F1(push.by.values).v[idx], push.by.perCell, push.by.radius, push.by.mask);
 }

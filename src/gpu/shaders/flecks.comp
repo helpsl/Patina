@@ -1,22 +1,23 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#define PARAMETERS FleckParameters
 #include "common.glsl"
 #include "expr.glsl"
-// Flecks (flecks.glsl), into p0 (cleared), the most over a texel kept. p1: 7 floats: how many a square centimetre,
-// their least and most size, how far smeared, which way. c: the maps with the placement neutral.
+#include "fleck_kind.glsl"
+REF(FleckKindRef, FleckKind);
+// Flecks (flecks.glsl), the most over a texel kept.
 TEXELS
 float Density(uint idx) {
     Here(idx);
-    cNeutral = push.c != 0;
+    cNeutral = push.by.neutral != 0;
     Noises();
     return expression_();
 }
-void Cover(uint idx, float v) { atomicMax(U1(push.p0).v[idx], floatBitsToUint(v)); }
+void Cover(uint idx, float v) { atomicMax(U1(push.by.covered).v[idx], floatBitsToUint(v)); }
 #include "flecks.glsl"
 void main() {
     const uvec2 at = TexelHere();
     if (at.x >= P.width || at.y >= P.height2)
         return;
-    F1 o = F1(push.p1);
-    Flecks(at.y * P.width + at.x, P.seed, FleckKind(o.v[0], o.v[1], o.v[2], o.v[3], vec3(o.v[4], o.v[5], o.v[6])));
+    Flecks(at.y * P.width + at.x, P.seed, FleckKindRef(push.by.kind).v[0]);
 }

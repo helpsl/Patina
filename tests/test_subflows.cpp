@@ -111,12 +111,12 @@ int main() {
     }
     CHECK(!same(one, up) && !same(one, other) && !same(up, two));
 
-    // Feathers: none at 0, and at 1 all that was there at a half, and more.
-    const auto feathers = [](const char* amount) {
-        return BakeOf(R"({"name": "f", "stages": [{"type": "feathers", "name": "it", "from": "smooth(0.012, 0, position.x) * 1", "amount": )" + std::string(amount) +
+    // Dendrites: none at 0, and at 1 all that was there at a half, and more.
+    const auto dendrites = [](const char* amount) {
+        return BakeOf(R"({"name": "f", "stages": [{"type": "dendrites", "name": "it", "from": "smooth(0.012, 0, position.x) * 1", "amount": )" + std::string(amount) +
                       R"(}, {"type": "layer", "albedo": "1 * vec(0.5, 0.5, 0.5) * 1", "roughness": 0.5, "metalness": "1 * it"}]})");
     };
-    const Baked none = feathers("0"), half = feathers("0.5"), all = feathers("1");
+    const Baked none = dendrites("0"), half = dendrites("0.5"), all = dendrites("1");
     const PatinaImage a = none.image(PATINA_PBR), b = half.image(PATINA_PBR), d = all.image(PATINA_PBR);
     CHECK(a.rgba && b.rgba && d.rgba);
     size_t inNone = 0, inHalf = 0, inAll = 0, lost = 0;
@@ -125,6 +125,20 @@ int main() {
         inNone += x > 0, inHalf += y > 0, inAll += z > 0, lost += y > z;
     }
     CHECK(inNone == 0 && inHalf > 100 && inAll > inHalf && lost == 0);
+    // Less where it is warmer, or dry; none forks where there is no imperfection and they rule.
+    const auto covered = [&](const char* inputs) {
+        const Baked baked = BakeOf(R"({"name": "f", "stages": [{"type": "dendrites", "name": "it", "specks": 0, "many": 1, "from": "smooth(0.012, 0, position.x) * 1")" + std::string(inputs) +
+                                   R"(}, {"type": "layer", "albedo": "1 * vec(0.5, 0.5, 0.5) * 1", "roughness": 0.5, "metalness": "1 * it"}]})");
+        const PatinaImage image = baked.image(PATINA_PBR);
+        CHECK(image.rgba);
+        size_t many = 0;
+        for (size_t i = 0; image.rgba && i < size_t(image.width) * image.height; ++i)
+            many += image.rgba[4 * i + 2] > 0;
+        return many;
+    };
+    const size_t cold = covered(""), cool = covered(R"(, "cold": 0.4)"), warm = covered(R"(, "cold": 0)"), parched = covered(R"(, "wet": 0)");
+    const size_t sound = covered(R"(, "follow": 1)"), flawed = covered(R"(, "follow": 1, "imperfections": 1)");
+    CHECK(warm == 0 && parched == 0 && cool > 0 && cool < cold && sound < cold / 2 && flawed > sound * 2);
 
     // The same by the smart block.
     const std::string base = R"({"name": "g", "stages": [{"type": "layer", "albedo": "1 * vec(0.5, 0.5, 0.5) * 1", "roughness": 0.5}]})";

@@ -35,6 +35,11 @@ struct Most {
         const uint b = std::bit_cast<uint>(v);
         for (uint was = bits[i].load(std::memory_order_relaxed); was < b && !bits[i].compare_exchange_weak(was, b, std::memory_order_relaxed);) { }
     }
+    float at(uint i) const { return std::bit_cast<float>(bits[i].load(std::memory_order_relaxed)); }
+    void clear() {
+        for (auto& b : bits)
+            b.store(0, std::memory_order_relaxed);
+    }
     void into(std::vector<float>& out) const {
         for (size_t i = 0; i < bits.size(); ++i)
             out[i] = std::max(out[i], std::bit_cast<float>(bits[i].load(std::memory_order_relaxed)));

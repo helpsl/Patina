@@ -15,16 +15,19 @@ REF(F4, vec4);
 REF8(H4, uvec2);
 REF8(U2, uint64_t);
 REF(TriRef, TriData);
+REF(TexelPointRef, TexelPoint);
 REF8(FlagRef, FlagData);
 REF8(NoiseRef, NoiseCall);
 layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer PartRef { PartData d; };
 
-// (each dispatch's own few numbers and addresses)
+// What a dispatch is told: the part, the struct PARAMETERS stands for (part.h), and where it starts if it is one of several.
+#ifndef PARAMETERS
+#define PARAMETERS NoParameters
+#endif
 layout(push_constant, scalar) uniform Push {
     PartRef part;
-    uint64_t p0, p1, p2, p3, p4, p5;
-    float d0, d1, d2, d3;
-    uint a, b, c, d, e, f;
+    PARAMETERS by;
+    layout(offset = 92) uint firstGroup;
 } push;
 #define P push.part.d
 
@@ -74,6 +77,6 @@ float ChartAngle(int chart) { return F1(P.chartAngle).v[chart]; }
 // (points hashed by cell: `ends` has each bucket's end, its start the end of the one before)
 uint BucketStart(U1 ends, uint b) { return b == 0 ? 0 : ends.v[b - 1]; }
 
-// Texels a dispatch covers: tiles of 8 x 8 from tile row push.a.
+// Texels a dispatch covers: tiles of 8 x 8 from its first row of them.
 #define TEXELS layout(local_size_x = 8, local_size_y = 8) in;
-uvec2 TexelHere() { return uvec2(gl_GlobalInvocationID.x, gl_GlobalInvocationID.y + push.a * 8); }
+uvec2 TexelHere() { return uvec2(gl_GlobalInvocationID.x, gl_GlobalInvocationID.y + push.firstGroup * 8); }

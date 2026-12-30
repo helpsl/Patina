@@ -25,6 +25,7 @@ using namespace detail;
 namespace {
 
 using uint = uint32_t;
+using vec3 = Vec3;
 #include "shaders/part.h"
 
 constexpr double kSeconds = 20;          // a bake that takes longer is given up (one is some hundredths)
@@ -34,13 +35,22 @@ constexpr uint32_t kIndirect = 1024;     // dispatches that hang on each conditi
 constexpr uint32_t kSlices = 64;         // dispatches of one conditional pass, at most
 enum Condition { Always = -1, Reached, Differs, Placed, kConditions };   // condition.comp's
 
+// What a dispatch is told: a shader's own parameters (part.h) between the part and its first group.
 struct Push {
     uint64_t part = 0;
-    uint64_t p[6] = {};
-    float d[4] = {};
-    uint32_t u[6] = {};
+    char by[84] = {};
+    uint32_t firstGroup = 0;
 };
 static_assert(sizeof(Push) == 96);
+template <class T>
+Push With(uint64_t part, const T& parameters) {
+    static_assert(sizeof(T) <= sizeof(Push::by) && std::is_trivially_copyable_v<T>);
+    Push out;
+    out.part = part;
+    std::memcpy(out.by, &parameters, sizeof(T));
+    return out;
+}
+static_assert(sizeof(shared::BranchKind) == 14 * 4 && sizeof(shared::FleckKind) == 7 * 4 && sizeof(shared::FlowKind) == 8 * 4 && sizeof(TexelPoint) == 16);
 
 // How long each stage takes on this device, from the bakes before: what a dispatch of it may cover.
 class Pace {
@@ -176,20 +186,20 @@ public:
         bind(shader, push);
         g.vk.CmdDispatch(m_slot->commands, x, y, 1);
     }
-    // Over `count` items, 64 (or `local`) a group, in dispatches of what the stage's pace allows; u[first]: their first group.
-    void items(const std::string& stage, const Spirv& shader, Push push, uint64_t count, int first = 0, uint32_t local = 64) {
+    // Over `count` items, 64 (or `local`) a group, in dispatches of what the stage's pace allows.
+    void items(const std::string& stage, const Spirv& shader, Push push, uint64_t count, uint32_t local = 64) {
         if (dry() || !count)
             return;
         const double most = s_pace.items(stage, kFirst);
         const uint32_t groups = static_cast<uint32_t>((count + local - 1) / local);
         const uint32_t atOnce = s_pace.groups(most / local, 16);
         for (uint32_t from = 0; from < groups; from += atOnce) {
-            push.u[first] = from;
+            push.firstGroup = from;
             run(shader, push, std::min(atOnce, groups - from));
         }
         m_work.push_back({stage, m_stamps, double(count), (groups + atOnce - 1) / atOnce});
     }
-    // Over w x h texels, in rows of 8 x 8 groups; u[0]: the first row.
+    // Over w x h texels, in rows of 8 x 8 groups.
     void texels(const std::string& stage, const Spirv& shader, Push push, uint32_t w, uint32_t h, Condition when = Always, double first = kFirst) {
         if (dry() || !w || !h)
             return;
@@ -198,7 +208,7 @@ public:
         if (when != Always)
             atOnce = std::max(atOnce, (rows + kSlices - 1) / kSlices);
         for (uint32_t from = 0; from < rows; from += atOnce) {
-            push.u[0] = from;
+            push.firstGroup = from;
             const uint32_t y = std::min(atOnce, rows - from);
             if (when == Always) {
                 run(shader, push, x, y);
@@ -219,9 +229,7 @@ public:
     uint64_t indirect(Condition when) const { return m_indirect + when * kIndirect * sizeof(VkDispatchIndirectCommand); }
 
     void clear(const Spirv& shader, uint64_t part, uint64_t address, uint64_t words, uint32_t value = 0) {
-        Push push;
-        push.part = part, push.p[0] = address, push.u[0] = static_cast<uint32_t>(words), push.u[1] = value;
-        items("clear", shader, push, words, 2);
+        items("clear", shader, With(part, ClearParameters{address, static_cast<uint32_t>(words), value}), words);
     }
 
     // An acceleration structure's memory, and itself.
@@ -325,6 +333,8 @@ struct Prepared {
     Shader material;
     struct Generator {
         Shader shader;                   // its expression's
+        Shader stops, drawn;             // branches: the operations after the first (branch_tree.glsl)
+        Shader flaws, speeds;            // and what the surface is like, if it says (source.comp)
         bool placed = false, tainted = false;
         BranchOptions branches;
         float amount = 0;
@@ -415,9 +425,17 @@ Prepared Prepare(const Device& g, const PartInput& in) {
         if (gen.type == "scratches" || gen.type == "flecks")
             p.amount = gen.amount.eval(once).v[0];
         if (gen.type == "scratches" || gen.type == "flecks" || gen.type == "blur" || gen.type == "branches" || flow) {
-            const Spirv& shader = gen.type == "scratches" ? kScratches : gen.type == "flecks" ? kFlecks : gen.type == "blur" ? kSource : gen.type == "branches" ? kBranches
+            const Spirv& shader = gen.type == "scratches" ? kScratches : gen.type == "flecks" ? kFlecks : gen.type == "blur" ? kSource : gen.type == "branches" ? kBranch_lines
                                   : g.rays ? kFlow_RAYS : kFlow;
-            p.shader = written([&] { return WriteExpression(shader.code, shader.words, gen.density, out.params); });
+            const auto over = [&](const Spirv& s) { return written([&] { return WriteExpression(s.code, s.words, gen.density, out.params); }); };
+            p.shader = over(shader);
+            if (gen.type == "branches")
+            {
+                p.stops = over(kBranch_stops), p.drawn = over(kBranch_draw);
+                for (const auto& [from, to] : {std::pair{&gen.imperfections, &p.flaws}, {&gen.growth, &p.speeds}})
+                    if (*from)
+                        *to = written([&] { return WriteExpression(kSource.code, kSource.words, **from, out.params); });
+            }
         }
         if (flow && !g.atomics64)
             throw GpuError("no 64-bit atomics for the flow");
@@ -558,14 +576,8 @@ private:
         m_parts.push_back(own);
         return at;
     }
-    Push push(std::initializer_list<uint64_t> p = {}, std::initializer_list<uint32_t> u = {}, std::initializer_list<float> d = {}) const {
-        Push out;
-        out.part = part;
-        std::copy(p.begin(), p.end(), out.p);
-        std::copy(u.begin(), u.end(), out.u);
-        std::copy(d.begin(), d.end(), out.d);
-        return out;
-    }
+    template <class T>
+    Push with(const T& parameters) const { return With(part, parameters); }
     uint32_t W() const { return in.atlas.width; }
     uint32_t H() const { return in.atlas.height; }
     uint64_t N() const { return uint64_t(W()) * H(); }
@@ -577,13 +589,13 @@ private:
         while (levels.back().second > 512) {
             const uint32_t blocks = (levels.back().second + 511) / 512;
             const uint64_t sums = r.memory(uint64_t(blocks) * 4);
-            r.items(stage + " sum", kScan_SUM, push({levels.back().first, sums}, {levels.back().second}), blocks, 1, 32);
+            r.items(stage + " sum", kScan_SUM, with(ScanParameters{levels.back().first, sums, levels.back().second}), blocks, 32);
             r.barrier();
             levels.push_back({sums, blocks});
         }
         for (size_t k = levels.size(); k-- > 0;) {
             const uint32_t blocks = (levels[k].second + 511) / 512;
-            r.items(stage + " sum", kScan, push({levels[k].first, k + 1 < levels.size() ? levels[k + 1].first : 0}, {levels[k].second}), blocks, 1, 32);
+            r.items(stage + " sum", kScan, with(ScanParameters{levels[k].first, k + 1 < levels.size() ? levels[k + 1].first : 0, levels[k].second}), blocks, 32);
             r.barrier();
         }
         r.back(mark);
@@ -616,13 +628,13 @@ private:
         r.clear(kClear, part, first, triangles + 1);
         r.clear(kClear, part, out.ends, buckets);
         r.barrier();
-        Push make = push({first, points, seed, bounds, normals}, {0, bound}, {perArea});
+        const Push make = with(PointsParameters{first, points, normals, seed, bounds, perArea, bound});
         r.items(stage + " count", kPoints_COUNT, make, triangles);
         r.barrier();
         scan(stage, first, triangles + 1);
         r.items(stage + " points", kPoints, make, bound);
         r.barrier();
-        Push sort = push({out.ends, points, normals, out.points, out.normals}, {0, bound, out.mask}, {out.perCell});
+        const Push sort = with(HashParameters{out.ends, points, normals, out.points, out.normals, 0, out.perCell, bound, out.mask});
         r.items(stage + " hash", kHash_COUNT, sort, bound);
         r.barrier();
         scan(stage, out.ends, buckets);
@@ -634,27 +646,27 @@ private:
 
     // surface.cpp.
     void measure() {
-        r.items("triangles", kTris, push(), data.triCount);
+        r.items("triangles", kTris, with(NoParameters{}), data.triCount);
         r.barrier();
         const uint64_t before = r.mark();
         const uint32_t across = (W() + 15) / 16, tiles = across * ((H() + 15) / 16);
         const uint64_t ends = r.memory(uint64_t(tiles) * 4), list = r.memory(std::max<uint64_t>(1, pre.binned) * 4);
         r.clear(kClear, part, ends, tiles);
         r.barrier();
-        r.items("tiles", kBin_COUNT, push({ends, list}, {0, across}), data.triCount);
+        r.items("tiles", kBin_COUNT, with(BinParameters{ends, list, across}), data.triCount);
         r.barrier();
         scan("tiles", ends, tiles);
-        r.items("tiles", kBin, push({ends, list}, {0, across}), data.triCount);
+        r.items("tiles", kBin, with(BinParameters{ends, list, across}), data.triCount);
         r.barrier();
         r.lap("triangles");
-        r.texels("texels", kRaster, push({ends, list}, {0, across}), W(), H());
+        r.texels("texels", kRaster, with(RasterParameters{ends, list, across}), W(), H());
         r.barrier();
         r.lap("texels");
         r.back(before);
 
         const float edge = 0.0045f, broad = 0.015f;
         const auto round = [&](const Cloud& c, const Spirv& shader, const std::string& stage, float radius, uint64_t a, uint64_t b) {
-            r.texels(stage, shader, push({c.ends, c.points, c.normals, a, b}, {0, 0, c.mask}, {c.perCell, radius}), W(), H());
+            r.texels(stage, shader, with(NeighboursParameters{c.ends, c.points, c.normals, a, b, c.perCell, radius, c.mask}), W(), H());
             r.barrier();
             r.lap(stage);
             r.back(before);
@@ -668,7 +680,7 @@ private:
         const Cloud near = cloud("cloud", 0.004f, kEnclosureRadius, in.nearSeed, in.near);
         r.lap("clouds");
         round(near, kNeighbours_ENCLOSURE, "enclosure", kEnclosureRadius, data.maps[3], 0);
-        r.texels("contacts", kTexelwise_CONTACT, push({data.maps[4]}), W(), H());
+        r.texels("contacts", kContact, with(ContactParameters{data.maps[4]}), W(), H());
         r.barrier();
         r.lap("contacts");
     }
@@ -685,7 +697,7 @@ private:
         }
         const uint32_t triangles = data.triCount;
         const uint64_t soup = r.memory(uint64_t(triangles) * 36);
-        r.items("rays", kSoup, push({soup}), triangles);
+        r.items("rays", kSoup, with(SoupParameters{soup}), triangles);
         r.barrier();
         VkAccelerationStructureGeometryKHR faces{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
         faces.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
@@ -775,7 +787,7 @@ private:
                     flow(gen, p, neutral, data.neutral[p.map + 1], true);
             } else if (gen.type == "facing") {
                 const Vec3 d = Normalised(DirectionOf(gen, options));
-                r.texels("facing", kTexelwise, push({own}, {0, gen.side}, {d.x, d.y, d.z}), W(), H());
+                r.texels("facing", kFacing, with(FacingParameters{own, d, gen.side}), W(), H());
             } else if (gen.type == "exposure")
                 exposure(gen, own);
             else
@@ -791,30 +803,46 @@ private:
         const ScratchSet set = ScratchesOf(data.seed, p.amount, N(), texel);
         r.clear(kClear, part, to, N());
         r.barrier();
-        Push draw = push({to, 0, set.stream}, {0, set.candidates, neutral}, {set.sweep});
-        draw.part = partFor(p.shader);
-        r.items("scratches", spirv(p.shader), draw, set.candidates, 0, 16);
+        r.items("scratches", spirv(p.shader), With(partFor(p.shader), ScratchParameters{to, set.stream, set.sweep, set.candidates, neutral}), set.candidates, 16);
     }
     void branches(const Prepared::Generator& p, uint64_t to, bool neutral) {
         // (generators.cpp's DrawBranches)
-        const BranchOptions& o = p.branches;
-        const BranchSet set = BranchesOf(data.seed, o, N(), texel);
-        const uint64_t numbers = r.upload(std::vector<float>{o.way.x, o.way.y, o.way.z, o.least, o.most, o.angle * 0.017453293f, o.width, o.wander, o.spread, o.side,
-                                                             float(o.splits), float(o.twigs), std::bit_cast<float>(set.trees)});
+        const shared::BranchKind& kind = p.branches.kind;
+        const BranchSet set = BranchesOf(data.seed, p.branches, N(), texel);
         r.clear(kClear, part, to, N());
-        r.barrier();
-        Push draw = push({to, numbers, set.stream}, {0, set.trees * set.strokes, neutral});
-        draw.part = partFor(p.shader);
-        r.items("branches", spirv(p.shader), draw, uint64_t(set.trees) * set.strokes, 0, 16);
+        if (!set.trees)
+            return;
+        BranchParameters by{};
+        by.kind = r.upload(std::vector<shared::BranchKind>{kind}), by.stream = set.stream, by.reached = to;
+        by.steps = r.memory(uint64_t(set.trees) * set.strokes * 4), by.lines = r.memory(N() * 4);
+        by.trees = set.trees, by.neutral = neutral;
+        for (const auto& [shader, map] : {std::pair{&p.flaws, &by.flaws}, {&p.speeds, &by.speeds}})
+            if (!shader->code.empty()) {
+                *map = r.memory(N() * 4);
+                r.texels("branches' surface", spirv(*shader), With(partFor(*shader), SourceParameters{*map, neutral}), W(), H());
+                r.barrier();
+                gutter(*map, 0);
+            }
+        const uint32_t ends[4] = {0, 1, 1u + kind.splits, uint32_t(set.strokes)};   // the stems, the branches, the twigs
+        for (int level = 0; level < 3; ++level) {
+            by.first = set.trees * ends[level], by.count = set.trees * (ends[level + 1] - ends[level]);
+            if (!by.count)
+                continue;
+            r.clear(kClear, part, by.lines, N());
+            r.barrier();
+            const std::pair<const char*, const Shader*> steps[] = {{"branch lines", &p.shader}, {"branch stops", &p.stops}, {"branches", &p.drawn}};
+            for (const auto& [name, shader] : steps) {
+                r.items(name, spirv(*shader), With(partFor(p.shader), by), by.count, 16);
+                r.barrier();
+            }
+        }
     }
     void flecks(const Material::Impl::Generator& gen, const Prepared::Generator& p, uint64_t to, bool neutral, bool still) {
         const Vec3 d = still ? Vec3{} : Normalised(DirectionOf(gen, in.options));
-        const uint64_t numbers = r.upload(std::vector<float>{p.amount, gen.sizeMin, gen.sizeMax, gen.smear, d.x, d.y, d.z});
+        const uint64_t kind = r.upload(std::vector<shared::FleckKind>{{p.amount, gen.sizeMin, gen.sizeMax, gen.smear, d}});
         r.clear(kClear, part, to, N());
         r.barrier();
-        Push draw = push({to, numbers}, {0, 0, neutral});
-        draw.part = partFor(p.shader);
-        r.texels("flecks", spirv(p.shader), draw, W(), H());
+        r.texels("flecks", spirv(p.shader), With(partFor(p.shader), FleckParameters{to, kind, neutral}), W(), H());
     }
     // The texels inside their faces in buckets, with a value each (0: their numbers).
     Cloud texelGrid(float radius, uint64_t values, bool normals) {
@@ -824,11 +852,11 @@ private:
         out.mask = buckets - 1;
         out.perCell = shared::PerCell(radius);
         out.ends = r.memory(uint64_t(buckets) * 4);
-        out.points = r.memory(N() * 16);
+        out.points = r.memory(N() * sizeof(TexelPoint));
         out.normals = normals ? r.memory(N() * 12) : 0;
         r.clear(kClear, part, out.ends, buckets);
         r.barrier();
-        const Push sort = push({out.ends, data.position, data.normal, out.points, out.normals, values}, {0, n, out.mask}, {out.perCell});
+        const Push sort = with(HashParameters{out.ends, data.position, data.normal, out.points, out.normals, values, out.perCell, n, out.mask});
         r.items("grid", kHash_COUNT_TEXELS, sort, n);
         r.barrier();
         scan("grid", out.ends, buckets);
@@ -839,14 +867,12 @@ private:
     void blur(const Material::Impl::Generator& gen, const Prepared::Generator& p, uint64_t to, bool neutral) {
         const uint64_t mark = r.mark();
         const uint64_t values = r.memory(N() * 4);
-        Push source = push({values}, {0, 0, neutral});
-        source.part = partFor(p.shader);
-        r.texels("blur source " + pre.m.name, spirv(p.shader), source, W(), H());
+        r.texels("blur source " + pre.m.name, spirv(p.shader), With(partFor(p.shader), SourceParameters{values, neutral}), W(), H());
         r.barrier();
         const float radius = std::max(gen.radius, texel * 0.75f);
         const Cloud grid = texelGrid(radius, values, true);
         r.lap("blur grid");
-        r.texels(std::format("blur {:.4f}", radius / texel), kBlur, push({grid.ends, grid.points, grid.normals, to, values}, {0, 0, grid.mask}, {grid.perCell, radius}),
+        r.texels(std::format("blur {:.4f}", radius / texel), kBlur, with(BlurParameters{grid.ends, grid.points, grid.normals, values, to, grid.perCell, radius, grid.mask}),
                  W(), H());
         r.barrier();
         gutter(to, 0);
@@ -856,7 +882,7 @@ private:
         const uint64_t mark = r.mark();
         const uint64_t set = r.memory(N() * 4);
         for (uint32_t ring = 0; ring <= uint32_t(kGutter) + 1; ++ring) {
-            r.texels("gutter", kGutterFill, push({set, a, b}, {0, ring}), W(), H());
+            r.texels("gutter", kGutterFill, with(GutterParameters{set, a, b, ring}), W(), H());
             r.barrier();
         }
         r.back(mark);
@@ -866,7 +892,7 @@ private:
         const bool round = gen.direction == "normal";
         const float lift = std::max(0.0003f, texel * 0.5f);
         r.texels(std::format("exposure {}", gen.rays), g.rays && rayScene ? kExposure_RAYS : kExposure,
-                 push({to, rayScene, r.upload(RaysOf(direction, round, gen.cone, gen.rays)), rayTris}, {0, static_cast<uint32_t>(gen.rays), round}, {lift, gen.reach}), W(), H(), Always, 65536);
+                 with(ExposureParameters{to, rayScene, rayTris, r.upload(RaysOf(direction, round, gen.cone, gen.rays)), lift, gen.reach, static_cast<uint32_t>(gen.rays), round}), W(), H(), Always, 65536);
     }
     void flow(const Material::Impl::Generator& gen, const Prepared::Generator& p, uint64_t wet, uint64_t deposit, bool neutral) {
         const uint64_t mark = r.mark();
@@ -876,12 +902,11 @@ private:
         const uint64_t water = r.memory(N() * 16);
         r.clear(kClear, part, water, N() * 4);
         r.barrier();
-        const uint64_t numbers = r.upload(std::vector<float>{up.x, up.y, up.z, gen.seeds, gen.length, reach.trail, reach.pool, gen.meander, grid.perCell});
-        Push run = push({numbers, grid.ends, grid.points, water, rayScene, rayTris}, {0, grid.mask, neutral});
-        run.part = partFor(p.shader);
+        const uint64_t kind = r.upload(std::vector<shared::FlowKind>{{up, gen.seeds, gen.length, reach.trail, reach.pool, gen.meander}});
+        const Push run = With(partFor(p.shader), FlowParameters{kind, grid.ends, grid.points, water, rayScene, rayTris, grid.perCell, grid.mask, neutral});
         r.texels("flow " + pre.m.name, spirv(p.shader), run, W(), H(), Always, 16384);
         r.barrier();
-        r.texels("dried", kDried, push({water, wet, deposit}), W(), H());
+        r.texels("dried", kDried, with(DriedParameters{water, wet, deposit}), W(), H());
         r.barrier();
         gutter(wet, deposit);
         r.back(mark);
@@ -902,8 +927,7 @@ private:
             if (m.mask.on)
                 data.placement = r.memory(N * 4);
         }
-        Push draw = push();
-        draw.part = partFor(pre.material);
+        const Push draw = With(partFor(pre.material), NoParameters{});
         r.texels(std::format("material {} {}{}{}", m.name, pre.graph.detailed, pre.graph.fine, pre.graph.masked), spirv(pre.material), draw, W(), H(), Always, 65536);
         r.barrier();
         r.lap("material");
@@ -915,15 +939,15 @@ private:
         const uint64_t covers = r.memory(smaller * 4), pyramid = r.memory(smaller * 16);
         bool first = true;
         const auto fill = [&](uint64_t image, const Recording::Out& to, bool srgb, Condition when) {
-            down(image, 0, W(), H(), pyramid, covers, first, when);
+            down(image, false, 0, W(), H(), pyramid, covers, first, when);
             first = false;
-            r.texels("fill", kFinish, push({pyramid, covers, to.address}, {0, srgb, W(), H()}), W(), H(), when);
+            r.texels("fill", kFill, with(FillParameters{pyramid, covers, to.address, srgb}), W(), H(), when);
             r.barrier();
         };
         fill(data.albedo16, out.albedo, true, Always);
         fill(data.rough16, out.rough, false, Always);
         const auto normals = [&](uint64_t height, const Recording::Out& to, uint64_t compare, Condition when) {
-            r.texels("normals", kNormal, push({height, to.address, normal16, compare}), W(), H(), when);
+            r.texels("normals", kNormal, with(NormalParameters{height, to.address, normal16, compare}), W(), H(), when);
             r.barrier();
         };
         if (pre.hasHeight) {
@@ -933,7 +957,7 @@ private:
         r.lap("fill");
         if (pre.split) {
             const auto when = [&](Condition c) {
-                r.run(kCondition, push({r.indirect(c)}, {static_cast<uint32_t>(c), kIndirect}), 1);
+                r.run(kCondition, with(ConditionParameters{r.indirect(c), static_cast<uint32_t>(c), kIndirect}), 1);
                 r.barrier();
             };
             if (pre.hasHeight) {
@@ -949,27 +973,28 @@ private:
             if (m.mask.on) {
                 when(Placed);
                 const uint32_t w = out.halfWidth, h = out.halfHeight;
-                const uint64_t half = r.memory(uint64_t(w) * h * 16), charts = r.memory(uint64_t(w) * h * 4), set = r.memory(uint64_t(w) * h * 4);
-                r.texels("half", kHalfmask_MEAN, push({half, charts, set}), w, h, Placed);
+                const uint64_t half = r.memory(uint64_t(w) * h * 4), charts = r.memory(uint64_t(w) * h * 4), set = r.memory(uint64_t(w) * h * 4);
+                r.texels("half", kHalf_mean, with(HalfParameters{half, charts, set, 0}), w, h, Placed);
                 r.barrier();
                 for (uint32_t round = 1; round <= 8; ++round) {
-                    r.texels("half", kHalfmask, push({half, charts, set}, {0, round}), w, h, Placed);
+                    r.texels("half", kHalf_spread, with(HalfParameters{half, charts, set, round}), w, h, Placed);
                     r.barrier();
                 }
-                down(half, set, w, h, pyramid, covers, true, Placed);
-                r.texels("fill", kFinish_HALF, push({pyramid, covers, out.placement.address, half, set}, {0, 0, w, h}), w, h, Placed);
+                down(half, true, set, w, h, pyramid, covers, true, Placed);
+                r.texels("fill", kHalf_bytes, with(HalfBytesParameters{half, set, pyramid, covers, out.placement.address, w, h}), w, h, Placed);
                 r.barrier();
                 r.lap("placement mask");
             }
         }
     }
-    // An image's smaller ones, one after the other: which texels of them are covered too, if `marks`.
-    void down(uint64_t image, uint64_t set, uint32_t w, uint32_t h, uint64_t pyramid, uint64_t covers, bool marks, Condition when) {
+    // An image's smaller ones, one after the other: which texels of them are covered too, if `marks`. `one`: of a number a texel, else of
+    // four halves (and what is smaller of four floats, so nothing is lost on the way).
+    void down(uint64_t image, bool one, uint64_t set, uint32_t w, uint32_t h, uint64_t pyramid, uint64_t covers, bool marks, Condition when) {
         bool top = true;
         uint64_t from = image, fromSet = set, at = 0;
         while (w > 1 || h > 1) {
-            const uint64_t to = pyramid + at * 16, toSet = covers + at * 4;
-            r.texels("smaller", top && !set ? kPyramid_FROM16 : kPyramid, push({from, to, fromSet, marks ? toSet : 0}, {0, w, h}), (w + 1) / 2, (h + 1) / 2, when);
+            const uint64_t to = pyramid + at * (one ? 4 : 16), toSet = covers + at * 4;
+            r.texels("smaller", one ? kPyramid_ONE : top ? kPyramid_HALVES : kPyramid, with(PyramidParameters{from, to, fromSet, marks ? toSet : 0, w, h}), (w + 1) / 2, (h + 1) / 2, when);
             r.barrier();
             w = (w + 1) / 2, h = (h + 1) / 2;
             at += uint64_t(w) * h;

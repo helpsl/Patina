@@ -4,6 +4,7 @@
 // its own the material's expressions then read.
 
 #include "expr.hpp"
+#include "shared_shaders.hpp"
 #include "surface.hpp"
 
 #include <patina/occluders.hpp>
@@ -18,7 +19,7 @@ struct ScratchSet {
 };
 ScratchSet ScratchesOf(uint64_t seed, float amount, size_t texels, float texel);
 
-// How a stage's branches grow (branches.glsl's BranchKind), and how many trees there are to draw, each of so many strokes.
+// How a stage's branches grow (branch_kind.glsl), and how many trees there are to draw, each of so many strokes.
 struct BranchSet {
     uint64_t stream;
     uint32_t trees;
@@ -26,13 +27,18 @@ struct BranchSet {
 };
 struct BranchOptions {
     float amount = 1;                      // stems a square centimetre where the source is 1
-    Vec3 way;                              // none: away from the source
-    float least = 0.01f, most = 0.03f;     // metres
-    float angle = 60;                      // degrees
-    float width = 0, wander = 0.5f, spread = 0.1f, side = 0.5f;
-    int splits = 6, twigs = 3;
+    shared::BranchKind kind;
+    const Expr *imperfections = nullptr, *growth = nullptr;   // per texel (none: sound; as fast everywhere)
 };
 BranchSet BranchesOf(uint64_t seed, const BranchOptions& o, size_t texels, float texel);
+// For who draws them by the point (WebGL2): the strokes there may be, those of about a length together, their tree's number,
+// their own in it and where in the list what they leave is.
+struct BranchRun {
+    int level;                // 0 the stems, 1 the branches, 2 the twigs
+    uint32_t first, count;
+    int steps;                // none has more
+};
+std::vector<BranchRun> BranchList(const SurfaceMaps& surface, const Atlas& atlas, const BranchOptions& o, const BranchSet& set, std::vector<std::array<uint32_t, 3>>& list);
 // Stems that start where `source` (0..1, per texel) says and branch, each on its own face: how early each texel is reached,
 // 1 at a start to 0 at an end, 0 where none goes.
 void DrawBranches(const SurfaceMaps& surface, const Atlas& atlas, const Expr& source, ExprContext context, const BranchOptions& o,

@@ -1,0 +1,22 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define PARAMETERS HalfBytesParameters
+#include "common.glsl"
+#include "first_above.glsl"
+// The placement at half the texels as 8 bits: those covered, and the rest filled.
+TEXELS
+void main() {
+    const uvec2 at = TexelHere();
+    if (at.x >= push.by.width || at.y >= push.by.height)
+        return;
+    const uint idx = at.y * push.by.width + at.x;
+    uint i;
+    vec4 v = vec4(0);
+    if (U1(push.by.rings).v[idx] != 0)
+        v = vec4(vec3(F1(push.by.image).v[idx]), 1);
+    else if (FirstAbove(at, push.by.width, push.by.height, U1(push.by.covers), i))
+        v = vec4(vec3(F1(push.by.smaller).v[i]), 1);
+    U1(push.by.bytes).v[idx] = Packed(v);
+    if (Byte(v.x) != 0 && FlagRef(P.flags).v[0].placed8 == 0)
+        atomicOr(FlagRef(P.flags).v[0].placed8, 1);
+}

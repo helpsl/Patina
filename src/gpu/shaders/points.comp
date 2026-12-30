@@ -1,30 +1,30 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#define PARAMETERS PointsParameters
 #include "common.glsl"
-// Points over the part's triangles, the CPU's (pointcloud.cpp): p2 the stream's seed, d0 the points a square metre,
-// p3 the box they are kept in (6 floats). COUNT: how many each triangle has, into p0. Else point by point: p0 has
-// each triangle's first (the total after the last), into p1 (position) and p4 (normal); left out ones at 1e30.
+// Points over the part's triangles, the CPU's (pointcloud.cpp). COUNT: how many each triangle has. Else point by point; left
+// out ones at 1e30.
 layout(local_size_x = 64) in;
 vec3 Corner(TriData q, int k) { return vec3(q.p[3 * k], q.p[3 * k + 1], q.p[3 * k + 2]); }
 vec3 Bend(TriData q, int k) { return vec3(q.n[3 * k], q.n[3 * k + 1], q.n[3 * k + 2]); }
 void main() {
-    F1 box = F1(push.p3);
+    F1 box = F1(push.by.box);
     const vec3 lo = vec3(box.v[0], box.v[1], box.v[2]), hi = vec3(box.v[3], box.v[4], box.v[5]);
 #ifdef COUNT
-    const uint i = gl_GlobalInvocationID.x + push.a * 64;
+    const uint i = gl_GlobalInvocationID.x + push.firstGroup * 64;
     if (i >= P.triCount)
         return;
     const TriData q = TriRef(P.tris).v[i];
     const vec3 a = Corner(q, 0), b = Corner(q, 1), c = Corner(q, 2);
     const bool out_ = any(lessThan(max(max(a, b), c), lo)) || any(greaterThan(min(min(a, b), c), hi));
-    U1(push.p0).v[i] = out_ ? 0 : PointsOver(AreaOf(a, b, c), push.d0, PointsSeed(push.p2, 3 * i));
+    U1(push.by.first).v[i] = out_ ? 0 : PointsOver(AreaOf(a, b, c), push.by.perArea, PointsSeed(push.by.stream, 3 * i));
 #else
-    const uint k = gl_GlobalInvocationID.x + push.a * 64;
-    U1 first = U1(push.p0);
-    if (k >= push.b)
+    const uint k = gl_GlobalInvocationID.x + push.firstGroup * 64;
+    U1 first = U1(push.by.first);
+    if (k >= push.by.count)
         return;
     if (k >= first.v[P.triCount]) {
-        F3(push.p1).v[k] = vec3(1e30);
+        F3(push.by.points).v[k] = vec3(1e30);
         return;
     }
     // the last triangle that starts at or before k
@@ -35,10 +35,10 @@ void main() {
         else high = mid;
     }
     const TriData q = TriRef(P.tris).v[low];
-    const vec3 weights = PointOver(PointsSeed(push.p2, 3 * low), k - first.v[low]);
+    const vec3 weights = PointOver(PointsSeed(push.by.stream, 3 * low), k - first.v[low]);
     const vec3 p = Between(Corner(q, 0), Corner(q, 1), Corner(q, 2), weights);
     const bool kept = !(any(lessThan(p, lo)) || any(greaterThan(p, hi)));
-    F3(push.p1).v[k] = kept ? p : vec3(1e30);
-    F3(push.p4).v[k] = Normalised(Between(Bend(q, 0), Bend(q, 1), Bend(q, 2), weights));
+    F3(push.by.points).v[k] = kept ? p : vec3(1e30);
+    F3(push.by.normals).v[k] = Normalised(Between(Bend(q, 0), Bend(q, 1), Bend(q, 2), weights));
 #endif
 }

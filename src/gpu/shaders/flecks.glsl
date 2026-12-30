@@ -1,11 +1,6 @@
 // The flecks that start on a texel, one text for C++ (generators.cpp) and Vulkan (flecks.comp), over what each has of
 // the texels: AtlasWidth, AtlasHeight, TexelSize, ChartOf, InsideFace, ChartScale, PositionOf, NormalOf, Density, and
 // Cover, which keeps the most over a texel.
-struct FleckKind {
-    float amount, sizeMin, sizeMax;   // a square centimetre; metres across
-    float smear;                      // drawn out so many times, along
-    vec3 way;                         // (scene space)
-};
 
 // A disc of radius r (texels), or an ellipse drawn out along `way` from its start at (x, y); clipped to its chart.
 void Disc(int chart, float x, float y, float r, vec2 way, float stretch) {

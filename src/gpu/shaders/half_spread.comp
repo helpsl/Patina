@@ -1,0 +1,33 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define PARAMETERS HalfParameters
+#include "common.glsl"
+// A ring of the half texels not yet set, from their neighbours of the same chart.
+TEXELS
+void main() {
+    const uint W = max(1u, P.width / 2), H = max(1u, P.height2 / 2);
+    const uvec2 at = TexelHere();
+    if (at.x >= W || at.y >= H)
+        return;
+    const uint idx = at.y * W + at.x;
+    F1 image = F1(push.by.image);
+    I1 charts = I1(push.by.charts);
+    U1 set = U1(push.by.rings);
+    if (set.v[idx] != 0 || charts.v[idx] < 0)
+        return;
+    float sum = 0, n = 0;
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx) {
+            const ivec2 q = ivec2(at) + ivec2(dx, dy);
+            if (q.x < 0 || q.y < 0 || q.x >= int(W) || q.y >= int(H))
+                continue;
+            const uint j = uint(q.y) * W + uint(q.x);
+            const uint when = set.v[j];
+            if (when != 0 && when <= push.by.ring && charts.v[j] == charts.v[idx])
+                sum += image.v[j], n += 1;
+        }
+    if (n > 0) {
+        image.v[idx] = sum / n;
+        set.v[idx] = push.by.ring + 1;
+    }
+}

@@ -1,0 +1,21 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "branch_here.glsl"
+// How many steps each stroke has where nothing is in its way, and its line: the earliest over a texel kept.
+void main() {
+    if (Number() >= push.by.count)
+        return;
+    const uint n = push.by.first + Number(), tree = n % push.by.trees;
+    const int j = int(n / push.by.trees);
+    const BranchKind kind = Kind();
+    const Branch k = BranchOf(tree, j, push.by.stream, kind);
+    U1 steps = U1(push.by.steps);
+    int free = 0;
+    if (k.steps > 0 && (j == 0 || k.from * float(k.left) < float(steps.v[tree + push.by.trees * LeavesOf(j, kind)]))) {   // (what it leaves got that far)
+        Trace(k, kind.follow, kMostLegs);
+        free = StepsFree(k);
+    }
+    steps.v[n] = free;
+    for (int i = 0; i < free; ++i)
+        atomicMax(U1(push.by.lines).v[BranchTexel(k, i)], floatBitsToUint(EarlyAt(k, i)));
+}

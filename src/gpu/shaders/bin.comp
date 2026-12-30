@@ -1,11 +1,11 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#define PARAMETERS BinParameters
 #include "common.glsl"
-// The triangles that reach each tile of 16 x 16 texels. COUNT: how many (p0, a tile's); else each into its
-// tile's run in p1, p0 moving from the run's start to its end. b: tiles across.
+// The triangles that reach each tile of 16 x 16 texels. COUNT: how many; else each into its tile's run in the list.
 layout(local_size_x = 64) in;
 void main() {
-    const uint i = gl_GlobalInvocationID.x + push.a * 64;
+    const uint i = gl_GlobalInvocationID.x + push.firstGroup * 64;
     if (i >= P.triCount)
         return;
     TriRef tris = TriRef(P.tris);
@@ -14,9 +14,9 @@ void main() {
         return;
     for (int y = y0 / 16; y <= y1 / 16; ++y)
         for (int x = x0 / 16; x <= x1 / 16; ++x) {
-            const uint at = atomicAdd(U1(push.p0).v[uint(y) * push.b + uint(x)], 1);
+            const uint at = atomicAdd(U1(push.by.ends).v[uint(y) * push.by.across + uint(x)], 1);
 #ifndef COUNT
-            U1(push.p1).v[at] = i;
+            U1(push.by.list).v[at] = i;
 #endif
         }
 }

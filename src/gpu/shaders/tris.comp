@@ -4,7 +4,7 @@
 // Each triangle posed, and in texels: what surface.cpp works out for each before its texels.
 layout(local_size_x = 64) in;
 void main() {
-    const uint i = gl_GlobalInvocationID.x + push.a * 64;
+    const uint i = gl_GlobalInvocationID.x + push.firstGroup * 64;
     if (i >= P.triCount)
         return;
     TriData q;

@@ -1,6 +1,6 @@
 // The graphics card's bakes against the CPU's, for every built-in material in each mode; the same bytes each time, alone
 // or several at once; and each way it can fail leaves the part to the CPU. 77: no device to test.
-//   patina_gpu_tests [gpu-bvh] [folder of materials]
+//   patina_gpu_tests [gpu-bvh] [folder of materials] [share shares]   (a share: some of the materials; the first has the rest)
 
 #include "baked_part.hpp"
 #include "gpu/gpu.hpp"
@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -23,8 +24,14 @@ namespace {
 
 int main(int argc, char** argv) {
     std::string device = "gpu", folder;
-    for (int i = 1; i < argc; ++i)
+    size_t share = 0, shares = 1;
+    for (int i = 1; i < argc; ++i) {
+        if (i + 1 < argc && std::isdigit(static_cast<unsigned char>(argv[i][0]))) {
+            share = std::strtoul(argv[i], nullptr, 10), shares = std::max(1ul, std::strtoul(argv[i + 1], nullptr, 10));
+            break;
+        }
         (std::string(argv[i]) == "gpu-bvh" ? device : folder) = argv[i];
+    }
     Use(device.c_str());
     if (patina_bakes_at_once() < 2) {
         std::printf("No device to bake on: skipped\n");
@@ -37,11 +44,15 @@ int main(int argc, char** argv) {
             for (const auto& f : std::filesystem::directory_iterator(dir))
                 if (f.path().extension() == ".json")
                     cases.push_back({f.path().filename().string(), dir, ""});
+    std::sort(cases.begin(), cases.end(), [](const Case& a, const Case& b) { return a.what() < b.what(); });
+    std::vector<Case> own;
+    for (size_t i = share; i < cases.size(); i += shares)
+        own.push_back(cases[i]);
     const auto smart = [](const std::string& material) { return Case{material, "", ""}.smart(); };
     // (the same bytes, but where a ray grazes a side: the device's own say which side it is on)
     const size_t kOne = device == "gpu-bvh" ? size_t(1) << 40 : 50000;
     size_t compared = 0;
-    for (const Case& c : cases)
+    for (const Case& c : own)
         for (const int mode : {PATINA_POSED, PATINA_INTRINSIC, PATINA_SPLIT}) {
             Use("cpu");
             const Baked cpu = Bake(c.smart(), c.dir, mode);
@@ -59,6 +70,10 @@ int main(int argc, char** argv) {
             Compare(c.what() + ", mode " + std::to_string(mode), cpu, gpu, kOne);
             ++compared;
         }
+    if (share) {
+        std::printf(g_failures ? "" : "All %zu bakes agree (share %zu of %zu)\n", compared, share, shares);
+        return g_failures ? 1 : 0;
+    }
     // Turned, scaled and far out, on long thin triangles: every product rounded.
     const Part pipe(48, 0.03f, 0.25f);
     for (const double far : {0.0, 40.0, 500.0}) {

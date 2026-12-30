@@ -1,25 +1,31 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#define PARAMETERS PyramidParameters
 #include "common.glsl"
-// An image half the size each way: smaller.glsl. b x c: the source's
-// size; p0: it (FROM16: half4), p1: the smaller. p2: which of the source is covered (0: where there is a chart),
-// p3: which of the smaller (0: written already).
+// An image half the size each way (smaller.glsl). HALVES: from four halves a texel; ONE: of one number a texel.
 TEXELS
-bool CoveredAt(uint i) { return push.p2 == 0UL ? ChartOf(i) >= 0 : U1(push.p2).v[i] != 0; }
-#ifdef FROM16
-vec4 SourceAt(uint i) { return UnpackHalf(H4(push.p0).v[i]); }
+bool CoveredAt(uint i) { return push.by.covers == 0UL ? ChartOf(i) >= 0 : U1(push.by.covers).v[i] != 0; }
+#if defined(HALVES)
+vec4 SourceAt(uint i) { return UnpackHalf(H4(push.by.source).v[i]); }
+#elif defined(ONE)
+vec4 SourceAt(uint i) { return vec4(F1(push.by.source).v[i], 0, 0, 0); }
 #else
-vec4 SourceAt(uint i) { return F4(push.p0).v[i]; }
+vec4 SourceAt(uint i) { return F4(push.by.source).v[i]; }
 #endif
 #include "smaller.glsl"
 void main() {
-    const uint w = (push.b + 1) / 2, h = (push.c + 1) / 2;
+    const uint w = (push.by.width + 1) / 2, h = (push.by.height + 1) / 2;
     const uvec2 at = TexelHere();
     if (at.x >= w || at.y >= h)
         return;
     bool covered;
     const uint i = at.y * w + at.x;
-    F4(push.p1).v[i] = Smaller(at, push.b, push.c, covered);
-    if (push.p3 != 0UL)
-        U1(push.p3).v[i] = covered ? 1 : 0;
+    const vec4 v = Smaller(at, push.by.width, push.by.height, covered);
+#ifdef ONE
+    F1(push.by.smaller).v[i] = v.x;
+#else
+    F4(push.by.smaller).v[i] = v;
+#endif
+    if (push.by.smallerCovers != 0UL)
+        U1(push.by.smallerCovers).v[i] = covered ? 1 : 0;
 }

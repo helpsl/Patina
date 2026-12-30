@@ -1,16 +1,16 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#define PARAMETERS RasterParameters
 #include "common.glsl"
 // Where each texel is on the solid (surface.cpp's first step): the nearest triangle's point, normal and face UV.
-// p0, p1: the tiles' triangles (bin.comp); b: tiles across.
 TEXELS
 void main() {
     const uvec2 at = TexelHere();
     if (at.x >= P.width || at.y >= P.height2)
         return;
     const uint idx = at.y * P.width + at.x;
-    const uint tile = (at.y / 16) * push.b + at.x / 16;
-    U1 ends = U1(push.p0), list = U1(push.p1);
+    const uint tile = (at.y / 16) * push.by.across + at.x / 16;
+    U1 ends = U1(push.by.ends), list = U1(push.by.list);
     TriRef tris = TriRef(P.tris);
     const vec2 c = vec2(at) + 0.5;
     float best = 3.402823466e38;

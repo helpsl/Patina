@@ -63,6 +63,9 @@ template <class V>
 void Fields(V& v, stage::Branches& s) {
     v.expression("source", s.source, "where stems start, 0 to 1");
     v.expression("amount", s.amount, "stems a square centimetre where the source is 1: of the parameters only");
+    v.expression("imperfections", s.imperfections, "scratches, pits, dirt, 0 to 1: they fork there, turn to them and run along them");
+    v.number("follow", s.follow, 0, 1, "how much the imperfections rule: 1, no fork without one");
+    v.expression("growth", s.growth, "how fast they grow there, 0 to 1: how cold, how wet; the slower, the later and the less far");
     v.direction(s.direction, false, false, "the way they set out; away from where the source is, if not given");
     v.range("length", s.shortest, s.longest, 1, "of a stem, [shortest, longest], metres");
     v.integer("splits", s.splits, 0, 32, "branches of each stem");
@@ -71,6 +74,7 @@ void Fields(V& v, stage::Branches& s) {
     v.number("angle", s.angle, 0, 180, "a branch leaves at, degrees");
     v.number("width", s.width, 0, 0.05f, "of a stem where it starts, metres; 0: a texel");
     v.number("wander", s.wander, 0, 6, "how much they bend, and differ: 0 for a feather's, 1 or more for a root's");
+    v.number("jagged", s.jagged, 0, 2, "how far they stray from their line, at every scale: 0 for smooth curves");
     v.number("spread", s.spread, 0, 1, "how unevenly they set out; 1: any way");
 }
 template <class V>

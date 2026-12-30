@@ -1,0 +1,15 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "branch_here.glsl"
+// How many steps each stroke has before it comes to another.
+float Taken(uint idx) { return max(F1(push.by.reached).v[idx], F1(push.by.lines).v[idx]); }
+#include "branch_walk.glsl"
+void main() {
+    const uint n = push.by.first + Number();
+    if (Number() >= push.by.count || U1(push.by.steps).v[n] == 0)
+        return;
+    const BranchKind kind = Kind();
+    const Branch k = BranchOf(n % push.by.trees, int(n / push.by.trees), push.by.stream, kind);
+    Trace(k, kind.follow, kMostLegs);
+    U1(push.by.steps).v[n] = StepsTaken(k);
+}

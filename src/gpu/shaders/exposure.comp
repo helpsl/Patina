@@ -3,14 +3,13 @@
 #ifdef RAYS
 #extension GL_EXT_ray_query : require
 #endif
+#define PARAMETERS ExposureParameters
 #include "common.glsl"
-// How open each texel is (exposure.glsl), into p0. p1: the part's triangles for the rays (RAYS:
-// an acceleration structure; else occluders.hpp's nodes, and p3 its triangles), p2: b directions. c: they are round
-// the texel's normal, else in the scene. d0: how far off the surface they start, d1: how far they look.
+// How open each texel is (exposure.glsl).
 TEXELS
 #include "trace.glsl"
-vec3 WayAt(uint k) { return F3(push.p2).v[k]; }
-bool Stopped(vec3 o, vec3 d, float tNear, float tFar) { return push.p1 != 0UL && Trace(push.p1, push.p3, o, d, tNear, tFar, true) >= 0; }
+vec3 WayAt(uint k) { return F3(push.by.ways).v[k]; }
+bool Stopped(vec3 o, vec3 d, float tNear, float tFar) { return push.by.scene != 0UL && Trace(push.by.scene, push.by.triangles, o, d, tNear, tFar, true) >= 0; }
 #include "exposure.glsl"
 void main() {
     const uvec2 at = TexelHere();
@@ -18,8 +17,8 @@ void main() {
         return;
     const uint idx = at.y * P.width + at.x;
     if (ChartOf(idx) < 0) {
-        F1(push.p0).v[idx] = 0;
+        F1(push.by.open).v[idx] = 0;
         return;
     }
-    F1(push.p0).v[idx] = Openness(PositionOf(idx), NormalOf(idx), push.b, push.c != 0, push.d0, push.d1);
+    F1(push.by.open).v[idx] = Openness(PositionOf(idx), NormalOf(idx), push.by.rays, push.by.around != 0, push.by.lift, push.by.reach);
 }

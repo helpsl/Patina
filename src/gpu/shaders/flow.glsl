@@ -2,12 +2,6 @@
 // texels: TexelSize, ChartOf, InsideFace, ChartScale, PositionOf, NormalOf, Density; NearestTexel (within a radius of a
 // point, its normal's cosine to one given over a least; the lowest number of those as near; -1: none), Spread (water
 // over the texels round a point), AddWater, and Falls (how far down the part is under a point; negative: not there).
-struct FlowKind {
-    vec3 up;               // against gravity
-    float seeds, len;      // drops a square centimetre where the source is 1; metres one runs
-    float trail, pool;     // metres its trail and its last pool reach
-    float meander;
-};
 
 void Pour(int what, vec3 p, vec3 n, float water, float radius) {
     const float h = TexelSize();

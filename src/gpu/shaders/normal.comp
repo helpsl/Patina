@@ -1,10 +1,10 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#define PARAMETERS NormalParameters
 #include "common.glsl"
-// The heights' (p0) slopes as a normal (bake.cpp's step 4): 8-bit into p1, for the fill into p2 (half4).
-// p3: the look without the placement, to tell whether this one differs.
+// The heights' slopes as a normal (bake.cpp's step 4).
 TEXELS
-float HeightAt(uint i) { return F1(push.p0).v[i]; }
+float HeightAt(uint i) { return F1(push.by.heights).v[i]; }
 #include "normal.glsl"
 void main() {
     const uvec2 at = TexelHere();
@@ -17,8 +17,8 @@ void main() {
     const vec4 v = vec4(NormalFrom(idx, at, Div(float(P.texel), F1(P.chartScale).v[c])), 1);
     const uvec4 q = uvec4(Byte(v.x), Byte(v.y), Byte(v.z), 255);
     const uint packed = q.x | q.y << 8 | q.z << 16 | q.w << 24;
-    U1(push.p1).v[idx] = packed;
-    H4(push.p2).v[idx] = PackHalf(v);
-    if (push.p3 != 0UL && U1(push.p3).v[idx] != packed && (FlagRef(P.flags).v[0].variant & 2) == 0)
+    U1(push.by.bytes).v[idx] = packed;
+    H4(push.by.halves).v[idx] = PackHalf(v);
+    if (push.by.other != 0UL && U1(push.by.other).v[idx] != packed && (FlagRef(P.flags).v[0].variant & 2) == 0)
         atomicOr(FlagRef(P.flags).v[0].variant, 2);
 }

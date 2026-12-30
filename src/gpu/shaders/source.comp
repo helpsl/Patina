@@ -1,8 +1,9 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#define PARAMETERS SourceParameters
 #include "common.glsl"
 #include "expr.glsl"
-// A generator's expression at every texel inside its face, into p0 (0 elsewhere). c: the maps with the placement neutral.
+// A generator's expression at every texel inside its face (0 elsewhere).
 TEXELS
 void main() {
     const uvec2 at = TexelHere();
@@ -12,9 +13,9 @@ void main() {
     float v = 0;
     if (InsideFace(idx)) {
         Here(idx);
-        cNeutral = push.c != 0;
+        cNeutral = push.by.neutral != 0;
         Noises();
         v = expression_();
     }
-    F1(push.p0).v[idx] = v;
+    F1(push.by.values).v[idx] = v;
 }

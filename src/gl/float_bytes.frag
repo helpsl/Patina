@@ -1,0 +1,11 @@
+// A band of the placement: a number's own 32 bits, 8 a channel, as it is read back in the images' 8 bits.
+uniform highp sampler2D tSource;
+uniform int uFirstRow;
+void main() {
+    ivec2 at = ivec2(gl_FragCoord.xy) - uOrigin;
+    oBytes = vec4(0);
+    if (ChartOf(uint(at.y) * P.width + uint(at.x)) < 0)
+        return;
+    uint b = floatBitsToUint(Clamp01(texelFetch(tSource, at - ivec2(0, uFirstRow), 0).x));
+    oBytes = vec4(b & 255u, b >> 8 & 255u, b >> 16 & 255u, b >> 24) * (1.0 / 255.0);
+}

@@ -1,0 +1,28 @@
+{
+  "name": "dendrites",
+  "description": "Growth that wanders and forks like lightning, out from where it is told, stops where it meets what grew there first, forks at imperfections and follows them, and gets on as fast as the surface is cold and wet: crowded where it starts, thinning outward, with loose specks between. Frost on a pane, crystals, mineral stains, discharges. `mask`, 0 to 1, is what has grown by `amount`; `reach` how early each point is reached, 1 first: an `arrival` for a growth is 1 less it. It paints nothing.",
+  "inputs": {
+    "from": {"default": "convex", "description": "where they start, 0 to 1, falling off the way they are to grow: of maps and the position, not of values"},
+    "amount": {"default": 1, "description": "how far they have grown, 0 to 1: any value"},
+    "imperfections": {"default": 0, "description": "scratches, pits, dirt, 0 to 1, that they fork at and run along: of maps and the position, not of values"},
+    "follow": {"default": 0, "description": "how much the imperfections rule, 0 to 1: at 1 none forks without one", "least": 0, "most": 1},
+    "cold": {"default": 1, "description": "how cold it is there, 0 (nothing grows) to 1: of maps and the position"},
+    "wet": {"default": 1, "description": "how wet it is there, 0 (nothing grows) to 1: of maps and the position"},
+    "many": {"default": 16, "description": "stems a square centimetre where `from` is 1", "least": 0, "most": 200},
+    "side": {"default": 0.6, "description": "how long a branch is, of what is left of its stem", "least": 0, "most": 1},
+    "angle": {"default": 40, "description": "a branch leaves at, degrees", "least": 0, "most": 180},
+    "wander": {"default": 0.7, "description": "how much they bend, and how unlike each other they are", "least": 0, "most": 6},
+    "jagged": {"default": 0.3, "description": "how far they stray from their line, at every scale", "least": 0, "most": 2},
+    "width": {"default": 0.0006, "description": "of a stem where it starts, metres", "least": 0, "most": 0.05},
+    "specks": {"default": 1.2, "description": "loose ones a square centimetre", "least": 0, "most": 200}
+  },
+  "stages": [
+    {"type": "branches", "name": "stem", "source": "clamp01(from)", "amount": "$many", "length": [0.008, 0.12], "splits": 24, "twigs": 16, "side": "$side", "angle": "$angle", "wander": "$wander", "jagged": "$jagged", "spread": 0.2, "width": "$width", "imperfections": "clamp01(imperfections)", "follow": "$follow", "growth": "clamp01(cold) * clamp01(wet)"},
+    {"type": "branches", "name": "speck", "source": "0.6", "amount": "$specks", "length": [0.001, 0.005], "splits": 5, "twigs": 2, "side": 0.6, "spread": 1, "width": 0.0004, "growth": "clamp01(cold) * clamp01(wet)"},
+    {"type": "value", "name": "start", "expression": "1 - clamp01(amount)"}
+  ],
+  "outputs": {
+    "mask": "smooth(0, 0.02, amount) * max(smooth(start, start + 0.02, stem), smooth(start, start + 0.02, speck))",
+    "reach": "max(stem, speck)"
+  }
+}

@@ -1,6 +1,6 @@
 {
   "name": "frost",
-  "description": "Frost: ice grown straight out of the air where the surface is colder than its frost point. First fine needles, soonest on edges and open faces and in scratches, then white rime over all of it. For ferns that branch in from an edge, as on a window, `feathers` says where. Clear, smooth ice where water ran (wetness) and froze. hours: how long a full coat takes, 10 degrees under the frost point.",
+  "description": "Frost: ice grown straight out of the air where the surface is colder than its frost point. First fine needles, soonest on edges and open faces and in scratches, then white rime over all of it. For ice that branches in from an edge, as on a window, `dendrites` says where. Clear, smooth ice where water ran (wetness) and froze. hours: how long a full coat takes, 10 degrees under the frost point.",
   "inputs": {
     "where": {"default": 1, "description": "where it may grow, 0 to 1: any mask"},
     "colour": [0.83, 0.87, 0.9],

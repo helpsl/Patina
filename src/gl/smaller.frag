@@ -10,9 +10,9 @@ bool CoveredAt(uint i) { return texelFetch(tCovered, SourcePlace(i), 0).x != 0.0
 #endif
 //@ smaller.glsl
 layout(location = 0) out vec4 oImage;
-layout(location = 1) out vec4 oCovered;
+layout(location = 1) out float oCovered;
 void main() {
     bool covered;
     oImage = Smaller(uvec2(gl_FragCoord.xy), uint(uSize.x), uint(uSize.y), covered);
-    oCovered = vec4(covered ? 1 : 0, 0, 0, 0);
+    oCovered = covered ? 1.0 : 0.0;
 }
