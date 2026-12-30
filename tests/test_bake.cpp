@@ -1,7 +1,3 @@
-#include <algorithm>
-#include <filesystem>
-#include <fstream>
-#include <cstring>
 // A box baked twice gives the same bytes; its edges read as edges; a face big
 // enough to be tiled has its shared vertices copied, with copiedFrom pointing
 // back at the originals; and materials parse, refuse what is wrong, and take
@@ -17,6 +13,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <stdexcept>
 #include <string>
 
@@ -63,13 +62,20 @@ patina::Mesh Box(float size) {
     return mesh;
 }
 
-patina::Textures BakeBox(patina::Atlas& atlas, patina::Mesh& mesh, const patina::Look& look = {}) {
-    const patina::Pose pose;
-    atlas = patina::LayOut(mesh, pose, pose.scale / 0.002);
+// A part with nothing round it but itself. `occluders`: whether rays can meet it.
+patina::Textures BakeAlone(patina::Mesh& mesh, patina::Atlas& atlas, const patina::Look& look, double texel, const patina::Pose& pose = {}, bool occluders = false) {
+    atlas = patina::LayOut(mesh, pose, pose.scale / texel);
     patina::PointCloud scene(0.03);
     scene.add(mesh, pose, 0.004, 0x9000);
     scene.build();
-    return patina::Bake(mesh, atlas, pose, look, scene, {});
+    patina::Occluders rays;
+    if (occluders)
+        rays.add(mesh, pose), rays.build();
+    return patina::Bake(mesh, atlas, pose, look, scene, {}, {.occluders = occluders ? &rays : nullptr});
+}
+
+patina::Textures BakeBox(patina::Atlas& atlas, patina::Mesh& mesh, const patina::Look& look = {}) {
+    return BakeAlone(mesh, atlas, look, 0.002);
 }
 
 // The colour (0..255) of a baked Box's face where its own two directions are a and b (0..1).
@@ -103,11 +109,8 @@ void TestStock() {
     const patina::Material wood = patina::Material::Load(PATINA_TEST_DIR "/wood.json");
     auto bake = [&](const patina::Look& look, const patina::Pose& pose, patina::Mesh& mesh, double texel = 0.0005) {
         mesh = Box(0.06f);
-        const patina::Atlas atlas = patina::LayOut(mesh, pose, pose.scale / texel);
-        patina::PointCloud scene(0.03);
-        scene.add(mesh, pose, 0.004, 0x9000);
-        scene.build();
-        return patina::Bake(mesh, atlas, pose, look, scene, {});
+        patina::Atlas atlas;
+        return BakeAlone(mesh, atlas, look, texel, pose);
     };
     // Box's faces: axis * 2 + (1 on the + side); a runs along axis + 1, b along axis + 2.
     patina::Look look;
@@ -337,11 +340,7 @@ bool Refused(const std::string& json) {
     return false;
 }
 
-} // namespace
-
-int main() {
-    TestStock();
-    TestSharedKey();
+void TestSameTwice() {
     patina::Mesh a = Box(0.1f), b = Box(0.1f);
     patina::Atlas atlasA, atlasB;
     const patina::Textures ta = BakeBox(atlasA, a), tb = BakeBox(atlasB, b);
@@ -357,9 +356,11 @@ int main() {
     auto edgeAt = [&](int x, int y) { return ta.masks.rgba[(size_t(y) * ta.masks.width + x) * 4]; };
     const int midX = (c.x0 + c.x1) / 2, midY = (c.y0 + c.y1) / 2;
     CHECK(edgeAt(c.x0 + patina::kGutter + 1, midY) > edgeAt(midX, midY));
+}
 
-    // A 1.5 m square, one face of shared vertices on a 0.25 m grid: tiled into
-    // 0.6 m charts, the vertices on the tiles' borders are copied.
+// A 1.5 m square, one face of shared vertices on a 0.25 m grid: tiled into
+// 0.6 m charts, the vertices on the tiles' borders are copied.
+void TestTiledFace() {
     patina::Mesh plane;
     const int n = 6;
     for (int j = 0; j <= n; ++j)
@@ -386,8 +387,10 @@ int main() {
         CHECK(tiled.copiedFrom[k] < before);
         CHECK(copy.position[0] == source.position[0] && copy.position[1] == source.position[1]);
     }
+}
 
-    // The built-in material and its parameters.
+// The built-in material and its parameters.
+void TestBuiltins() {
     const patina::Material* worn = patina::Material::Builtin("worn_paint");
     CHECK(worn != nullptr);
     CHECK(worn && worn->params().size() >= 6 && worn->params()[0].name == "paint" && worn->params()[0].value.size() == 3);
@@ -397,16 +400,8 @@ int main() {
         patina::Look look;
         look.material = patina::Material::Builtin(name);
         patina::Mesh m1 = Overhang(), m2 = Overhang();
-        const patina::Pose pose;
-        const patina::Atlas a1 = patina::LayOut(m1, pose, 1 / 0.004), a2 = patina::LayOut(m2, pose, 1 / 0.004);
-        patina::PointCloud scene(0.03);
-        scene.add(m1, pose, 0.004, 0x9000);
-        scene.build();
-        patina::Occluders occluders;
-        occluders.add(m1, pose);
-        occluders.build();
-        const patina::Textures t1 = patina::Bake(m1, a1, pose, look, scene, {}, {.occluders = &occluders});
-        const patina::Textures t2 = patina::Bake(m2, a2, pose, look, scene, {}, {.occluders = &occluders});
+        patina::Atlas a1, a2;
+        const patina::Textures t1 = BakeAlone(m1, a1, look, 0.004, {}, true), t2 = BakeAlone(m2, a2, look, 0.004, {}, true);
         CHECK(t1.albedo.rgba == t2.albedo.rgba && t1.pbr.rgba == t2.pbr.rgba && t1.normal.rgba == t2.normal.rgba);
         const std::vector<patina::Stage> stages = patina::MaterialChain::Builtin(name).stages;
         const bool height = std::any_of(stages.begin(), stages.end(), [](const patina::Stage& s) {
@@ -418,8 +413,10 @@ int main() {
             std::fprintf(stderr, "  %s bakes differently twice\n", name.c_str());
     }
     CHECK(patina::Material::Builtins().size() >= 7);
+}
 
-    // What a material may not say.
+// What a material may not say.
+void TestRefusals() {
     CHECK(!Refused(R"j({"params": {"k": 0.5}, "let": {"a": "smooth(0, 1, convex) * $k"}, "layers": [{"albedo": "a"}]})j"));
     CHECK(Refused(R"j({"layers": [{"albedo": "nosuch(1)"}]})j"));        // a function
     CHECK(Refused(R"j({"layers": [{"albedo": "nosuchmap"}]})j"));        // a name
@@ -430,8 +427,10 @@ int main() {
     CHECK(Refused(R"j({"layers": [{"albedo": {"to": 1}}]})j"));          // no mask
     CHECK(Refused(R"j({"layers": [{"colour": 1}]})j"));                  // a channel
     CHECK(Refused(R"j({"generators": [{"type": "scratches", "name": "s", "amount": "convex"}]})j")); // per texel, once
+}
 
-    // A flat material: its numbers come out as they are, a parameter overridden.
+// A flat material: its numbers come out as they are, a parameter overridden.
+void TestParameters() {
     const patina::Material flat = patina::Material::Parse(
         R"j({"params": {"r": 0.2, "c": [0.5, 0.5, 0.5]}, "layers": [{"albedo": "$c", "roughness": "$r", "metalness": 1}]})j");
     patina::Look look;
@@ -453,12 +452,14 @@ int main() {
         threw = true;
     }
     CHECK(threw);
+}
 
-    // uv: the distance over the face (the box's UVs run 0..0.1 m), so across a
-    // chart's middle row it rises from about 0 to 0.1, 0.05 at its middle.
+// uv: the distance over the face (the box's UVs run 0..0.1 m), so across a
+// chart's middle row it rises from about 0 to 0.1, 0.05 at its middle.
+void TestFaceUV() {
     const patina::Material uvRamp = patina::Material::Parse(
         R"j({"layers": [{"albedo": 0.5, "roughness": "uv.u * 10", "metalness": "uv.v * 10"}]})j");
-    look = {};
+    patina::Look look;
     look.material = &uvRamp;
     patina::Mesh c2 = Box(0.1f);
     patina::Atlas atlasU;
@@ -476,202 +477,192 @@ int main() {
     CHECK(std::abs(at((lo + hi) / 2, 1) - 128) < 8);
     CHECK(std::abs(at((lo + hi) / 2, 2) - 128) < 8);
     CHECK(Refused(R"j({"layers": [{"roughness": "uv.z"}]})j"));        // uv has u and v
+}
 
-    // Exposure: the floor is open to the sky beside the roof and shut in under
-    // it; the roof's underside never sees the sky; all round (ambient
-    // occlusion) the floor under the roof is darker than beside it; facing.
-    {
-        const patina::Material exposed = patina::Material::Parse(R"j({
-            "generators": [
-                {"type": "exposure", "name": "sky", "direction": "up", "cone": 20, "reach": 2, "rays": 48},
-                {"type": "exposure", "name": "ao", "direction": "normal", "reach": 0.3, "rays": 48},
-                {"type": "facing", "name": "facing", "direction": "up"}
-            ],
-            "let": {"s": "sky", "a": "ao", "f": "facing * 0.5 + 0.5"},
-            "layers": [{"albedo": 0.5}],
-            "debug": ["s", "a", "f"]
-        })j");
-        CHECK(exposed.reach() == 2);
-        CHECK(worn && worn->reach() == 0.6f); // its dust looks 0.6 m up
-        patina::Mesh mesh = Overhang();
-        const patina::Pose pose;
-        const patina::Atlas atlas = patina::LayOut(mesh, pose, 1 / 0.004);
-        patina::PointCloud scene(0.03);
-        scene.add(mesh, pose, 0.004, 0x9000);
-        scene.build();
-        patina::Occluders occluders;
-        occluders.add(mesh, pose);
-        occluders.build();
-        CHECK(occluders.size() == 4);
-        patina::Look look;
-        look.material = &exposed;
-        const patina::Textures t = patina::Bake(mesh, atlas, pose, look, scene, {}, {.occluders = &occluders});
-        // per chart's inside: the share of texels open to the sky (R > 0.9),
-        // shut (R < 0.1), the mean all-round openness (G) and facing (B)
-        for (const patina::Atlas::Chart& c : atlas.charts) {
-            const bool floor = c.triangles.front() < 6;
-            int n = 0, open = 0, shut = 0;
-            double ao = 0, facing = 0, aoOpen = 0, aoShut = 0;
-            for (int y = c.y0 + patina::kGutter + 1; y < c.y1 - patina::kGutter - 1; ++y)
-                for (int x = c.x0 + patina::kGutter + 1; x < c.x1 - patina::kGutter - 1; ++x) {
-                    const uint8_t* px = &t.masks.rgba[(size_t(y) * t.masks.width + x) * 4];
-                    ++n;
-                    ao += px[1] / 255.0;
-                    facing += px[2] / 255.0;
-                    if (px[0] > 230) { ++open; aoOpen += px[1] / 255.0; }
-                    if (px[0] < 25) { ++shut; aoShut += px[1] / 255.0; }
-                }
-            CHECK(n > 100);
-            if (floor) {
-                // half under the roof, less where the cone sees past its edge
-                CHECK(open > n * 0.35 && open < n * 0.55);
-                CHECK(shut > n * 0.35 && shut < n * 0.5);
-                CHECK(aoShut / shut < aoOpen / open - 0.3);
-                CHECK(facing / n > 0.99);
-            } else {
-                CHECK(shut == n);
-                CHECK(facing / n < 0.01);
-                CHECK(ao / n < 0.6); // the floor 5 cm below
+// Exposure: the floor is open to the sky beside the roof and shut in under
+// it; the roof's underside never sees the sky; all round (ambient
+// occlusion) the floor under the roof is darker than beside it; facing.
+void TestExposure() {
+    const patina::Material exposed = patina::Material::Parse(R"j({
+        "generators": [
+            {"type": "exposure", "name": "sky", "direction": "up", "cone": 20, "reach": 2, "rays": 48},
+            {"type": "exposure", "name": "ao", "direction": "normal", "reach": 0.3, "rays": 48},
+            {"type": "facing", "name": "facing", "direction": "up"}
+        ],
+        "let": {"s": "sky", "a": "ao", "f": "facing * 0.5 + 0.5"},
+        "layers": [{"albedo": 0.5}],
+        "debug": ["s", "a", "f"]
+    })j");
+    CHECK(exposed.reach() == 2);
+    CHECK(patina::Material::Builtin("worn_paint")->reach() == 0.6f); // its dust looks 0.6 m up
+    patina::Mesh mesh = Overhang();
+    const patina::Pose pose;
+    const patina::Atlas atlas = patina::LayOut(mesh, pose, 1 / 0.004);
+    patina::PointCloud scene(0.03);
+    scene.add(mesh, pose, 0.004, 0x9000);
+    scene.build();
+    patina::Occluders occluders;
+    occluders.add(mesh, pose);
+    occluders.build();
+    CHECK(occluders.size() == 4);
+    patina::Look look;
+    look.material = &exposed;
+    const patina::Textures t = patina::Bake(mesh, atlas, pose, look, scene, {}, {.occluders = &occluders});
+    // per chart's inside: the share of texels open to the sky (R > 0.9),
+    // shut (R < 0.1), the mean all-round openness (G) and facing (B)
+    for (const patina::Atlas::Chart& c : atlas.charts) {
+        const bool floor = c.triangles.front() < 6;
+        int n = 0, open = 0, shut = 0;
+        double ao = 0, facing = 0, aoOpen = 0, aoShut = 0;
+        for (int y = c.y0 + patina::kGutter + 1; y < c.y1 - patina::kGutter - 1; ++y)
+            for (int x = c.x0 + patina::kGutter + 1; x < c.x1 - patina::kGutter - 1; ++x) {
+                const uint8_t* px = &t.masks.rgba[(size_t(y) * t.masks.width + x) * 4];
+                ++n;
+                ao += px[1] / 255.0;
+                facing += px[2] / 255.0;
+                if (px[0] > 230) { ++open; aoOpen += px[1] / 255.0; }
+                if (px[0] < 25) { ++shut; aoShut += px[1] / 255.0; }
             }
-        }
-        // the same with nothing to hit: open wherever the rays leave the surface
-        const patina::Textures u = patina::Bake(mesh, atlas, pose, look, scene, {});
-        const patina::Textures again = patina::Bake(mesh, atlas, pose, look, scene, {}, {.occluders = &occluders});
-        CHECK(again.masks.rgba == t.masks.rgba);
-        CHECK(u.masks.rgba != t.masks.rgba);
-    }
-    // Flow: water runs down the wall, more of it lower down, and pools on the
-    // floor, most at the wall's foot.
-    {
-        const patina::Material rainy = patina::Material::Parse(R"j({
-            "generators": [{"type": "flow", "name": "rain", "source": 1, "seeds": 0.25, "length": 0.3}],
-            "let": {"w": "rain", "d": "rainDeposit", "where": "(position.y + position.z) * 4"},
-            "layers": [{"albedo": 0.5}],
-            "debug": ["w", "d", "where"]
-        })j");
-        CHECK(rainy.reach() == 0.3f);
-        patina::Mesh mesh = WallOnFloor();
-        const patina::Pose pose;
-        const patina::Atlas atlas = patina::LayOut(mesh, pose, 1 / 0.002);
-        patina::PointCloud scene(0.03);
-        scene.add(mesh, pose, 0.004, 0x9000);
-        scene.build();
-        patina::Occluders occluders;
-        occluders.add(mesh, pose);
-        occluders.build();
-        patina::Look look;
-        look.material = &rainy;
-        const patina::Textures t = patina::Bake(mesh, atlas, pose, look, scene, {}, {.occluders = &occluders});
-        const patina::Textures again = patina::Bake(mesh, atlas, pose, look, scene, {}, {.occluders = &occluders});
-        CHECK(again.masks.rgba == t.masks.rgba);
-        // per chart: the mean wet (R) and deposit (G) near the corner (its
-        // nearest tenth) and far from it (its farthest half); B: height up the
-        // wall, distance out on the floor
-        for (const patina::Atlas::Chart& c : atlas.charts) {
-            const bool wall = c.triangles.front() < 6;
-            double sum[2][2] = {{0, 0}, {0, 0}};
-            int n[2] = {0, 0};
-            for (int y = c.y0 + patina::kGutter; y < c.y1 - patina::kGutter; ++y)
-                for (int x = c.x0 + patina::kGutter; x < c.x1 - patina::kGutter; ++x) {
-                    const uint8_t* px = &t.masks.rgba[(size_t(y) * t.masks.width + x) * 4];
-                    const double where = px[2] / 255.0 / 0.8; // 0 at the corner, 1 at the far edge
-                    const int band = where < 0.1 ? 0 : where > 0.5 ? 1 : -1;
-                    if (band < 0)
-                        continue;
-                    sum[band][0] += px[0] / 255.0;
-                    sum[band][1] += px[1] / 255.0;
-                    ++n[band];
-                }
-            CHECK(n[0] > 100 && n[1] > 100);
-            const double wetNear = sum[0][0] / n[0], wetFar = sum[1][0] / n[1];
-            const double depNear = sum[0][1] / n[0], depFar = sum[1][1] / n[1];
-            if (wall) {
-                CHECK(wetNear > wetFar * 1.5); // the foot of the wall carries what ran down from above
-                CHECK(wetNear > 0.2);
-            } else {
-                CHECK(wetNear < 0.01 && wetFar < 0.01); // level: the drops stop where they land
-                CHECK(depNear > depFar * 1.5);         // and the wall's water pools at its foot
-            }
+        CHECK(n > 100);
+        if (floor) {
+            // half under the roof, less where the cone sees past its edge
+            CHECK(open > n * 0.35 && open < n * 0.55);
+            CHECK(shut > n * 0.35 && shut < n * 0.5);
+            CHECK(aoShut / shut < aoOpen / open - 0.3);
+            CHECK(facing / n > 0.99);
+        } else {
+            CHECK(shut == n);
+            CHECK(facing / n < 0.01);
+            CHECK(ao / n < 0.6); // the floor 5 cm below
         }
     }
-    // Flecks and blur, on the wall (B: its height, 0..0.2 m as 0..0.8).
-    {
-        auto bakeWall = [](const char* json, patina::Atlas& atlas) {
-            const patina::Material material = patina::Material::Parse(json);
-            patina::Mesh mesh = WallOnFloor();
-            const patina::Pose pose;
-            atlas = patina::LayOut(mesh, pose, 1 / 0.001);
-            patina::PointCloud scene(0.03);
-            scene.add(mesh, pose, 0.004, 0x9000);
-            scene.build();
-            patina::Look look;
-            look.material = &material;
-            return patina::Bake(mesh, atlas, pose, look, scene, {});
-        };
-        auto wallChart = [](const patina::Atlas& atlas) -> const patina::Atlas::Chart& {
-            for (const patina::Atlas::Chart& c : atlas.charts)
-                if (c.triangles.front() < 6)
-                    return c;
-            return atlas.charts.front();
-        };
-        // the share of the wall's texels covered (R > half), and of covered
-        // pairs of neighbours across the height (along the chart's axis B
-        // changes least) against along it
-        struct Cover { double share, acrossPairs, alongPairs; };
-        auto cover = [&](const patina::Textures& t, const patina::Atlas& atlas) {
-            const patina::Atlas::Chart& c = wallChart(atlas);
-            const uint32_t W = t.masks.width;
-            auto px = [&](int x, int y) { return &t.masks.rgba[(size_t(y) * W + x) * 4]; };
-            const int x0 = c.x0 + patina::kGutter, x1 = c.x1 - patina::kGutter, y0 = c.y0 + patina::kGutter, y1 = c.y1 - patina::kGutter;
-            const bool heightAlongX = std::abs(px(x1 - 2, (y0 + y1) / 2)[2] - px(x0 + 1, (y0 + y1) / 2)[2]) >
-                                      std::abs(px((x0 + x1) / 2, y1 - 2)[2] - px((x0 + x1) / 2, y0 + 1)[2]);
-            int n = 0, on = 0, pairsX = 0, pairsY = 0;
-            for (int y = y0; y < y1 - 1; ++y)
-                for (int x = x0; x < x1 - 1; ++x) {
-                    ++n;
-                    const bool a = px(x, y)[0] > 127;
-                    on += a;
-                    pairsX += a && px(x + 1, y)[0] > 127;
-                    pairsY += a && px(x, y + 1)[0] > 127;
-                }
-            return Cover{double(on) / n, double(heightAlongX ? pairsY : pairsX), double(heightAlongX ? pairsX : pairsY)};
-        };
-        patina::Atlas atlas;
-        const char* round = R"j({"generators": [{"type": "flecks", "name": "f", "amount": 0.5, "size": [0.002, 0.006]}],
-            "let": {"v": "f", "h": "position.y * 4"}, "layers": [{"albedo": 0.5}], "debug": ["v", "v", "h"]})j";
-        const patina::Textures a = bakeWall(round, atlas), b = bakeWall(round, atlas);
-        CHECK(a.masks.rgba == b.masks.rgba);
-        const Cover ca = cover(a, atlas);
-        CHECK(ca.share > 0.02 && ca.share < 0.5);
-        CHECK(ca.alongPairs < ca.acrossPairs * 1.3 && ca.acrossPairs < ca.alongPairs * 1.3); // round
-        const Cover none = cover(bakeWall(R"j({"generators": [{"type": "flecks", "name": "f", "amount": 0.5, "density": 0}],
-            "let": {"v": "f", "h": "position.y * 4"}, "layers": [{"albedo": 0.5}], "debug": ["v", "v", "h"]})j", atlas), atlas);
-        CHECK(none.share == 0);
-        const Cover smeared = cover(bakeWall(R"j({"generators": [{"type": "flecks", "name": "f", "amount": 0.5,
-            "size": [0.002, 0.006], "smear": 2, "direction": [0, -1, 0]}],
-            "let": {"v": "f", "h": "position.y * 4"}, "layers": [{"albedo": 0.5}], "debug": ["v", "v", "h"]})j", atlas), atlas);
-        CHECK(smeared.share > ca.share * 1.5);
-        CHECK(smeared.alongPairs > smeared.acrossPairs * 1.2); // drawn out down the wall
+    // the same with nothing to hit: open wherever the rays leave the surface
+    const patina::Textures u = patina::Bake(mesh, atlas, pose, look, scene, {});
+    const patina::Textures again = patina::Bake(mesh, atlas, pose, look, scene, {}, {.occluders = &occluders});
+    CHECK(again.masks.rgba == t.masks.rgba);
+    CHECK(u.masks.rgba != t.masks.rgba);
+}
 
-        // a step at 10 cm up the wall, blurred over 1 cm
-        const patina::Textures bl = bakeWall(R"j({"generators": [{"type": "blur", "name": "b", "radius": 0.01,
-            "source": "smooth(0.0999, 0.1001, position.y)"}],
-            "let": {"v": "b", "h": "position.y * 4"}, "layers": [{"albedo": 0.5}], "debug": ["v", "v", "h"]})j", atlas);
-        const patina::Atlas::Chart& c = wallChart(atlas);
-        double low = 0, mid = 0, high = 0;
-        int nl = 0, nm = 0, nh = 0;
+// Flow: water runs down the wall, more of it lower down, and pools on the
+// floor, most at the wall's foot.
+void TestFlow() {
+    const patina::Material rainy = patina::Material::Parse(R"j({
+        "generators": [{"type": "flow", "name": "rain", "source": 1, "seeds": 0.25, "length": 0.3}],
+        "let": {"w": "rain", "d": "rainDeposit", "where": "(position.y + position.z) * 4"},
+        "layers": [{"albedo": 0.5}],
+        "debug": ["w", "d", "where"]
+    })j");
+    CHECK(rainy.reach() == 0.3f);
+    patina::Mesh mesh = WallOnFloor();
+    patina::Look look;
+    look.material = &rainy;
+    patina::Mesh sameMesh = mesh;
+    patina::Atlas atlas, sameAtlas;
+    const patina::Textures t = BakeAlone(mesh, atlas, look, 0.002, {}, true), again = BakeAlone(sameMesh, sameAtlas, look, 0.002, {}, true);
+    CHECK(again.masks.rgba == t.masks.rgba);
+    // per chart: the mean wet (R) and deposit (G) near the corner (its
+    // nearest tenth) and far from it (its farthest half); B: height up the
+    // wall, distance out on the floor
+    for (const patina::Atlas::Chart& c : atlas.charts) {
+        const bool wall = c.triangles.front() < 6;
+        double sum[2][2] = {{0, 0}, {0, 0}};
+        int n[2] = {0, 0};
         for (int y = c.y0 + patina::kGutter; y < c.y1 - patina::kGutter; ++y)
             for (int x = c.x0 + patina::kGutter; x < c.x1 - patina::kGutter; ++x) {
-                const uint8_t* px = &bl.masks.rgba[(size_t(y) * bl.masks.width + x) * 4];
-                const double height = px[2] / 255.0 / 4;
-                if (height > 0.03 && height < 0.085) { low += px[0] / 255.0; ++nl; }
-                if (height > 0.097 && height < 0.103) { mid += px[0] / 255.0; ++nm; }
-                if (height > 0.115 && height < 0.17) { high += px[0] / 255.0; ++nh; }
+                const uint8_t* px = &t.masks.rgba[(size_t(y) * t.masks.width + x) * 4];
+                const double where = px[2] / 255.0 / 0.8; // 0 at the corner, 1 at the far edge
+                const int band = where < 0.1 ? 0 : where > 0.5 ? 1 : -1;
+                if (band < 0)
+                    continue;
+                sum[band][0] += px[0] / 255.0;
+                sum[band][1] += px[1] / 255.0;
+                ++n[band];
             }
-        CHECK(nl > 100 && nm > 100 && nh > 100);
-        CHECK(low / nl < 0.02 && high / nh > 0.98);
-        CHECK(mid / nm > 0.35 && mid / nm < 0.65);
+        CHECK(n[0] > 100 && n[1] > 100);
+        const double wetNear = sum[0][0] / n[0], wetFar = sum[1][0] / n[1];
+        const double depNear = sum[0][1] / n[0], depFar = sum[1][1] / n[1];
+        if (wall) {
+            CHECK(wetNear > wetFar * 1.5); // the foot of the wall carries what ran down from above
+            CHECK(wetNear > 0.2);
+        } else {
+            CHECK(wetNear < 0.01 && wetFar < 0.01); // level: the drops stop where they land
+            CHECK(depNear > depFar * 1.5);         // and the wall's water pools at its foot
+        }
     }
+}
+
+// Flecks and blur, on the wall (B: its height, 0..0.2 m as 0..0.8).
+void TestFlecksAndBlur() {
+    auto bakeWall = [](const char* json, patina::Atlas& atlas) {
+        const patina::Material material = patina::Material::Parse(json);
+        patina::Mesh mesh = WallOnFloor();
+        patina::Look look;
+        look.material = &material;
+        return BakeAlone(mesh, atlas, look, 0.001);
+    };
+    auto wallChart = [](const patina::Atlas& atlas) -> const patina::Atlas::Chart& {
+        for (const patina::Atlas::Chart& c : atlas.charts)
+            if (c.triangles.front() < 6)
+                return c;
+        return atlas.charts.front();
+    };
+    // the share of the wall's texels covered (R > half), and of covered
+    // pairs of neighbours across the height (along the chart's axis B
+    // changes least) against along it
+    struct Cover { double share, acrossPairs, alongPairs; };
+    auto cover = [&](const patina::Textures& t, const patina::Atlas& atlas) {
+        const patina::Atlas::Chart& c = wallChart(atlas);
+        const uint32_t W = t.masks.width;
+        auto px = [&](int x, int y) { return &t.masks.rgba[(size_t(y) * W + x) * 4]; };
+        const int x0 = c.x0 + patina::kGutter, x1 = c.x1 - patina::kGutter, y0 = c.y0 + patina::kGutter, y1 = c.y1 - patina::kGutter;
+        const bool heightAlongX = std::abs(px(x1 - 2, (y0 + y1) / 2)[2] - px(x0 + 1, (y0 + y1) / 2)[2]) >
+                                  std::abs(px((x0 + x1) / 2, y1 - 2)[2] - px((x0 + x1) / 2, y0 + 1)[2]);
+        int n = 0, on = 0, pairsX = 0, pairsY = 0;
+        for (int y = y0; y < y1 - 1; ++y)
+            for (int x = x0; x < x1 - 1; ++x) {
+                ++n;
+                const bool a = px(x, y)[0] > 127;
+                on += a;
+                pairsX += a && px(x + 1, y)[0] > 127;
+                pairsY += a && px(x, y + 1)[0] > 127;
+            }
+        return Cover{double(on) / n, double(heightAlongX ? pairsY : pairsX), double(heightAlongX ? pairsX : pairsY)};
+    };
+    patina::Atlas atlas;
+    const char* round = R"j({"generators": [{"type": "flecks", "name": "f", "amount": 0.5, "size": [0.002, 0.006]}],
+        "let": {"v": "f", "h": "position.y * 4"}, "layers": [{"albedo": 0.5}], "debug": ["v", "v", "h"]})j";
+    const patina::Textures a = bakeWall(round, atlas), b = bakeWall(round, atlas);
+    CHECK(a.masks.rgba == b.masks.rgba);
+    const Cover ca = cover(a, atlas);
+    CHECK(ca.share > 0.02 && ca.share < 0.5);
+    CHECK(ca.alongPairs < ca.acrossPairs * 1.3 && ca.acrossPairs < ca.alongPairs * 1.3); // round
+    const Cover none = cover(bakeWall(R"j({"generators": [{"type": "flecks", "name": "f", "amount": 0.5, "density": 0}],
+        "let": {"v": "f", "h": "position.y * 4"}, "layers": [{"albedo": 0.5}], "debug": ["v", "v", "h"]})j", atlas), atlas);
+    CHECK(none.share == 0);
+    const Cover smeared = cover(bakeWall(R"j({"generators": [{"type": "flecks", "name": "f", "amount": 0.5,
+        "size": [0.002, 0.006], "smear": 2, "direction": [0, -1, 0]}],
+        "let": {"v": "f", "h": "position.y * 4"}, "layers": [{"albedo": 0.5}], "debug": ["v", "v", "h"]})j", atlas), atlas);
+    CHECK(smeared.share > ca.share * 1.5);
+    CHECK(smeared.alongPairs > smeared.acrossPairs * 1.2); // drawn out down the wall
+
+    // a step at 10 cm up the wall, blurred over 1 cm
+    const patina::Textures bl = bakeWall(R"j({"generators": [{"type": "blur", "name": "b", "radius": 0.01,
+        "source": "smooth(0.0999, 0.1001, position.y)"}],
+        "let": {"v": "b", "h": "position.y * 4"}, "layers": [{"albedo": 0.5}], "debug": ["v", "v", "h"]})j", atlas);
+    const patina::Atlas::Chart& c = wallChart(atlas);
+    double low = 0, mid = 0, high = 0;
+    int nl = 0, nm = 0, nh = 0;
+    for (int y = c.y0 + patina::kGutter; y < c.y1 - patina::kGutter; ++y)
+        for (int x = c.x0 + patina::kGutter; x < c.x1 - patina::kGutter; ++x) {
+            const uint8_t* px = &bl.masks.rgba[(size_t(y) * bl.masks.width + x) * 4];
+            const double height = px[2] / 255.0 / 4;
+            if (height > 0.03 && height < 0.085) { low += px[0] / 255.0; ++nl; }
+            if (height > 0.097 && height < 0.103) { mid += px[0] / 255.0; ++nm; }
+            if (height > 0.115 && height < 0.17) { high += px[0] / 255.0; ++nh; }
+        }
+    CHECK(nl > 100 && nm > 100 && nh > 100);
+    CHECK(low / nl < 0.02 && high / nh > 0.98);
+    CHECK(mid / nm > 0.35 && mid / nm < 0.65);
     CHECK(Refused(R"j({"generators": [{"type": "flecks", "name": "f", "size": [0.004, 0.002]}]})j"));
     CHECK(Refused(R"j({"generators": [{"type": "flecks", "name": "f", "direction": "up"}]})j")); // no smear
     CHECK(Refused(R"j({"generators": [{"type": "flecks", "name": "f", "smear": 1}]})j"));       // no direction
@@ -683,250 +674,296 @@ int main() {
     CHECK(Refused(R"j({"generators": [{"type": "exposure", "name": "e", "direction": "up", "cone": 120}]})j"));
     CHECK(Refused(R"j({"generators": [{"type": "facing", "name": "f", "direction": "normal"}]})j"));
     CHECK(Refused(R"j({"generators": [{"type": "facing", "name": "f", "direction": "up", "rays": 4}]})j"));
+}
 
-    // Keys: the same part, the same key; a contact near enough to reach it
-    // changes it, one far away doesn't; moving the part changes it.
-    {
-        const patina::Mesh box = Box(0.1f);
-        std::vector<float> positions, normals, uvs;
+// A box as the C API takes it.
+struct BoxPart {
+    const patina::Mesh box = Box(0.1f);
+    std::vector<float> positions, normals, uvs;
+    std::vector<uint32_t> faces;
+    PatinaMeshDesc mesh{};
+
+    BoxPart() {
         for (const patina::Vertex& v : box.vertices) {
             positions.insert(positions.end(), v.position, v.position + 3);
             normals.insert(normals.end(), v.normal, v.normal + 3);
             uvs.insert(uvs.end(), v.uv, v.uv + 2);
         }
-        std::vector<uint32_t> faces;
         for (const auto& f : box.faces)
             faces.push_back(f.firstIndex), faces.push_back(f.indexCount);
-        const PatinaMeshDesc mesh{positions.data(), normals.data(), uvs.data(), uint32_t(box.vertices.size()),
-                                  box.indices.data(), uint32_t(box.indices.size()), faces.data(),
-                                  uint32_t(faces.size() / 2)};
-        auto keyWith = [&](double contactX, double partX = 0) {
-            const PatinaContact c{{contactX, 0, 0}, 0.05, 1};
-            PatinaPartDesc part{};
-            part.name = "box";
-            part.mesh = mesh;
-            part.pose = {{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {partX, 0, 0}};
-            part.smart = R"j({"material": "worn_paint"})j";
-            part.contacts = &c;
-            part.contactCount = 1;
-            char key[65] = "", error[256] = "";
-            const int ok = patina_part_key(&part, key, error, sizeof error);
-            if (!ok)
-                std::fprintf(stderr, "patina_part_key: %s\n", error);
-            return ok ? std::string(key) : std::string();
-        };
-        // What can't be baked: told so, and given no key.
-        {
-            const PatinaContact c{{0, 0, 0}, 0.05, 1};
-            std::vector<float> broken = positions;
-            broken[4] = std::nanf("");
-            auto refused = [&](auto&& change) {
-                PatinaPartDesc part{};
-                part.name = "box";
-                part.mesh = mesh;
-                part.pose = {{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {0, 0, 0}};
-                part.smart = R"j({"material": "worn_paint", "texel": 0.01})j";
-                change(part);
-                char key[65] = "", error[256] = "";
-                const bool keyed = patina_part_key(&part, key, error, sizeof error);
-                PatinaBaked* baked = patina_bake_part(&part, error, sizeof error);
-                patina_baked_free(baked);
-                return !keyed && !baked && error[0];
-            };
-            CHECK(!refused([](PatinaPartDesc&) { }));
-            CHECK(refused([](PatinaPartDesc& p) { p.mesh.faces = nullptr; }));
-            CHECK(refused([&](PatinaPartDesc& p) { p.mesh.positions = broken.data(); }));
-            CHECK(refused([](PatinaPartDesc& p) { p.contactCount = 1; }));
-            CHECK(refused([](PatinaPartDesc& p) { p.pose.scale = 0; }));
-            CHECK(refused([](PatinaPartDesc& p) { p.mode = 9; }));
-            CHECK(!refused([&](PatinaPartDesc& p) { p.contacts = &c, p.contactCount = 1; }));
-            for (const char* smart : {R"j({"texel": 0})j", R"j({"texel": -0.001})j", R"j({"texel": "fine"})j", R"j({"nosuch": 1})j",
-                                      R"j({"paint": ["a", "b", "c"]})j"})
-                CHECK(refused([&](PatinaPartDesc& p) { p.smart = smart; }));
-        }
+        mesh = {positions.data(), normals.data(), uvs.data(), uint32_t(box.vertices.size()),
+                box.indices.data(), uint32_t(box.indices.size()), faces.data(), uint32_t(faces.size() / 2)};
+    }
+    BoxPart(const BoxPart&) = delete;
 
-        const std::string near = keyWith(0.09), far = keyWith(5), farther = keyWith(6);
-        CHECK(near.size() == 64 && near == keyWith(0.09));
-        CHECK(near != keyWith(0.095));
-        CHECK(near != far && far == farther);
-        CHECK(far != keyWith(5, 0.01));
+    PatinaBaked* intrinsic(const char* name, const PatinaPose& pose, double contactX, std::string* key) const {
+        const PatinaContact c{{contactX, 0, 0}, 0.05, 1};
+        const double weathering[9] = {0, 0, 1, 1, 0, 0, 0, 1, 0};
+        PatinaPartDesc part{};
+        part.name = name;
+        part.mesh = mesh;
+        part.pose = pose;
+        part.smart = R"j({"material": "worn_paint"})j";
+        part.contacts = &c;
+        part.contactCount = 1;
+        part.weathering = weathering;
+        part.mode = PATINA_INTRINSIC;
+        char k[65] = "", error[256] = "";
+        if (patina_part_key(&part, k, error, sizeof error))
+            *key = k;
+        PatinaBaked* baked = patina_bake_part(&part, error, sizeof error);
+        if (!baked)
+            std::fprintf(stderr, "patina_bake_part: %s\n", error);
+        return baked;
+    }
+};
 
-        // A summary of the mesh gives the same key without it (C API 4), and
-        // refuses a part posed elsewhere than summarised.
-        auto summarisedWith = [&](double contactX, double partX, double summaryX) {
-            const PatinaContact c{{contactX, 0, 0}, 0.05, 1};
-            PatinaPartDesc part{};
-            part.name = "box";
-            part.pose = {{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {partX, 0, 0}};
-            part.smart = R"j({"material": "worn_paint"})j";
-            part.contacts = &c;
-            part.contactCount = 1;
-            const PatinaPose at{{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {summaryX, 0, 0}};
-            PatinaMeshSummary summary{};
-            char key[65] = "", error[256] = "";
-            if (!patina_mesh_summary(&mesh, &at, &summary, error, sizeof error))
-                return std::string("no summary: ") + error;
-            return patina_part_key_summarised(&part, &summary, key, error, sizeof error) ? std::string(key) : std::string();
-        };
-        CHECK(summarisedWith(0.09, 0, 0) == near);
-        CHECK(summarisedWith(5, 0, 0) == far);
-        CHECK(summarisedWith(5, 0.01, 0.01) == keyWith(5, 0.01));
-        CHECK(summarisedWith(5, 0.01, 0).empty());
+bool Same(const PatinaBaked* x, const PatinaBaked* y, int kind) {
+    const PatinaImage ix = patina_baked_image(x, kind), iy = patina_baked_image(y, kind);
+    if (ix.width != iy.width || ix.height != iy.height || !ix.rgba != !iy.rgba)
+        return false;
+    return !ix.rgba || std::memcmp(ix.rgba, iy.rgba, size_t(ix.width) * ix.height * 4) == 0;
+}
 
-        // The intrinsic bake (C API 5): the same key and the same texels for an
-        // identical part whatever its name, turn, place, contacts and weather.
-        auto intrinsic = [&](const char* name, const PatinaPose& pose, double contactX, std::string* key) {
-            const PatinaContact c{{contactX, 0, 0}, 0.05, 1};
-            const double weathering[9] = {0, 0, 1, 1, 0, 0, 0, 1, 0};
-            PatinaPartDesc part{};
-            part.name = name;
-            part.mesh = mesh;
-            part.pose = pose;
-            part.smart = R"j({"material": "worn_paint"})j";
-            part.contacts = &c;
-            part.contactCount = 1;
-            part.weathering = weathering;
-            part.mode = PATINA_INTRINSIC;
-            char k[65] = "", error[256] = "";
-            if (patina_part_key(&part, k, error, sizeof error))
-                *key = k;
-            PatinaBaked* baked = patina_bake_part(&part, error, sizeof error);
-            if (!baked)
-                std::fprintf(stderr, "patina_bake_part: %s\n", error);
-            return baked;
-        };
-        std::string ka, kb, kc;
-        PatinaBaked* a = intrinsic("box_a", {{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {0, 0, 0}}, 0.09, &ka);
-        PatinaBaked* b = intrinsic("box_b", {{0, -1, 0, 1, 0, 0, 0, 0, 1}, 1, {3.2, -1.5, 7}}, 5, &kb);
-        PatinaBaked* c = intrinsic("box_c", {{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1.5, {0, 0, 0}}, 5, &kc);
-        CHECK(a && b && c);
-        CHECK(ka.size() == 64 && ka == kb && ka != kc);
-        if (a && b) {
-            CHECK(patina_baked_vertex_count(a) == patina_baked_vertex_count(b));
-            CHECK(std::memcmp(patina_baked_uvs(a), patina_baked_uvs(b), patina_baked_vertex_count(a) * 2 * sizeof(float)) == 0);
-            for (int kind = PATINA_ALBEDO; kind <= PATINA_NORMAL; ++kind) {
-                const PatinaImage ia = patina_baked_image(a, kind), ib = patina_baked_image(b, kind);
-                CHECK(ia.width == ib.width && ia.height == ib.height && !ia.rgba == !ib.rgba);
-                if (ia.rgba && ib.rgba && ia.width == ib.width && ia.height == ib.height)
-                    CHECK(std::memcmp(ia.rgba, ib.rgba, size_t(ia.width) * ia.height * 4) == 0);
-            }
+// Keys: the same part, the same key; a contact near enough to reach it
+// changes it, one far away doesn't; moving the part changes it.
+void TestKeys() {
+    const BoxPart boxPart;
+    const PatinaMeshDesc& mesh = boxPart.mesh;
+    auto keyWith = [&](double contactX, double partX = 0) {
+        const PatinaContact c{{contactX, 0, 0}, 0.05, 1};
+        PatinaPartDesc part{};
+        part.name = "box";
+        part.mesh = mesh;
+        part.pose = {{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {partX, 0, 0}};
+        part.smart = R"j({"material": "worn_paint"})j";
+        part.contacts = &c;
+        part.contactCount = 1;
+        char key[65] = "", error[256] = "";
+        const int ok = patina_part_key(&part, key, error, sizeof error);
+        if (!ok)
+            std::fprintf(stderr, "patina_part_key: %s\n", error);
+        return ok ? std::string(key) : std::string();
+    };
+    const std::string near = keyWith(0.09), far = keyWith(5), farther = keyWith(6);
+    CHECK(near.size() == 64 && near == keyWith(0.09));
+    CHECK(near != keyWith(0.095));
+    CHECK(near != far && far == farther);
+    CHECK(far != keyWith(5, 0.01));
+
+    // A summary of the mesh gives the same key without it (C API 4), and
+    // refuses a part posed elsewhere than summarised.
+    auto summarisedWith = [&](double contactX, double partX, double summaryX) {
+        const PatinaContact c{{contactX, 0, 0}, 0.05, 1};
+        PatinaPartDesc part{};
+        part.name = "box";
+        part.pose = {{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {partX, 0, 0}};
+        part.smart = R"j({"material": "worn_paint"})j";
+        part.contacts = &c;
+        part.contactCount = 1;
+        const PatinaPose at{{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {summaryX, 0, 0}};
+        PatinaMeshSummary summary{};
+        char key[65] = "", error[256] = "";
+        if (!patina_mesh_summary(&mesh, &at, &summary, error, sizeof error))
+            return std::string("no summary: ") + error;
+        return patina_part_key_summarised(&part, &summary, key, error, sizeof error) ? std::string(key) : std::string();
+    };
+    CHECK(summarisedWith(0.09, 0, 0) == near);
+    CHECK(summarisedWith(5, 0, 0) == far);
+    CHECK(summarisedWith(5, 0.01, 0.01) == keyWith(5, 0.01));
+    CHECK(summarisedWith(5, 0.01, 0).empty());
+}
+
+// What can't be baked: told so, and given no key.
+void TestRefusedParts() {
+    const BoxPart boxPart;
+    const PatinaMeshDesc& mesh = boxPart.mesh;
+    const PatinaContact c{{0, 0, 0}, 0.05, 1};
+    std::vector<float> broken = boxPart.positions;
+    broken[4] = std::nanf("");
+    auto refused = [&](auto&& change) {
+        PatinaPartDesc part{};
+        part.name = "box";
+        part.mesh = mesh;
+        part.pose = {{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {0, 0, 0}};
+        part.smart = R"j({"material": "worn_paint", "texel": 0.01})j";
+        change(part);
+        char key[65] = "", error[256] = "";
+        const bool keyed = patina_part_key(&part, key, error, sizeof error);
+        PatinaBaked* baked = patina_bake_part(&part, error, sizeof error);
+        patina_baked_free(baked);
+        return !keyed && !baked && error[0];
+    };
+    CHECK(!refused([](PatinaPartDesc&) { }));
+    CHECK(refused([](PatinaPartDesc& p) { p.mesh.faces = nullptr; }));
+    CHECK(refused([&](PatinaPartDesc& p) { p.mesh.positions = broken.data(); }));
+    CHECK(refused([](PatinaPartDesc& p) { p.contactCount = 1; }));
+    CHECK(refused([](PatinaPartDesc& p) { p.pose.scale = 0; }));
+    CHECK(refused([](PatinaPartDesc& p) { p.mode = 9; }));
+    CHECK(!refused([&](PatinaPartDesc& p) { p.contacts = &c, p.contactCount = 1; }));
+    for (const char* smart : {R"j({"texel": 0})j", R"j({"texel": -0.001})j", R"j({"texel": "fine"})j", R"j({"nosuch": 1})j",
+                              R"j({"paint": ["a", "b", "c"]})j"})
+        CHECK(refused([&](PatinaPartDesc& p) { p.smart = smart; }));
+}
+
+// The intrinsic bake (C API 5): the same key and the same texels for an
+// identical part whatever its name, turn, place, contacts and weather.
+void TestIntrinsicBake() {
+    const BoxPart boxPart;
+    std::string ka, kb, kc;
+    PatinaBaked* a = boxPart.intrinsic("box_a", {{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {0, 0, 0}}, 0.09, &ka);
+    PatinaBaked* b = boxPart.intrinsic("box_b", {{0, -1, 0, 1, 0, 0, 0, 0, 1}, 1, {3.2, -1.5, 7}}, 5, &kb);
+    PatinaBaked* c = boxPart.intrinsic("box_c", {{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1.5, {0, 0, 0}}, 5, &kc);
+    CHECK(a && b && c);
+    CHECK(ka.size() == 64 && ka == kb && ka != kc);
+    if (a && b) {
+        CHECK(patina_baked_vertex_count(a) == patina_baked_vertex_count(b));
+        CHECK(std::memcmp(patina_baked_uvs(a), patina_baked_uvs(b), patina_baked_vertex_count(a) * 2 * sizeof(float)) == 0);
+        for (int kind = PATINA_ALBEDO; kind <= PATINA_NORMAL; ++kind) {
+            const PatinaImage ia = patina_baked_image(a, kind), ib = patina_baked_image(b, kind);
+            CHECK(ia.width == ib.width && ia.height == ib.height && !ia.rgba == !ib.rgba);
+            if (ia.rgba && ib.rgba && ia.width == ib.width && ia.height == ib.height)
+                CHECK(std::memcmp(ia.rgba, ib.rgba, size_t(ia.width) * ia.height * 4) == 0);
         }
-        // The wear split (C API 6): its intrinsic textures are the intrinsic bake's, byte for byte; the
-        // variant only where a contact reaches; the dust mask on the top only; a copy turned with its
-        // weather turned alike shares key and bytes.
-        auto split = [&](const PatinaPose& pose, double contactX, const double* weathering, std::string* key) {
-            const PatinaContact c{{contactX, 0, 0}, 0.05, 1};
-            PatinaPartDesc part{};
-            part.name = "box_split";
-            part.mesh = mesh;
-            part.pose = pose;
-            part.smart = R"j({"material": "worn_paint"})j";
-            part.contacts = &c;
-            part.contactCount = 1;
-            part.weathering = weathering;
-            part.mode = PATINA_SPLIT;
-            char k[65] = "", error[256] = "";
-            if (patina_part_key(&part, k, error, sizeof error))
-                *key = k;
-            PatinaBaked* baked = patina_bake_part(&part, error, sizeof error);
-            if (!baked)
-                std::fprintf(stderr, "patina_bake_part (split): %s\n", error);
-            return baked;
-        };
-        auto same = [](const PatinaBaked* x, const PatinaBaked* y, int kind) {
-            const PatinaImage ix = patina_baked_image(x, kind), iy = patina_baked_image(y, kind);
-            if (ix.width != iy.width || ix.height != iy.height || !ix.rgba != !iy.rgba)
-                return false;
-            return !ix.rgba || std::memcmp(ix.rgba, iy.rgba, size_t(ix.width) * ix.height * 4) == 0;
-        };
-        const double up[9] = {0, 1, 0, 0, 1, 0, 0, 1, 0};
-        std::string kf, kn, kt, ki;
-        PatinaBaked* intr = intrinsic("box_i", {{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {0, 0, 0}}, 5, &ki);
-        PatinaBaked* sFar = split({{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {0, 0, 0}}, 5, up, &kf);
-        PatinaBaked* sNear = split({{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {0, 0, 0}}, 0.09, up, &kn);
-        // turned 90 degrees about z (x -> y), the weather turned with it: the part sees the same
-        const double upTurned[9] = {-1, 0, 0, -1, 0, 0, -1, 0, 0};
-        PatinaBaked* turned = split({{0, -1, 0, 1, 0, 0, 0, 0, 1}, 1, {2, 3, 4}}, 50, upTurned, &kt);
-        CHECK(intr && sFar && sNear && turned);
-        if (intr && sFar && sNear && turned) {
-            for (int kind = PATINA_ALBEDO; kind <= PATINA_NORMAL; ++kind) {
-                CHECK(same(intr, sFar, kind));
-                CHECK(same(intr, sNear, kind));
-            }
-            CHECK(!patina_baked_image(sFar, PATINA_VARIANT_ALBEDO).rgba);
-            CHECK(patina_baked_image(sNear, PATINA_VARIANT_ALBEDO).rgba != nullptr);
-            const PatinaImage dust = patina_baked_image(sFar, PATINA_PLACEMENT_MASK);
-            const PatinaImage albedo = patina_baked_image(sFar, PATINA_ALBEDO);
-            CHECK(dust.rgba && dust.width * 2 == albedo.width && dust.height * 2 == albedo.height);
-            if (dust.rgba) {
-                uint8_t top = 0;
-                size_t zero = 0;
-                for (size_t i = 0; i < size_t(dust.width) * dust.height; ++i)
-                    top = std::max(top, dust.rgba[i * 4]), zero += dust.rgba[i * 4] == 0;
-                CHECK(top > 200);                                        // the open top, dusty
-                CHECK(zero > size_t(dust.width) * dust.height / 2);      // the sides and the bottom, clean
-            }
-            // the noise in the albedo's alpha: not all 255
-            bool varied = false;
-            for (size_t i = 0; i < size_t(albedo.width) * albedo.height && !varied; ++i)
-                varied = albedo.rgba[i * 4 + 3] != 255;
-            CHECK(varied);
-            CHECK(kt == kf && kt != kn && kf != ki);
-            for (int kind = PATINA_ALBEDO; kind <= PATINA_PLACEMENT_MASK; ++kind)
-                CHECK(same(sFar, turned, kind));
-            PatinaMaskLook look{};
-            CHECK(patina_mask_look(R"j({"material": "worn_paint"})j", nullptr, &look) == 1 && look.noiseMax > 1 &&
-                  look.weight[0] > 0);
-            CHECK(patina_mask_look(R"j({"material": "bare_metal"})j", nullptr, &look) == 0);
+    }
+    patina_baked_free(a);
+    patina_baked_free(b);
+    patina_baked_free(c);
+}
+
+// The wear split (C API 6): its intrinsic textures are the intrinsic bake's, byte for byte; the
+// variant only where a contact reaches; the dust mask on the top only; a copy turned with its
+// weather turned alike shares key and bytes.
+void TestWearSplit() {
+    const BoxPart boxPart;
+    const PatinaMeshDesc& mesh = boxPart.mesh;
+    auto split = [&](const PatinaPose& pose, double contactX, const double* weathering, std::string* key) {
+        const PatinaContact c{{contactX, 0, 0}, 0.05, 1};
+        PatinaPartDesc part{};
+        part.name = "box_split";
+        part.mesh = mesh;
+        part.pose = pose;
+        part.smart = R"j({"material": "worn_paint"})j";
+        part.contacts = &c;
+        part.contactCount = 1;
+        part.weathering = weathering;
+        part.mode = PATINA_SPLIT;
+        char k[65] = "", error[256] = "";
+        if (patina_part_key(&part, k, error, sizeof error))
+            *key = k;
+        PatinaBaked* baked = patina_bake_part(&part, error, sizeof error);
+        if (!baked)
+            std::fprintf(stderr, "patina_bake_part (split): %s\n", error);
+        return baked;
+    };
+    const double up[9] = {0, 1, 0, 0, 1, 0, 0, 1, 0};
+    std::string kf, kn, kt, ki;
+    PatinaBaked* intr = boxPart.intrinsic("box_i", {{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {0, 0, 0}}, 5, &ki);
+    PatinaBaked* sFar = split({{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {0, 0, 0}}, 5, up, &kf);
+    PatinaBaked* sNear = split({{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {0, 0, 0}}, 0.09, up, &kn);
+    // turned 90 degrees about z (x -> y), the weather turned with it: the part sees the same
+    const double upTurned[9] = {-1, 0, 0, -1, 0, 0, -1, 0, 0};
+    PatinaBaked* turned = split({{0, -1, 0, 1, 0, 0, 0, 0, 1}, 1, {2, 3, 4}}, 50, upTurned, &kt);
+    CHECK(intr && sFar && sNear && turned);
+    if (intr && sFar && sNear && turned) {
+        for (int kind = PATINA_ALBEDO; kind <= PATINA_NORMAL; ++kind) {
+            CHECK(Same(intr, sFar, kind));
+            CHECK(Same(intr, sNear, kind));
         }
-        for (PatinaBaked* p : {intr, sFar, sNear, turned})
-            patina_baked_free(p);
-        // A flow drawn the part's own way (frame "part"): intrinsic, so SPLIT's intrinsic bytes are
-        // INTRINSIC's (it was zeroed as placed once)
-        {
-            const std::filesystem::path dir = std::filesystem::temp_directory_path() / "patina_test_partflow";
-            std::filesystem::create_directories(dir);
-            std::ofstream(dir / "part_flow.json") << R"j({
+        CHECK(!patina_baked_image(sFar, PATINA_VARIANT_ALBEDO).rgba);
+        CHECK(patina_baked_image(sNear, PATINA_VARIANT_ALBEDO).rgba != nullptr);
+        const PatinaImage dust = patina_baked_image(sFar, PATINA_PLACEMENT_MASK);
+        const PatinaImage albedo = patina_baked_image(sFar, PATINA_ALBEDO);
+        CHECK(dust.rgba && dust.width * 2 == albedo.width && dust.height * 2 == albedo.height);
+        if (dust.rgba) {
+            uint8_t top = 0;
+            size_t zero = 0;
+            for (size_t i = 0; i < size_t(dust.width) * dust.height; ++i)
+                top = std::max(top, dust.rgba[i * 4]), zero += dust.rgba[i * 4] == 0;
+            CHECK(top > 200);                                        // the open top, dusty
+            CHECK(zero > size_t(dust.width) * dust.height / 2);      // the sides and the bottom, clean
+        }
+        // the noise in the albedo's alpha: not all 255
+        bool varied = false;
+        for (size_t i = 0; i < size_t(albedo.width) * albedo.height && !varied; ++i)
+            varied = albedo.rgba[i * 4 + 3] != 255;
+        CHECK(varied);
+        CHECK(kt == kf && kt != kn && kf != ki);
+        for (int kind = PATINA_ALBEDO; kind <= PATINA_PLACEMENT_MASK; ++kind)
+            CHECK(Same(sFar, turned, kind));
+        PatinaMaskLook look{};
+        CHECK(patina_mask_look(R"j({"material": "worn_paint"})j", nullptr, &look) == 1 && look.noiseMax > 1 &&
+              look.weight[0] > 0);
+        CHECK(patina_mask_look(R"j({"material": "bare_metal"})j", nullptr, &look) == 0);
+    }
+    for (PatinaBaked* p : {intr, sFar, sNear, turned})
+        patina_baked_free(p);
+}
+
+// A flow drawn the part's own way (frame "part"): intrinsic, so SPLIT's intrinsic bytes are
+// INTRINSIC's (it was zeroed as placed once)
+void TestPartFrameFlow() {
+    const BoxPart boxPart;
+    const PatinaMeshDesc& mesh = boxPart.mesh;
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "patina_test_partflow";
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "part_flow.json") << R"j({
   "name": "part_flow",
   "generators": [
-    {"type": "flow", "name": "gas", "source": "0.5", "direction": [0, -1, 0], "frame": "part",
-     "seeds": 0.5, "length": 0.6, "meander": 0.15, "width": 0.01, "spread": 0.01}
+{"type": "flow", "name": "gas", "source": "0.5", "direction": [0, -1, 0], "frame": "part",
+ "seeds": 0.5, "length": 0.6, "meander": 0.15, "width": 0.01, "spread": 0.01}
   ],
   "layers": [
-    {"name": "base", "albedo": "0.2", "roughness": 0.7},
-    {"name": "streaks", "albedo": {"to": "0.8", "mask": "gas"}, "roughness": {"to": 0.3, "mask": "gasDeposit"}}
+{"name": "base", "albedo": "0.2", "roughness": 0.7},
+{"name": "streaks", "albedo": {"to": "0.8", "mask": "gas"}, "roughness": {"to": 0.3, "mask": "gasDeposit"}}
   ]
 })j";
-            const std::string dirString = dir.string();
-            auto bake = [&](int mode) {
-                PatinaPartDesc part{};
-                part.name = "box_flow";
-                part.mesh = mesh;
-                part.pose = {{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {0, 0, 0}};
-                part.smart = R"j({"material": "part_flow.json"})j";
-                part.materialDir = dirString.c_str();
-                part.mode = mode;
-                char error[256] = "";
-                PatinaBaked* baked = patina_bake_part(&part, error, sizeof error);
-                if (!baked)
-                    std::fprintf(stderr, "patina_bake_part (part flow): %s\n", error);
-                return baked;
-            };
-            PatinaBaked* fi = bake(PATINA_INTRINSIC);
-            PatinaBaked* fs = bake(PATINA_SPLIT);
-            CHECK(fi && fs);
-            if (fi && fs) {
-                CHECK(same(fi, fs, PATINA_ALBEDO));
-                CHECK(same(fi, fs, PATINA_PBR));
-                CHECK(!patina_baked_image(fs, PATINA_VARIANT_ALBEDO).rgba);
-            }
-            patina_baked_free(fi);
-            patina_baked_free(fs);
-        }
-        patina_baked_free(a);
-        patina_baked_free(b);
-        patina_baked_free(c);
+    const std::string dirString = dir.string();
+    auto bake = [&](int mode) {
+        PatinaPartDesc part{};
+        part.name = "box_flow";
+        part.mesh = mesh;
+        part.pose = {{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, {0, 0, 0}};
+        part.smart = R"j({"material": "part_flow.json"})j";
+        part.materialDir = dirString.c_str();
+        part.mode = mode;
+        char error[256] = "";
+        PatinaBaked* baked = patina_bake_part(&part, error, sizeof error);
+        if (!baked)
+            std::fprintf(stderr, "patina_bake_part (part flow): %s\n", error);
+        return baked;
+    };
+    PatinaBaked* fi = bake(PATINA_INTRINSIC);
+    PatinaBaked* fs = bake(PATINA_SPLIT);
+    CHECK(fi && fs);
+    if (fi && fs) {
+        CHECK(Same(fi, fs, PATINA_ALBEDO));
+        CHECK(Same(fi, fs, PATINA_PBR));
+        CHECK(!patina_baked_image(fs, PATINA_VARIANT_ALBEDO).rgba);
     }
+    patina_baked_free(fi);
+    patina_baked_free(fs);
+}
+
+} // namespace
+
+int main() {
+    TestStock();
+    TestSharedKey();
+    TestSameTwice();
+    TestTiledFace();
+    TestBuiltins();
+    TestRefusals();
+    TestParameters();
+    TestFaceUV();
+    TestExposure();
+    TestFlow();
+    TestFlecksAndBlur();
+    TestKeys();
+    TestRefusedParts();
+    TestIntrinsicBake();
+    TestWearSplit();
+    TestPartFrameFlow();
     patina_shutdown();
 
     if (g_failures) {
