@@ -1,0 +1,61 @@
+#pragma once
+
+// A material worked out at one texel on the processor: its lets, then its layers from the bottom to the top.
+
+#include "bands.hpp"
+#include "material_impl.hpp"
+#include "surface.hpp"
+
+#include <array>
+#include <vector>
+
+namespace patina::detail {
+
+// What of a material a bake draws; the rest is the renderer's to draw at runtime.
+struct DrawnParts {
+    // With the runtime detail layers: they paint only their height, and their fields go to the pbr texture's R and A (0.5 +
+    // field - at, the layer above 0.5 once the renderer adds the noise; raised to what they cover whatever the noise).
+    bool detailed = false;
+    // With the fine detail: its lets take their stand-ins, and its amount goes to the pbr texture's R.
+    bool fine = false;
+    // Without the placement mask's layer; its noise goes to the albedo's alpha.
+    bool masked = false;
+    bool height = false;
+    bool extra = false;   // a film's or a growth's two channels
+};
+DrawnParts DrawnPartsOf(const Material::Impl& material, const Look& look, const BakeOptions& options);
+
+struct TexelLook {
+    std::array<float, 4> albedo, pbr, masks, extra;   // (extra: two numbers, 0 and 1)
+    float height = 0;
+};
+
+class TexelShader {
+public:
+    TexelShader(const Material::Impl& material, const std::vector<Val>& params, const SurfaceMaps& surface, const DrawnParts& parts);
+
+    using Step = std::array<float, 3>;
+    // How far the next texel is on the solid, along the atlas's x and y (0: it has none beside it in its chart).
+    struct Steps {
+        Step dx{}, dy{};
+    };
+    Steps stepsAt(uint32_t x, uint32_t y) const;
+
+    // The texel c.index over its bands (bands.glsl), at the material's samples in each, averaged. `lets`: room for its
+    // lets. `placement`, if given: the placement mask's let.
+    TexelLook shade(ExprContext& c, Val* lets, const Steps& along, float* placement) const;
+
+private:
+    const Material::Impl& m_material;
+    const SurfaceMaps& m_surface;
+    DrawnParts m_parts;
+    std::vector<const Expr*> m_letExprs;   // (or their stand-ins)
+    std::vector<char> m_left, m_onlyHeight;   // of each layer
+    float m_extraLeast = 0, m_extraMost = 1;
+
+    void evalLets(const ExprContext& c, Val* lets) const;
+    TexelLook atPoint(ExprContext& c, const Val* lets) const;
+    Step across(size_t idx, size_t step, bool hasBefore, bool hasAfter) const;
+};
+
+} // namespace patina::detail

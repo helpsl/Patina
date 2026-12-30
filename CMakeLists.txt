@@ -100,6 +100,7 @@ add_library(Patina STATIC
   src/bake.cpp
   src/c_api.cpp
   src/expr.cpp
+  src/float_image.cpp
   src/flow.cpp
   src/generators.cpp
   src/growth.cpp
@@ -111,9 +112,11 @@ add_library(Patina STATIC
   src/pam.cpp
   src/plan.cpp
   src/repeating.cpp
+  src/runtime_look.cpp
   src/pointcloud.cpp
   src/stages.cpp
   src/surface.cpp
+  src/texel_shader.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/builtin_materials.cpp
 )
 
