@@ -110,10 +110,13 @@ add_library(Patina STATIC
   src/mesh.cpp
   src/occluders.cpp
   src/pam.cpp
+  src/part_desc.cpp
+  src/part_key.cpp
   src/plan.cpp
   src/repeating.cpp
   src/runtime_look.cpp
   src/pointcloud.cpp
+  src/smart_block.cpp
   src/stages.cpp
   src/surface.cpp
   src/texel_shader.cpp
