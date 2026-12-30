@@ -72,17 +72,16 @@ Shader WrittenInto(const Spirv& shader, const Expr& expression, const std::vecto
 }
 
 // The shader a generator's expression goes into (null: it has none).
-const Spirv* ShaderOf(const std::string& generatorType, bool repeating, bool rays) {
-    if (generatorType == "scratches")
-        return repeating ? &kScratches_REPEAT : &kScratches;
-    if (generatorType == "flecks")
-        return repeating ? &kFlecks_REPEAT : &kFlecks;
-    if (generatorType == "blur")
-        return repeating ? &kSource_REPEAT : &kSource;
-    if (generatorType == "branches")
-        return &kBranch_lines;
-    if (generatorType == "flow")
-        return rays ? &kFlow_RAYS : &kFlow;
+const Spirv* ShaderOf(GeneratorType type, bool repeating, bool rays) {
+    switch (type) {
+    case GeneratorType::Scratches: return repeating ? &kScratches_REPEAT : &kScratches;
+    case GeneratorType::Flecks: return repeating ? &kFlecks_REPEAT : &kFlecks;
+    case GeneratorType::Blur: return repeating ? &kSource_REPEAT : &kSource;
+    case GeneratorType::Branches: return &kBranch_lines;
+    case GeneratorType::Flow: return rays ? &kFlow_RAYS : &kFlow;
+    case GeneratorType::Exposure:
+    case GeneratorType::Facing: return nullptr;
+    }
     return nullptr;
 }
 
@@ -94,13 +93,13 @@ Prepared::Generator PrepareGenerator(const Device& device, const PartInput& in, 
     out.map = stage.map;
     out.placed = stage.placed;
     out.readsPlacement = stage.neutral != PlannedStage::Same;
-    if (gen.type == "branches")
-        out.branches = BranchesOf(gen, in.options, parametersOnly);
-    if (gen.type == "scratches" || gen.type == "flecks")
+    if (gen.type == GeneratorType::Branches)
+        out.branches = BranchOptionsOf(gen, in.options, parametersOnly);
+    if (gen.type == GeneratorType::Scratches || gen.type == GeneratorType::Flecks)
         out.amount = gen.amount.eval(parametersOnly).v[0];
     if (const Spirv* shader = ShaderOf(gen.type, in.options.tile.pixels, device.rays))
         out.shader = WrittenInto(*shader, gen.density, params);
-    if (gen.type == "branches") {
+    if (gen.type == GeneratorType::Branches) {
         out.stops = WrittenInto(kBranch_stops, gen.density, params);
         out.drawn = WrittenInto(kBranch_draw, gen.density, params);
         if (gen.imperfections)
@@ -108,7 +107,7 @@ Prepared::Generator PrepareGenerator(const Device& device, const PartInput& in, 
         if (gen.growth)
             out.speeds = WrittenInto(kSource, *gen.growth, params);
     }
-    if (gen.type == "flow" && !device.atomics64)
+    if (gen.type == GeneratorType::Flow && !device.atomics64)
         throw GpuError("no 64-bit atomics for the flow");
     return out;
 }
@@ -147,7 +146,7 @@ Prepared Prepare(const Device& device, const PartInput& in) {
     for (const PlannedStage& stage : plan.stages)
         if (stage.kind == PlannedStage::Drawn) {
             out.generators.push_back(PrepareGenerator(device, in, stage, out.params));
-            needsRays = needsRays || stage.generator->type == "flow" || stage.generator->type == "exposure";
+            needsRays = needsRays || stage.generator->type == GeneratorType::Flow || stage.generator->type == GeneratorType::Exposure;
         }
     if (needsRays && in.reach > 0 && !device.rays) {
         Occluders occluders;

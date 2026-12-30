@@ -428,15 +428,15 @@ float RewriteMaterial(Material::Impl& m, const std::vector<Val>& params, bool de
     TileRewriter rewriter(m, params, stock, metres);
     float reach = 0;
     for (Material::Impl::Generator& g : m.generators) {
-        if (Material::Impl::Placed(g) && g.type != "flecks")
+        if (Material::Impl::Placed(g) && g.type != GeneratorType::Flecks)
             continue;   // (a tile is placed nowhere)
-        if (g.type == "branches")
+        if (g.type == GeneratorType::Branches)
             throw std::runtime_error(m.name + " can't repeat: " + g.name + ": branches");
         if (g.density.program())
             rewriter.rewriteResult(g.density, g.name);
-        if (g.type == "blur")
+        if (g.type == GeneratorType::Blur)
             reach += std::max(g.radius, texel);
-        else if (g.type == "flecks")
+        else if (g.type == GeneratorType::Flecks)
             reach += 0.5f * g.sizeMax * (2.7f + 2.4f * (1 + 3 * g.smear));
     }
     const bool fine = detail && m.fine.on;

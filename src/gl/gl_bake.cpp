@@ -225,7 +225,7 @@ private:
         }
         const Material::Impl::Generator& gen = *s.generator;
         const Vec3 toward = Normalised(DirectionOf(gen, in.options));
-        if (gen.type == "facing") {
+        if (gen.type == GeneratorType::Facing) {
             Texture map = newImage(R32F, W, H);
             use("", {{"gl/facing.frag"}});
             set("uWay", toward);
@@ -234,12 +234,12 @@ private:
             drawOver(map);
             storeMap(s.map, false);
             drop(map);
-        } else if (gen.type == "exposure")
+        } else if (gen.type == GeneratorType::Exposure)
             drawExposure(s, toward);
         else
             for (const bool neutral : {false, true})
                 if (!neutral || s.neutral == PlannedStage::Again)
-                    gen.type == "scratches" ? drawScratches(s, neutral) : gen.type == "branches" ? drawBranches(s, neutral) : drawBlur(s, neutral);
+                    gen.type == GeneratorType::Scratches ? drawScratches(s, neutral) : gen.type == GeneratorType::Branches ? drawBranches(s, neutral) : drawBlur(s, neutral);
     }
 
     // The buckets as the shaders have them (gl/buckets.glsl).
@@ -401,8 +401,8 @@ private:
         ExprContext once;
         once.params = in.params.data();
         Branching b;
-        b.options = BranchesOf(*s.generator, in.options, once);
-        const BranchSet all = BranchesOf(in.seed, b.options, size_t(W) * H, in.surface.texel);
+        b.options = BranchOptionsOf(*s.generator, in.options, once);
+        const BranchSet all = BranchSetOf(in.seed, b.options, size_t(W) * H, in.surface.texel);
         if (uint64_t(all.trees) * all.strokes > 1u << 24)
             throw Failed(std::format("{} trees of {} branches", all.trees, all.strokes));
         std::vector<std::array<uint32_t, 3>> strokes;
@@ -805,7 +805,7 @@ private:
 bool Ready() { return bool(Lease()); }
 
 bool Can(const PlannedStage& stage) {
-    return stage.kind != PlannedStage::Drawn || (stage.generator->type != "flow" && stage.generator->type != "flecks");
+    return stage.kind != PlannedStage::Drawn || (stage.generator->type != GeneratorType::Flow && stage.generator->type != GeneratorType::Flecks);
 }
 
 std::optional<Baked> Bake(const Input& in, std::string& why) {

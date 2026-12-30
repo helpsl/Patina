@@ -37,7 +37,7 @@ struct BranchOptions {
     shared::BranchKind kind;
     const Expr *imperfections = nullptr, *growth = nullptr;   // per texel (none: sound; as fast everywhere)
 };
-BranchSet BranchesOf(uint64_t seed, const BranchOptions& o, size_t texels, float texel);
+BranchSet BranchSetOf(uint64_t seed, const BranchOptions& o, size_t texels, float texel);
 // For who draws them by the point (WebGL2): the strokes there may be, those of about a length together, their tree's number,
 // their own in it and where in the list what they leave is.
 struct BranchRun {

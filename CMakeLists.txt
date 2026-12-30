@@ -118,6 +118,7 @@ add_library(Patina STATIC
   src/pointcloud.cpp
   src/smart_block.cpp
   src/stages.cpp
+  src/stage_graph.cpp
   src/surface.cpp
   src/texel_shader.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/builtin_materials.cpp

@@ -182,7 +182,7 @@ private:
         // (its properties, limits and defaults: stages.cpp)
         const Stage s = detail::ReadStage(type ? type->s : "", given, at);
         Material::Impl::Generator gen;
-        gen.type = s.type();
+        gen.type = detail::GeneratorTypeOf(s);
         gen.name = s.name;
         const auto toward = [&](const stage::Direction& d) { gen.direction = d.toward, gen.vector = d.vector, gen.partFrame = d.ofPart; };
         const auto expression = [&](const char* key, const std::string& text, bool texel) {
@@ -224,7 +224,7 @@ private:
         } else
             Fail(at, "a stage that draws a map expected");
         names.maps.push_back(gen.name);
-        if (const char* second = detail::SecondMap(gen.type))
+        if (const char* second = detail::SecondMap(NameOf(gen.type)))
             names.maps.push_back(gen.name + second); // the bake adds it next
         m.generators.push_back(std::move(gen));
     }
@@ -548,7 +548,7 @@ private:
 };
 
 Material::Impl Build(const json::Value& given) {
-    const json::Value root = given.get("stages") ? detail::ByKind(given) : given;
+    const json::Value root = given.get("stages") ? detail::AsGeneratorsLetsLayers(given) : given;
     return MaterialReader(root).read();
 }
 
@@ -610,9 +610,9 @@ const std::vector<Material::Param>& Material::params() const { return m_impl->pa
 float Material::reach() const {
     float r = 0;
     for (const Impl::Generator& g : m_impl->generators)
-        if (g.type == "exposure")
+        if (g.type == detail::GeneratorType::Exposure)
             r = std::max(r, g.reach);
-        else if (g.type == "flow")
+        else if (g.type == detail::GeneratorType::Flow)
             r = std::max(r, g.length);
     return r;
 }

@@ -19,16 +19,22 @@ namespace detail {
 [[noreturn]] inline void Fail(const std::string& where, const std::string& what) { throw std::runtime_error(where + ": " + what); }
 // What the second map of a stage that draws two is called, after the stage's name (null: it draws one).
 inline const char* SecondMap(std::string_view type) { return type == "flow" ? "Deposit" : type == "branches" ? "Cover" : nullptr; }
+
+// What draws a map: Stage::does's first alternatives, in their order.
+enum class GeneratorType { Scratches, Exposure, Facing, Flow, Flecks, Blur, Branches };
+const char* NameOf(GeneratorType type);   // as a material's JSON has it
 } // namespace detail
 
 struct Material::Impl {
+    using GeneratorType = detail::GeneratorType;
+
     std::string name;
     std::vector<Param> params;
     std::vector<detail::Val> defaults; // the params as values
 
     // Drawn before the layers, each into a map of its name.
     struct Generator {
-        std::string type; // "scratches", "exposure", "facing", "flow", "flecks", "blur", "branches"
+        GeneratorType type = GeneratorType::Scratches;
         std::string name;
         detail::Expr amount;  // scratches, flecks, branches: parameters only, once per bake
         detail::Expr density; // scratches, flecks: per texel, over the maps before it; flow, blur, branches: the source
@@ -59,13 +65,13 @@ struct Material::Impl {
     // A generator that reads the part's placement (the weather's up, rain or sun; a body-frame vector;
     // flow, downhill by default): its map is placement wear, 0 in the intrinsic bake.
     static bool Placed(const Generator& g) {
-        if (g.type == "scratches" || g.type == "blur")
+        if (g.type == GeneratorType::Scratches || g.type == GeneratorType::Blur)
             return false;
         if (g.direction == "up" || g.direction == "rain" || g.direction == "sun")
             return true;
         if (g.direction == "vector")
             return !g.partFrame;
-        return g.type == "flow";   // (flecks with no smear, exposure "normal": the part's own)
+        return g.type == GeneratorType::Flow;   // (flecks with no smear, exposure "normal": the part's own)
     }
 
     // In order; a pair (specks) fills two values.

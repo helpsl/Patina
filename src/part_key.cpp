@@ -61,7 +61,7 @@ struct PlacementReads {
     explicit PlacementReads(const Material& material) {
         for (const auto& g : material.impl().generators) {
             weather = weather || g.direction == "up" || g.direction == "rain" || g.direction == "sun" ||
-                      (g.type == "flow" && g.direction.empty());
+                      (g.type == GeneratorType::Flow && g.direction.empty());
             bodyVector = bodyVector || (g.direction == "vector" && !g.partFrame);
         }
     }

@@ -75,11 +75,12 @@ void Recorder::allocateMaps() {
         if (prepared.placedMaps >> i & 1)
             data.neutral[i] = 0;
     for (size_t i = 0; i < prepared.generators.size(); ++i) {
-        const std::string& type = prepared.material.generators[i].type;
+        const GeneratorType type = prepared.material.generators[i].type;
         const Prepared::Generator& stage = prepared.generators[i];
         // (a placed one is 0, but flecks keep their pattern)
-        const bool again = stage.readsPlacement && (type == "scratches" || type == "flecks" || type == "blur" || ((type == "flow" || type == "branches") && !stage.placed));
-        for (int k = 0; again && k < (SecondMap(type) ? 2 : 1); ++k)
+        const bool again = stage.readsPlacement && (type == GeneratorType::Scratches || type == GeneratorType::Flecks || type == GeneratorType::Blur ||
+                                                    ((type == GeneratorType::Flow || type == GeneratorType::Branches) && !stage.placed));
+        for (int k = 0; again && k < (SecondMap(NameOf(type)) ? 2 : 1); ++k)
             data.neutral[stage.map + k] = recording.memory(texels * 4);
     }
 }
@@ -283,13 +284,13 @@ void Recorder::generate() {
     const std::vector<Generator>& generators = prepared.material.generators;
     // (first: they stay for all the generators)
     for (const Generator& gen : generators)
-        if ((gen.type == "exposure" || gen.type == "flow") && !(in.options.neutral && Material::Impl::Placed(gen)))
+        if ((gen.type == GeneratorType::Exposure || gen.type == GeneratorType::Flow) && !(in.options.neutral && Material::Impl::Placed(gen)))
             prepareRays();
     for (size_t i = 0; i < generators.size(); ++i) {
         const uint64_t mark = recording.mark();
         draw(generators[i], prepared.generators[i]);
         recording.barrier();
-        recording.lap(generators[i].type);
+        recording.lap(NameOf(generators[i].type));
         recording.freeSince(mark);
     }
 }
@@ -297,36 +298,36 @@ void Recorder::generate() {
 void Recorder::draw(const Generator& gen, const Prepared::Generator& stage) {
     const uint64_t own = data.maps[stage.map], neutral = stage.readsPlacement ? data.neutral[stage.map] : 0;
     const bool leftOut = in.options.neutral && stage.placed;
-    if (gen.type == "scratches") {
+    if (gen.type == GeneratorType::Scratches) {
         scratches(gen, stage, own, false);
         if (neutral)
             scratches(gen, stage, neutral, true);
-    } else if (gen.type == "flecks") {
+    } else if (gen.type == GeneratorType::Flecks) {
         flecks(gen, stage, own, false, leftOut);
         if (neutral)
             flecks(gen, stage, neutral, true, stage.placed);
-    } else if (gen.type == "blur") {
+    } else if (gen.type == GeneratorType::Blur) {
         blur(gen, stage, own, false);
         if (neutral)
             blur(gen, stage, neutral, true);
     } else if (leftOut) {
         clear(own, texels);
-        if (SecondMap(gen.type))
+        if (SecondMap(NameOf(gen.type)))
             clear(data.maps[stage.map + 1], texels);
-    } else if (gen.type == "branches") {
+    } else if (gen.type == GeneratorType::Branches) {
         branches(stage, own, data.maps[stage.map + 1], false);
         if (neutral)
             branches(stage, neutral, data.neutral[stage.map + 1], true);
-    } else if (gen.type == "flow") {
+    } else if (gen.type == GeneratorType::Flow) {
         flow(gen, stage, own, data.maps[stage.map + 1], false);
         if (neutral)
             flow(gen, stage, neutral, data.neutral[stage.map + 1], true);
-    } else if (gen.type == "facing")
+    } else if (gen.type == GeneratorType::Facing)
         facing(gen, own);
-    else if (gen.type == "exposure")
+    else if (gen.type == GeneratorType::Exposure)
         exposure(gen, own);
     else
-        throw GpuError("a generator the shaders don't know: " + gen.type);
+        throw GpuError(std::string("a generator the shaders don't know: ") + NameOf(gen.type));
 }
 
 // The part's triangles for rays: a structure of the device's own, or the CPU's.
@@ -449,7 +450,7 @@ void Recorder::blur(const Generator& gen, const Prepared::Generator& stage, uint
 // The same steps as DrawBranches (generators.cpp).
 void Recorder::branches(const Prepared::Generator& stage, uint64_t reached, uint64_t covers, bool neutral) {
     const shared::BranchKind& kind = stage.branches.kind;
-    const BranchSet set = BranchesOf(data.seed, stage.branches, texels, texel);
+    const BranchSet set = BranchSetOf(data.seed, stage.branches, texels, texel);
     clear(reached, texels);
     clear(covers, texels);
     if (!set.trees)

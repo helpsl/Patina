@@ -20,11 +20,11 @@ BakePlan PlanOf(const Material::Impl& m, const BakeOptions& options, bool contac
     for (const Material::Impl::Generator& g : m.generators) {
         PlannedStage s;
         s.generator = &g;
-        s.name = "gen:" + g.type + ":" + g.name;
+        s.name = std::string("gen:") + NameOf(g.type) + ":" + g.name;
         s.map = static_cast<int>(plan.maps.size());
-        s.maps = SecondMap(g.type) ? 2 : 1;
+        s.maps = SecondMap(NameOf(g.type)) ? 2 : 1;
         s.placed = Material::Impl::Placed(g);
-        const bool drawsOver = g.type == "scratches" || g.type == "flecks" || g.type == "blur" || g.type == "flow" || g.type == "branches";
+        const bool drawsOver = g.type == GeneratorType::Scratches || g.type == GeneratorType::Flecks || g.type == GeneratorType::Blur || g.type == GeneratorType::Flow || g.type == GeneratorType::Branches;
         if (drawsOver) {
             std::vector<int> lets;
             g.density.references(s.reads, lets);
@@ -36,11 +36,11 @@ BakePlan PlanOf(const Material::Impl& m, const BakeOptions& options, bool contac
         }
         const bool readsPlaced = std::any_of(s.reads.begin(), s.reads.end(), [&](int i) { return plan.neutral[i] != PlannedStage::Same; });
         // (neutral: the placement's generators stay 0; flecks keep their pattern, unsmeared)
-        s.left = options.neutral && s.placed && g.type != "flecks";
+        s.left = options.neutral && s.placed && g.type != GeneratorType::Flecks;
         if (options.split && (s.placed || readsPlaced))
-            s.neutral = g.type == "flecks" || (drawsOver && !s.placed) ? PlannedStage::Again : PlannedStage::Zero;
+            s.neutral = g.type == GeneratorType::Flecks || (drawsOver && !s.placed) ? PlannedStage::Again : PlannedStage::Zero;
         plan.maps.push_back(g.name);
-        if (const char* second = SecondMap(g.type))
+        if (const char* second = SecondMap(NameOf(g.type)))
             plan.maps.push_back(g.name + second);
         plan.neutral.resize(plan.maps.size(), s.neutral);
         plan.stages.push_back(std::move(s));

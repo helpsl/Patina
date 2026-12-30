@@ -85,7 +85,7 @@ const Material::Impl& detail::MaterialOf(const Look& look) {
     return (look.material ? look.material : Material::Builtin("worn_paint"))->impl();
 }
 
-BranchOptions detail::BranchesOf(const Material::Impl::Generator& g, const BakeOptions& options, const ExprContext& once) {
+BranchOptions detail::BranchOptionsOf(const Material::Impl::Generator& g, const BakeOptions& options, const ExprContext& once) {
     const Vec3 way = g.direction.empty() ? Vec3{} : Normalised(DirectionOf(g, options));
     return {g.amount.eval(once).v[0],
             {.way = way, .least = g.sizeMin, .most = g.sizeMax, .turn = g.angle * 0.017453293f, .width = g.width, .wander = g.meander,
@@ -188,22 +188,22 @@ private:
     }
     void drawInto(const PlannedStage& stage, const ExprContext& ctx, bool neutral, std::vector<float>& out, std::vector<float>* second) {
         const Material::Impl::Generator& g = *stage.generator;
-        const Vec3 toward = Normalised(g.type == "flow" && g.direction.empty() ? m_options.weathering.up : DirectionOf(g, m_options));
-        if (g.type == "scratches")
+        const Vec3 toward = Normalised(g.type == GeneratorType::Flow && g.direction.empty() ? m_options.weathering.up : DirectionOf(g, m_options));
+        if (g.type == GeneratorType::Scratches)
             DrawScratches(surface, m_atlas, g.amount.eval(m_placed).v[0], g.density, g.width, ctx, out);
-        else if (g.type == "branches")
-            DrawBranches(surface, m_atlas, g.density, ctx, BranchesOf(g, m_options, m_placed), out, *second);
-        else if (g.type == "blur")
+        else if (g.type == GeneratorType::Branches)
+            DrawBranches(surface, m_atlas, g.density, ctx, BranchOptionsOf(g, m_options, m_placed), out, *second);
+        else if (g.type == GeneratorType::Blur)
             DrawBlur(surface, g.density, ctx, g.radius, out);
-        else if (g.type == "flecks")
+        else if (g.type == GeneratorType::Flecks)
             DrawFlecks(surface, m_atlas, g.amount.eval(m_placed).v[0], g.density, ctx, g.sizeMin, g.sizeMax, g.smear,
                        neutral && stage.placed ? Vec3{} : toward, out);
-        else if (g.type == "flow")
+        else if (g.type == GeneratorType::Flow)
             DrawFlow(surface, m_atlas, m_options.occluders, g.density, ctx,
                      {.up = g.direction.empty() ? toward : toward * -1, .seeds = g.seeds, .length = g.length, .width = g.width,
                       .meander = g.meander, .spread = g.spread},
                      out, *second);
-        else if (g.type == "facing")
+        else if (g.type == GeneratorType::Facing)
             DrawFacing(surface, toward, g.side, out);
         else
             DrawExposure(surface, m_options.occluders, toward, g.direction == "normal", g.cone, g.reach, g.rays, out);

@@ -19,7 +19,7 @@ StockFrame StockOf(const Material::Impl& m, const std::vector<Val>& params, cons
 // Toward what a generator looks, in the bake's frame (not normalised).
 Vec3 DirectionOf(const Material::Impl::Generator& g, const BakeOptions& options);
 // A `branches` generator's, `once`: the parameters.
-BranchOptions BranchesOf(const Material::Impl::Generator& g, const BakeOptions& options, const ExprContext& once);
+BranchOptions BranchOptionsOf(const Material::Impl::Generator& g, const BakeOptions& options, const ExprContext& once);
 
 // Bakes a mesh whose UVs are the atlas's already, with nothing round it: on whichever device bakes parts.
 Textures BakeLaidOut(const Mesh& mesh, const Atlas& atlas, const Look& look, const BakeOptions& options, bool normals);

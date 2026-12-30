@@ -144,7 +144,7 @@ std::vector<float> ValuesOf(const SurfaceMaps& surface, const Expr& source, Expr
     return in;
 }
 
-BranchSet BranchesOf(uint64_t seed, const BranchOptions& o, size_t texels, float texel) {
+BranchSet BranchSetOf(uint64_t seed, const BranchOptions& o, size_t texels, float texel) {
     const int strokes = 1 + o.kind.splits + o.kind.splits * o.kind.twigs;
     const float area = float(texels) * (texel * 100) * (texel * 100);
     return {Mix64(seed ^ 0xb4a2c), static_cast<uint32_t>(std::clamp(area * o.amount, 0.0f, 4e9f / float(strokes))), strokes};
@@ -205,7 +205,7 @@ void DrawBranches(const SurfaceMaps& surface, const Atlas& atlas, const Expr& so
     if (N == 0 || surface.chart.size() < N || atlas.charts.empty() || !std::isfinite(surface.texel))
         return;
     context.maps = &surface;
-    const BranchSet set = BranchesOf(context.seed, o, N, surface.texel);
+    const BranchSet set = BranchSetOf(context.seed, o, N, surface.texel);
     shared::Most most(N), lines(N);
     std::vector<std::atomic<uint32_t>> covers(N);
     const shared::BranchKind& kind = o.kind;
