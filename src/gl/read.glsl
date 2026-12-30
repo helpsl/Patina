@@ -26,7 +26,8 @@ uint TilePixels() { return P.tilePixels; }
 uint TileMargin() { return P.tileMargin; }
 uint TileImages() { return P.tileImages; }
 
-// A list too long for a uniform: a texture kListWidth across (gl_bake.cpp).
-ivec2 ListAt(uint i) { return ivec2(i & 2047u, i >> 11); }
+// A list too long for a uniform: a texture this many across (drawing.hpp).
+#define kListWidth 2048u
+ivec2 ListAt(uint i) { return ivec2(i % kListWidth, i / kListWidth); }
 float ChartScale(int chart) { return texelFetch(tCharts, ListAt(uint(chart)), 0).x; }
 float ChartAngle(int chart) { return texelFetch(tCharts, ListAt(uint(chart)), 0).y; }

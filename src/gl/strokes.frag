@@ -7,7 +7,7 @@ layout(location = 1) out vec2 oRest;   // bend, depth
 layout(location = 2) out uint oPieces;
 void main() {
     uvec2 at = uvec2(gl_FragCoord.xy);
-    uint s = at.y * 2048u + at.x;
+    uint s = at.y * kListWidth + at.x;
     oFrom = vec4(0);
     oRest = vec2(0);
     oPieces = 0u;

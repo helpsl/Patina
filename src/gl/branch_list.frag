@@ -10,7 +10,7 @@ void main() {
     uvec2 at = uvec2(gl_FragCoord.xy);
     oFrom = oRest = vec4(0);
     oWhole = uvec4(0u);
-    if (at.y * 2048u + at.x >= uStrokes)
+    if (at.y * kListWidth + at.x >= uStrokes)
         return;
     uvec4 which = texelFetch(tList, ivec2(at), 0);
     Branch k = BranchOf(which.x, int(which.y), uStream, uKind);

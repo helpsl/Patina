@@ -4,7 +4,7 @@ uniform float uFollow;
 layout(location = 0) out vec4 oNode;  // x, y, angle, how early
 void main() {
     uvec2 at = uvec2(gl_FragCoord.xy);
-    uint i = at.y * 2048u + at.x, n = uFirst + i / uStride;
+    uint i = at.y * kListWidth + at.x, n = uFirst + i / uStride;
     int last = int(i % uStride);
     oNode = vec4(0);
     if (n >= uEnd)

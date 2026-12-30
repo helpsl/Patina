@@ -4,7 +4,7 @@ uniform uint uEnd;                        // of the list, from uFirst
 layout(location = 0) out uint oSteps;
 void main() {
     uvec2 at = uvec2(gl_FragCoord.xy);
-    uint n = at.y * 2048u + at.x;
+    uint n = at.y * kListWidth + at.x;
     if (n < uFirst || n >= uEnd)
         discard;
     uvec4 which = texelFetch(tList, ivec2(at), 0);
