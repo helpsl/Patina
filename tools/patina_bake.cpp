@@ -1,6 +1,5 @@
-// Bakes a smart material for one part, outside any scene: an OBJ in (as
-// a modeller writes it: a group per face of the solid, UVs as distance
-// over the face), the textures out as PAM, and the mesh again with the atlas's
+// Bakes a smart material for one part, outside any scene: an OBJ in (a group
+// per face of the solid, UVs as distance over the face), the textures out as PAM, and the mesh again with the atlas's
 // UVs.
 //
 // Usage: patina_bake <in.obj> <out-prefix> [--material <name | file.json>] [--scale <metres per unit>]
