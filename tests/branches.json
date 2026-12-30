@@ -1,0 +1,9 @@
+{"name": "branches", "description": "Branches from an edge, along a way of the part's and one of the body's, and any way.",
+ "params": {"many": 1}, 
+ "stages": [
+  {"type": "branches", "name": "away", "source": "smooth(0.012, 0, min(position.x, position.y))", "amount": "3 * $many", "length": [0.015, 0.06], "splits": 12, "twigs": 5, "side": 0.25, "angle": 52, "wander": 0.35, "spread": 0.15, "width": 0.003},
+  {"type": "branches", "name": "along", "source": "0.5 + 0.5 * away", "amount": "0.3 * $many", "direction": [0, 1, 0.3], "frame": "part", "length": [0.02, 0.08], "wander": 1.6, "width": 0.006},
+  {"type": "branches", "name": "down", "source": "convex", "amount": "0.4", "direction": [0, 0, -1], "splits": 3, "twigs": 0, "spread": 0.05},
+  {"type": "branches", "name": "star", "source": "0.6", "amount": "0.5", "length": [0.002, 0.01], "splits": 5, "twigs": 2, "side": 0.6, "spread": 1},
+  {"type": "layer", "name": "base", "albedo": "vec(0.2, 0.25, 0.3) + 0.5 * star", "roughness": "0.9 - 0.5 * along", "metalness": 0, "height": "0.002 * along"},
+  {"type": "layer", "name": "over", "albedo": {"to": "vec(0.8, 0.8, 0.7)", "mask": "smooth(0, 0.3, away)"}, "roughness": {"to": 0.2, "mask": "down"}}]}

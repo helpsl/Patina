@@ -124,6 +124,12 @@ Vec3 detail::DirectionOf(const Material::Impl::Generator& g, const BakeOptions& 
                                           r[6] * v.x + r[7] * v.y + r[8] * v.z};
 }
 
+BranchOptions detail::BranchesOf(const Material::Impl::Generator& g, const BakeOptions& options, const ExprContext& once) {
+    return {.amount = g.amount.eval(once).v[0], .way = g.direction.empty() ? Vec3{} : Normalised(DirectionOf(g, options)),
+            .least = g.sizeMin, .most = g.sizeMax, .angle = g.angle, .width = g.width, .wander = g.meander, .spread = g.uneven, .side = g.sideways,
+            .splits = g.splits, .twigs = g.splits ? g.twigs : 0};
+}
+
 MaskLook GetMaskLook(const Look& look) {
     const Material* material = look.material ? look.material : Material::Builtin("worn_paint");
     const Material::Impl& m = material->impl();
@@ -470,6 +476,8 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
             const Vec3 toward = Normalised(g.type == "flow" && g.direction.empty() ? w.up : DirectionOf(g, options));
             if (g.type == "scratches")
                 DrawScratches(surface, atlas, g.amount.eval(base).v[0], g.density, ctx, out);
+            else if (g.type == "branches")
+                DrawBranches(surface, atlas, g.density, ctx, BranchesOf(g, options, base), out);
             else if (g.type == "blur")
                 DrawBlur(surface, g.density, ctx, g.radius, out);
             else if (g.type == "flecks")

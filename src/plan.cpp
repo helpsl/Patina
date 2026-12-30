@@ -24,7 +24,7 @@ BakePlan PlanOf(const Material::Impl& m, const BakeOptions& options, bool contac
         s.map = static_cast<int>(plan.maps.size());
         s.maps = g.type == "flow" ? 2 : 1;
         s.placed = Material::Impl::Placed(g);
-        const bool drawsOver = g.type == "scratches" || g.type == "flecks" || g.type == "blur" || g.type == "flow";
+        const bool drawsOver = g.type == "scratches" || g.type == "flecks" || g.type == "blur" || g.type == "flow" || g.type == "branches";
         if (drawsOver) {
             std::vector<int> lets;
             g.density.references(s.reads, lets);

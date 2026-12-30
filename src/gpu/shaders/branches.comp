@@ -1,0 +1,33 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+#include "expr.glsl"
+// Branches (branches.glsl), into p0 (cleared): b strokes, those of tree s at s, s + trees..., the earliest over a texel
+// kept. p1: 12 floats (BranchKind) and how many trees (a whole number: as a float its bits could be taken for 0), p2: the stream, c: the maps with the placement neutral.
+layout(local_size_x = 16) in;
+float Density(uint idx) {
+    Here(idx);
+    cNeutral = push.c != 0;
+    Noises();
+    return expression_();
+}
+#include "strokes.glsl"
+#include "branches.glsl"
+void main() {
+    const uint n = gl_GlobalInvocationID.x + push.a * 16;
+    if (n >= push.b)
+        return;
+    F1 o = F1(push.p1);
+    const uint trees = U1(push.p1).v[12];
+    const BranchKind kind = BranchKind(vec3(o.v[0], o.v[1], o.v[2]), o.v[3], o.v[4], o.v[5], o.v[6], o.v[7], o.v[8], o.v[9], int(o.v[10]), int(o.v[11]));
+    const Branch k = BranchOf(n % trees, int(n / trees), push.p2, kind);
+    if (k.line.steps == 0)
+        return;   // (no such tree, and so no chart)
+    const int drawn = StrokeSteps(k.line), lanes = BranchLanes(k, kind.width);
+    for (int i = 0; i < drawn; ++i)
+        for (int lane = -lanes; lane <= lanes; ++lane) {
+            const Reached r = BranchAt(k, i, lane, kind.width);
+            if (r.at >= 0)
+                atomicMax(U1(push.p0).v[r.at], floatBitsToUint(r.early));
+        }
+}

@@ -356,7 +356,7 @@ private:
         else
             for (const bool neutral : {false, true})
                 if (!neutral || s.neutral == PlannedStage::Again)
-                    gen.type == "scratches" ? scratches(s, neutral) : blur(s, neutral);
+                    gen.type == "scratches" ? scratches(s, neutral) : gen.type == "branches" ? branches(s, neutral) : blur(s, neutral);
     }
 
     // The buckets as the shaders have them (gl/buckets.glsl).
@@ -452,7 +452,7 @@ private:
         const float none[4] = {0, 0, 0, 0};
         if (set_.candidates) {
             from = image(RGBA32F, kListWidth, static_cast<int>(rows)), rest = image(RGBA32F, kListWidth, static_cast<int>(rows));
-            useDensity(s, neutral, {{"scratches.glsl"}, {"gl/strokes.frag"}});
+            useDensity(s, neutral, {{"strokes.glsl"}, {"scratches.glsl"}, {"gl/strokes.frag"}});
             set("uStrokes", set_.candidates), set("uStream", set_.stream), set("uSweep", set_.sweep);
             into({from, rest});
             coverAll(from, 64);
@@ -469,6 +469,55 @@ private:
             set("tFrom", from), set("tRest", rest);
             g.Enable(DEPTH_TEST), g.DepthFunc(GREATER);
             g.DrawArraysInstanced(POINTS, 0, steps, static_cast<int>(set_.candidates));
+            g.Disable(DEPTH_TEST);
+        }
+        keep(s.map, neutral);
+        drop(map), drop(depth), drop(from), drop(rest);
+    }
+
+    void branches(const PlannedStage& s, bool neutral) {
+        ExprContext once;
+        once.params = in.params.data();
+        const BranchOptions o = BranchesOf(*s.generator, in.options, once);
+        const SurfaceMaps& texels = in.surface;
+        const BranchSet all = BranchesOf(in.seed, o, size_t(W) * H, texels.texel);
+        const uint64_t strokes = uint64_t(all.trees) * all.strokes, rows = (strokes + kListWidth - 1) / kListWidth;
+        float scale = 0;
+        for (const Atlas::Chart& c : in.atlas.charts)
+            scale = std::max(scale, c.scale);
+        // The points: of the stems, then the branches, `side` as long at most, and the twigs, `side` of those.
+        const int lanes = std::min(24, static_cast<int>(0.5f * std::max(1.0f, o.width / texels.texel * scale) + 1));
+        const auto points = [&](float share) { return (static_cast<int>(o.most / texels.texel * scale * share * 2) + 3) * (2 * lanes + 1); };
+        const uint64_t many[3] = {all.trees, uint64_t(all.trees) * o.splits, uint64_t(all.trees) * o.splits * o.twigs};
+        const int each[3] = {points(1), points(o.side), points(o.side * o.side)};
+        if (rows > uint64_t(g.maxSize) || strokes > 1u << 24 || many[0] * each[0] + many[1] * each[1] + many[2] * each[2] > 1u << 30)
+            throw Failed(std::format("{} strokes of branches", strokes));
+        Texture map = image(R32F, W, H), depth = image(DEPTH_COMPONENT32F, W, H), from, rest;
+        const float none[4] = {0, 0, 0, 0};
+        if (strokes) {
+            from = image(RGBA32F, kListWidth, static_cast<int>(rows)), rest = image(RGBA32F, kListWidth, static_cast<int>(rows));
+            useDensity(s, neutral, {{"strokes.glsl"}, {"branches.glsl"}, {"gl/branch.frag"}});
+            set("uStrokes", static_cast<uint32_t>(strokes)), set("uTrees", all.trees), set("uStream", all.stream);
+            const float way[3] = {o.way.x, o.way.y, o.way.z};
+            g.Uniform3fv(at("uTheWay"), 1, way);
+            set("uLeast", o.least), set("uMost", o.most), set("uTurn", o.angle * 0.017453293f), set("uWidth", o.width);
+            set("uWander", o.wander), set("uSpread", o.spread), set("uSide", o.side), set("uSplits", o.splits), set("uTwigs", o.twigs);
+            into({from, rest});
+            coverAll(from, 64);
+        }
+        into({map}, &depth);
+        g.DepthMask(1);
+        g.ClearBufferfv(COLOR, 0, none), g.ClearBufferfv(DEPTH, 0, none);
+        if (strokes) {
+            use(g.program("", texts({{"gl/branches.vert"}}), {{"gl/scratches.frag"}}));
+            set("tFrom", from), set("tRest", rest), set("uLanes", lanes), set("uWidth", o.width);
+            g.Enable(DEPTH_TEST), g.DepthFunc(GREATER);
+            uint64_t first = 0;
+            for (int k = 0; k < 3; first += many[k++])
+                if (many[k]) {
+                    set("uFirst", static_cast<uint32_t>(first));
+                    g.DrawArraysInstanced(POINTS, 0, each[k], static_cast<int>(many[k]));
+                }
             g.Disable(DEPTH_TEST);
         }
         keep(s.map, neutral);

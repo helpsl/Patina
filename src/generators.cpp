@@ -7,7 +7,13 @@ namespace shared {
 namespace {
 
 struct Scratches : TexelHooks {
+#include "gpu/shaders/strokes.glsl"
 #include "gpu/shaders/scratches.glsl"
+};
+
+struct Branches : TexelHooks {
+#include "gpu/shaders/strokes.glsl"
+#include "gpu/shaders/branches.glsl"
 };
 
 struct FleckDraws : TexelHooks {
@@ -67,6 +73,38 @@ void DrawScratches(const SurfaceMaps& surface, const Atlas& atlas, float amount,
                 most.cover(static_cast<uint32_t>(j), draw.StrokeDepth(k, i));
             }
         }
+    });
+    most.into(out);
+}
+
+BranchSet BranchesOf(uint64_t seed, const BranchOptions& o, size_t texels, float texel) {
+    const int strokes = 1 + o.splits + o.splits * o.twigs;
+    const float area = float(texels) * (texel * 100) * (texel * 100);
+    return {Mix64(seed ^ 0xb4a2c), static_cast<uint32_t>(std::clamp(area * o.amount, 0.0f, 4e9f / float(strokes))), strokes};
+}
+
+void DrawBranches(const SurfaceMaps& surface, const Atlas& atlas, const Expr& source, ExprContext context, const BranchOptions& o,
+                  std::vector<float>& out) {
+    const size_t N = size_t(surface.width) * surface.height;
+    if (N == 0 || surface.chart.size() < N || atlas.charts.empty() || !std::isfinite(surface.texel))
+        return;
+    context.maps = &surface;
+    const BranchSet set = BranchesOf(context.seed, o, N, surface.texel);
+    shared::Most most(N);
+    ParallelBlocks(set.trees, 256, [&](size_t from, size_t to) {
+        shared::Branches draw{{{surface}, atlas, source, context}};
+        const shared::Branches::BranchKind kind{o.way, o.least, o.most, o.angle * 0.017453293f, o.width, o.wander, o.spread, o.side, o.splits, o.twigs};
+        for (size_t s = from; s < to; ++s)
+            for (int j = 0; j < set.strokes; ++j) {
+                const auto k = draw.BranchOf(static_cast<uint32_t>(s), j, set.stream, kind);
+                if (k.line.face < 0)
+                    break;   // (no such tree)
+                const int drawn = draw.StrokeSteps(k.line), lanes = draw.BranchLanes(k, o.width);
+                for (int i = 0; i < drawn; ++i)
+                    for (int lane = -lanes; lane <= lanes; ++lane)
+                        if (const auto r = draw.BranchAt(k, i, lane, o.width); r.at >= 0)
+                            most.cover(static_cast<uint32_t>(r.at), r.early);
+            }
     });
     most.into(out);
 }

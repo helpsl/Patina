@@ -60,6 +60,20 @@ void Fields(V& v, stage::Flecks& s) {
     v.direction(s.direction, false, false, "the way they are smeared");
 }
 template <class V>
+void Fields(V& v, stage::Branches& s) {
+    v.expression("source", s.source, "where stems start, 0 to 1");
+    v.expression("amount", s.amount, "stems a square centimetre where the source is 1: of the parameters only");
+    v.direction(s.direction, false, false, "the way they set out; away from where the source is, if not given");
+    v.range("length", s.shortest, s.longest, 1, "of a stem, [shortest, longest], metres");
+    v.integer("splits", s.splits, 0, 32, "branches of each stem");
+    v.integer("twigs", s.twigs, 0, 16, "twigs of each branch");
+    v.number("side", s.side, 0, 1, "how long a branch is, of what is left of what it leaves");
+    v.number("angle", s.angle, 0, 180, "a branch leaves at, degrees");
+    v.number("width", s.width, 0, 0.05f, "of a stem where it starts, metres; 0: a texel");
+    v.number("wander", s.wander, 0, 6, "how much they bend, and differ: 0 for a feather's, 1 or more for a root's");
+    v.number("spread", s.spread, 0, 1, "how unevenly they set out; 1: any way");
+}
+template <class V>
 void Fields(V& v, stage::Blur& s) {
     v.expression("source", s.source, "what is blurred", true);
     v.number("radius", s.radius, 0, 0.05f, "metres");
@@ -115,6 +129,7 @@ const std::vector<Kind>& Kinds() {   // (in the variant's order)
         {"flow", "map", "Water running over the surface: where it was wet, and what it left (NAMEDeposit)", stage::Flow{}},
         {"flecks", "map", "Flecks and splashes, round or smeared", stage::Flecks{}},
         {"blur", "map", "The mean of an expression round each texel, over the solid", stage::Blur{}},
+        {"branches", "map", "Stems that start somewhere and branch: frost, cracks, roots, veins. 1 where one starts, falling to 0 at its ends, so a threshold makes them grow", stage::Branches{}},
         {"value", "value", "A value worked out at each texel", stage::Value{}},
         {"layer", "layer", "A layer painted over those before it", stage::Layer{}},
         {"mask", "layer", "The last layer, drawn by the renderer over a bake that a part's copies share", stage::Mask{}},
@@ -459,7 +474,7 @@ std::vector<std::string> Listed(const std::string& text) {
     }
     return out;
 }
-bool DrawsMap(const Stage& s) { return s.does.index() < 6; }
+bool DrawsMap(const Stage& s) { return s.does.index() < 7; }
 
 } // namespace detail
 

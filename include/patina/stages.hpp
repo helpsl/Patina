@@ -60,6 +60,13 @@ struct Flecks {
     float smallest = 0.0005f, largest = 0.004f, smear = 0;
     Direction direction = {};
 };
+struct Branches {   // (how early each texel is reached: 1 where a stem starts, 0 where one ends and where none goes)
+    std::string source = "1", amount = "1";
+    Direction direction = {};   // (not given: away from the source)
+    float shortest = 0.01f, longest = 0.03f, angle = 60;
+    int splits = 6, twigs = 3;
+    float width = 0, wander = 0.5f, spread = 0.1f, side = 0.5f;
+};
 struct Blur {
     std::string source;
     float radius = 0.005f;
@@ -103,7 +110,7 @@ struct Subflow {
 
 struct Stage {
     std::string name;
-    std::variant<stage::Scratches, stage::Exposure, stage::Facing, stage::Flow, stage::Flecks, stage::Blur, stage::Value, stage::Layer, stage::Mask,
+    std::variant<stage::Scratches, stage::Exposure, stage::Facing, stage::Flow, stage::Flecks, stage::Blur, stage::Branches, stage::Value, stage::Layer, stage::Mask,
                  stage::Growth, stage::Subflow> does;
     std::string description = {};
 

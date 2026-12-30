@@ -19,10 +19,10 @@ struct Material::Impl {
 
     // Drawn before the layers, each into a map of its name.
     struct Generator {
-        std::string type; // "scratches", "exposure", "facing", "flow", "flecks", "blur"
+        std::string type; // "scratches", "exposure", "facing", "flow", "flecks", "blur", "branches"
         std::string name;
-        detail::Expr amount;  // scratches, flecks: parameters only, once per bake
-        detail::Expr density; // scratches, flecks: per texel, over the maps before it; flow, blur: the source
+        detail::Expr amount;  // scratches, flecks, branches: parameters only, once per bake
+        detail::Expr density; // scratches, flecks: per texel, over the maps before it; flow, blur, branches: the source
         // exposure, facing: toward what ("up", "rain", "sun", "normal": all
         // round, or "vector" for `vector`, scene space)
         std::string direction;
@@ -40,6 +40,10 @@ struct Material::Impl {
         float seeds = 4, length = 0.1f, width = 0, meander = 0.3f, spread = 0.004f;
         // flecks: their sizes (m) and smear; blur: its radius (m)
         float sizeMin = 0.0005f, sizeMax = 0.004f, smear = 0, radius = 0.005f;
+        // branches: a stem's length (sizeMin, sizeMax, m), width, wandering (meander), and these: the angle they leave at
+        // (degrees), how unevenly stems set out, how long a branch is (of what is left), how many leave a stem, and one of those
+        float angle = 60, uneven = 0.1f, sideways = 0.5f;
+        int splits = 6, twigs = 3;
     };
     std::vector<Generator> generators;
     // A generator that reads the part's placement (the weather's up, rain or sun; a body-frame vector;

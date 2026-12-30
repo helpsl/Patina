@@ -4,6 +4,7 @@
 
 #include <patina/bake.hpp>
 
+#include "generators.hpp"
 #include "material_impl.hpp"
 
 #include <vector>
@@ -16,5 +17,7 @@ std::vector<Val> ParamsOf(const Material::Impl& m, const Look& look);
 StockFrame StockOf(const Material::Impl& m, const std::vector<Val>& params, const Pose& pose);
 // Toward what a generator looks, in the bake's frame (not normalised).
 Vec3 DirectionOf(const Material::Impl::Generator& g, const BakeOptions& options);
+// A `branches` generator's, `once`: the parameters.
+BranchOptions BranchesOf(const Material::Impl::Generator& g, const BakeOptions& options, const ExprContext& once);
 
 } // namespace patina::detail

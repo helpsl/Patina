@@ -1,6 +1,7 @@
 // A point for each step of each stroke, on its texel; as deep as it is, so the depth test keeps the deepest.
 uniform highp sampler2D tFrom, tRest;
 float Density(uint idx) { return 0.0; }
+//@ strokes.glsl
 //@ scratches.glsl
 flat out float vDepth;
 void main() {

@@ -326,6 +326,7 @@ struct Prepared {
     struct Generator {
         Shader shader;                   // its expression's
         bool placed = false, tainted = false;
+        BranchOptions branches;
         float amount = 0;
         int map = 0;
     };
@@ -409,10 +410,12 @@ Prepared Prepare(const Device& g, const PartInput& in) {
         p.placed = stage.placed;
         p.tainted = stage.neutral != PlannedStage::Same;
         const bool flow = gen.type == "flow";
+        if (gen.type == "branches")
+            p.branches = BranchesOf(gen, in.options, once);
         if (gen.type == "scratches" || gen.type == "flecks")
             p.amount = gen.amount.eval(once).v[0];
-        if (gen.type == "scratches" || gen.type == "flecks" || gen.type == "blur" || flow) {
-            const Spirv& shader = gen.type == "scratches" ? kScratches : gen.type == "flecks" ? kFlecks : gen.type == "blur" ? kSource
+        if (gen.type == "scratches" || gen.type == "flecks" || gen.type == "blur" || gen.type == "branches" || flow) {
+            const Spirv& shader = gen.type == "scratches" ? kScratches : gen.type == "flecks" ? kFlecks : gen.type == "blur" ? kSource : gen.type == "branches" ? kBranches
                                   : g.rays ? kFlow_RAYS : kFlow;
             p.shader = written([&] { return WriteExpression(shader.code, shader.words, gen.density, out.params); });
         }
@@ -475,7 +478,7 @@ public:
             // (a generator drawn again from neutral maps; a placed one is 0 without the placement, but flecks keep their pattern)
             const std::string& type = m.generators[i].type;
             const Prepared::Generator& gen = pre.generators[i];
-            const bool again = gen.tainted && (type == "scratches" || type == "flecks" || type == "blur" || (type == "flow" && !gen.placed));
+            const bool again = gen.tainted && (type == "scratches" || type == "flecks" || type == "blur" || ((type == "flow" || type == "branches") && !gen.placed));
             for (int k = 0; again && k < (type == "flow" ? 2 : 1); ++k)
                 p.neutral[gen.map + k] = r.memory(N * 4);
         }
@@ -762,6 +765,10 @@ private:
                 r.clear(kClear, part, own, N());
                 if (gen.type == "flow")
                     r.clear(kClear, part, data.maps[p.map + 1], N());
+            } else if (gen.type == "branches") {
+                branches(p, own, false);
+                if (neutral)
+                    branches(p, neutral, true);
             } else if (gen.type == "flow") {
                 flow(gen, p, own, data.maps[p.map + 1], false);
                 if (neutral)
@@ -787,6 +794,18 @@ private:
         Push draw = push({to, 0, set.stream}, {0, set.candidates, neutral}, {set.sweep});
         draw.part = partFor(p.shader);
         r.items("scratches", spirv(p.shader), draw, set.candidates, 0, 16);
+    }
+    void branches(const Prepared::Generator& p, uint64_t to, bool neutral) {
+        // (generators.cpp's DrawBranches)
+        const BranchOptions& o = p.branches;
+        const BranchSet set = BranchesOf(data.seed, o, N(), texel);
+        const uint64_t numbers = r.upload(std::vector<float>{o.way.x, o.way.y, o.way.z, o.least, o.most, o.angle * 0.017453293f, o.width, o.wander, o.spread, o.side,
+                                                             float(o.splits), float(o.twigs), std::bit_cast<float>(set.trees)});
+        r.clear(kClear, part, to, N());
+        r.barrier();
+        Push draw = push({to, numbers, set.stream}, {0, set.trees * set.strokes, neutral});
+        draw.part = partFor(p.shader);
+        r.items("branches", spirv(p.shader), draw, uint64_t(set.trees) * set.strokes, 0, 16);
     }
     void flecks(const Material::Impl::Generator& gen, const Prepared::Generator& p, uint64_t to, bool neutral, bool still) {
         const Vec3 d = still ? Vec3{} : Normalised(DirectionOf(gen, in.options));

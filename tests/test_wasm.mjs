@@ -37,7 +37,7 @@ const contacts = [{ centre: [0.15, 0.1, 0.05], radius: 0.05, strength: 0.9 }];
 const mesh = Part(), bytes = [];
 
 assert(patina.builtins().includes('worn_paint'));
-assert.equal(patina.stageTypes().length, 10);
+assert.equal(patina.stageTypes().length, 11);
 for (const material of patina.builtins()) {
   const stages = patina.materialStages(material);
   assert.deepEqual(patina.materialStages(stages), stages);

@@ -11,6 +11,7 @@ float Density(uint idx) {
     Noises();
     return expression_();
 }
+#include "strokes.glsl"
 #include "scratches.glsl"
 void main() {
     const uint s = gl_GlobalInvocationID.x + push.a * 16;
