@@ -162,7 +162,7 @@ typedef void* (*PatinaGlProc)(const char* name);
 int patina_use_webgl2(PatinaGlProc proc, char* error, uint32_t errorSize);
 
 /* A key (SHA-256, hex, NUL-terminated) for everything patina_bake_part would
- * read for the part: the bake's version (kBakeVersion in c_api.cpp: bumped
+ * read for the part: the bake's version (kBakeVersion in part_key.cpp: bumped
  * whenever a bake's output changes, so a key is the same on every platform
  * and build), the smart block and its material, the part, its name and pose,
  * the weather and focus, and the contacts that reach it. 0 on failure, with
