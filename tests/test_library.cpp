@@ -56,9 +56,9 @@ void TestDetailOverSubflows() {
                stages + "], " + detail + "}" + more + "}";
     };
     const std::string chips = R"("detail": {"noise": [{"frequency": 700, "octaves": 2, "amount": 0.1}],
-        "layers": [{"layer": "metal", "field": "wear", "others": "0.5 * wear_edge", "at": 0.45, "albedo": 0.7, "roughness": 0.4, "metalness": 1}]})";
-    const std::string scratched = R"j("fine": {"scratches": {"count": 20, "length": [0.003, 0.03], "width": [0.0001, 0.0002]},
-        "scratch": {"amount": "clamp01(wear)"}, "standIns": {"rough": "0.5 * wear"}})j";
+        "layers": [{"layer": "metal", "field": "wear", "bakedMask": "0.5 * wear_edge", "at": 0.45, "albedo": 0.7, "roughness": 0.4, "metalness": 1}]})";
+    const std::string scratched = R"j("fineDetail": {"scratches": {"count": 20, "length": [0.003, 0.03], "width": [0.0001, 0.0002]},
+        "scratch": {"amount": "clamp01(wear)"}, "bakedValues": {"rough": "0.5 * wear"}})j";
     const std::string moss = R"(, {"type": "moss", "name": "moss"})", on = ", \"detail\": true";
     PatinaDetailLook look;
     for (const std::string& detail : {chips, scratched}) {
@@ -214,7 +214,7 @@ int main() {
     CHECK(patina_detail_look(R"({"material": "titanium_heat", "detail": true})", "", &detail) && detail.fine && detail.fineScratchFilm == 0.1f);
     TestDetailOverSubflows();
     CHECK(!Heights(Bake(R"({"material": "worn_paint", "normals": true, "texel": 0.004})", "", PATINA_POSED), 0).values);   // (not asked for)
-    CHECK(!Bake(R"({"material": {"arrival": {"most": 0.01}, "fine": {}, "layers": [{"arrival": 1}]}})", "", PATINA_POSED).baked);
+    CHECK(!Bake(R"({"material": {"arrival": {"most": 0.01}, "fineDetail": {}, "layers": [{"arrival": 1}]}})", "", PATINA_POSED).baked);
 
     // Growths: none where nothing lets them, and then the material's own bytes; some where the catalogue's sample does.
     const std::string plain = Smart(Block("worn_paint"));

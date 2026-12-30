@@ -175,7 +175,7 @@ SmartBlock ParseSmartBlock(const std::string& text, const char* materialDir) {
         smart.look.material = smart.ownMaterial.get();
         // (a material that something grows on has lost its detail, which the renderer would draw over the growth)
         const Material::Impl& grown = smart.ownMaterial->impl();
-        smart.look.detail = smart.look.detail && (!grown.detailLayers.empty() || grown.fine.on);
+        smart.look.detail = smart.look.detail && (!grown.detailLayers.empty() || grown.fineDetail.on);
     }
     return smart;
 }

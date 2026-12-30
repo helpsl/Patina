@@ -149,7 +149,7 @@ std::optional<Textures> Bake(const PartInput& in, std::string& why) {
         }
         try {
             Textures t = BakeOn(device, in);
-            t.by = "vulkan";
+            t.backend = "vulkan";
             Device::Worked();
             ++s_done;
             s_failures.forget(key);

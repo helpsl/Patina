@@ -403,7 +403,7 @@
         "layer": "primer",
         "field": "cutCoarse",
         "at": 0.64,
-        "others": "max(speck, 0.6 * handRim)",
+        "bakedMask": "max(speck, 0.6 * handRim)",
         "albedo": "$primer",
         "roughness": 0.85,
         "metalness": 0
@@ -412,7 +412,7 @@
         "layer": "metal",
         "field": "cutCoarse",
         "at": 0.82,
-        "others": "max(bigSpeck, handThrough)",
+        "bakedMask": "max(bigSpeck, handThrough)",
         "albedo": "mix($metal * 0.92, $rust * 0.8, 0.6 * $spread)",
         "roughness": "mix($metalRoughness, 0.85, 0.7 * $spread)",
         "metalness": 1

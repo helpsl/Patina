@@ -222,7 +222,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
   target_include_directories(patina_wasm PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   set(exports malloc free patina_free patina_builtin_count patina_builtin_name patina_catalogue patina_subflows patina_film_look patina_growth_look patina_stage_types patina_material_stages
       patina_material_graph patina_baked_free patina_baked_vertex_count patina_baked_uvs patina_baked_copied_from
-      patina_baked_indices patina_baked_mm_per_texel patina_baked_why patina_bake_repeating)
+      patina_baked_indices patina_baked_mm_per_texel patina_baked_fallback_reason patina_bake_repeating)
   list(TRANSFORM exports PREPEND "LINKER:--export=")
   target_link_options(patina_wasm PRIVATE -mexec-model=reactor -Wl,-z,stack-size=1048576 -Wl,--strip-all ${exports})
   # wasi-sdk's C++ library comes without exceptions: then ours.

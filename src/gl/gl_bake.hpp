@@ -41,7 +41,7 @@ struct Input {
     bool detailed, fine, masked, height;
 };
 struct Baked {
-    Image albedo, pbr, masks, normal, extra, variantAlbedo, variantPbr, variantNormal, variantExtra;   // (the variant's: with a split)
+    Image albedo, pbr, masks, normal, filmOrGrowth, variantAlbedo, variantPbr, variantNormal, variantFilmOrGrowth;   // (the variant's: with a split)
     std::vector<float> placement;                                                 // the mask's, texel by texel
     std::vector<float> height, variantHeight;                                     // likewise, if they are wanted
 };

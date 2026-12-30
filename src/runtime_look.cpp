@@ -31,13 +31,13 @@ MaskLook GetMaskLook(const Look& look) {
 DetailLook GetDetailLook(const Look& look) {
     const Material::Impl& m = MaterialOf(look);
     DetailLook out;
-    if (m.detailLayers.empty() && !m.fine.on)
+    if (m.detailLayers.empty() && !m.fineDetail.on)
         return out;
     const std::vector<Val> params = ParamsOf(m, look);
     ExprContext c;
     c.params = params.data();
-    if (m.fine.on) {
-        const Material::Impl::Fine& f = m.fine;
+    if (m.fineDetail.on) {
+        const Material::Impl::FineDetail& f = m.fineDetail;
         DetailLook::Fine& o = out.fine;
         o.on = true;
         o.brush[0] = f.brushFrequency, o.brush[1] = f.brushOctaves, o.brush[2] = f.brushStretch;

@@ -124,12 +124,12 @@ Prepared Prepare(const Device& device, const PartInput& in) {
         out.contacts.insert(out.contacts.end(), {c.centre.x, c.centre.y, c.centre.z, c.radius, c.strength});
 
     const BakeOptions& options = in.options;
-    const bool fine = in.look.detail && m.fine.on;
+    const bool fine = in.look.detail && m.fineDetail.on;
     out.split = options.split;
-    out.masked = (options.split || options.neutral) && m.mask.on;
+    out.masked = (options.split || options.intrinsic) && m.mask.on;
     out.extra = m.extra.what != Material::Impl::SecondLook::None;
     // (bake.cpp keeps heights it isn't asked for as well: only time is lost there)
-    out.hasHeight = m.hasHeight && (in.normals || options.height) && !(fine && !m.fine.normals);
+    out.hasHeight = m.hasHeight && (in.normals || options.height) && !(fine && !m.fineDetail.normals);
     out.graph = {.detailed = in.look.detail && !m.detailLayers.empty(), .fine = fine, .masked = out.masked, .height = out.hasHeight};
     out.look = Written([&] {
         const Spirv& shader = options.tile.pixels ? kMaterial_REPEAT : kMaterial;

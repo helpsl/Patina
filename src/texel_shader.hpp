@@ -16,7 +16,7 @@ struct DrawnParts {
     // With the runtime detail layers: they paint only their height, and their fields go to the pbr texture's R and A (0.5 +
     // field - at, the layer above 0.5 once the renderer adds the noise; raised to what they cover whatever the noise).
     bool detailed = false;
-    // With the fine detail: its lets take their stand-ins, and its amount goes to the pbr texture's R.
+    // With the fine detail: its lets take their baked values, and its amount goes to the pbr texture's R.
     bool fine = false;
     // Without the placement mask's layer; its noise goes to the albedo's alpha.
     bool masked = false;
@@ -49,7 +49,7 @@ private:
     const Material::Impl& m_material;
     const SurfaceMaps& m_surface;
     DrawnParts m_parts;
-    std::vector<const Expr*> m_letExprs;   // (or their stand-ins)
+    std::vector<const Expr*> m_letExprs;   // (or their baked values)
     std::vector<char> m_left, m_onlyHeight;   // of each layer
     float m_extraLeast = 0, m_extraMost = 1;
 

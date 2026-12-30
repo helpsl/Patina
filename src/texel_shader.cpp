@@ -5,11 +5,11 @@
 namespace patina::detail {
 
 DrawnParts DrawnPartsOf(const Material::Impl& m, const Look& look, const BakeOptions& options) {
-    const bool fine = look.detail && m.fine.on;
+    const bool fine = look.detail && m.fineDetail.on;
     return {.detailed = look.detail && !m.detailLayers.empty(),
             .fine = fine,
-            .masked = (options.split || options.neutral) && m.mask.on,
-            .height = m.hasHeight && !(fine && !m.fine.normals),
+            .masked = (options.split || options.intrinsic) && m.mask.on,
+            .height = m.hasHeight && !(fine && !m.fineDetail.normals),
             .extra = m.extra.what != Material::Impl::SecondLook::None};
 }
 
@@ -18,7 +18,7 @@ TexelShader::TexelShader(const Material::Impl& m, const std::vector<Val>& params
     for (const Material::Impl::Let& let : m.lets)
         m_letExprs.push_back(&let.expr);
     if (parts.fine)
-        for (const auto& [let, e] : m.fine.standIns)
+        for (const auto& [let, e] : m.fineDetail.bakedValues)
             m_letExprs[let] = &e;
     if (parts.detailed)
         for (const Material::Impl::DetailLayer& d : m.detailLayers)
@@ -99,10 +99,10 @@ TexelLook TexelShader::atPoint(ExprContext& c, const Val* lets) const {
         for (size_t k = 0; k < m_material.detailLayers.size(); ++k) {
             const Material::Impl::DetailLayer& d = m_material.detailLayers[k];
             const float f = shared::Clamp01(0.5f + d.field.eval(c).v[0] - static_cast<float>(d.at));
-            t.pbr[k == 0 ? 0 : 3] = std::max(f, shared::Clamp01(d.others.eval(c).v[0]));
+            t.pbr[k == 0 ? 0 : 3] = std::max(f, shared::Clamp01(d.bakedMask.eval(c).v[0]));
         }
     if (m_parts.fine)
-        t.pbr[0] = shared::Clamp01(m_material.fine.amount.eval(c).v[0]);
+        t.pbr[0] = shared::Clamp01(m_material.fineDetail.amount.eval(c).v[0]);
     if (m_parts.extra) {
         t.extra[3] = 1;
         t.extra[0] = shared::Clamp01(channel[Material::Impl::Extra].v[0]);

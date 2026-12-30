@@ -555,7 +555,7 @@ Value Head(const MaterialChain& c) {
     if (!c.more.empty()) {
         const Value more = json::parse(c.more);
         for (const auto& [key, v] : more.o) {
-            if (key != "stock" && key != "detail" && key != "fine" && key != "film" && key != "arrival")
+            if (key != "stock" && key != "detail" && key != "fineDetail" && key != "film" && key != "arrival")
                 Fail(c.name.empty() ? "material" : c.name, "unknown key \"" + key + "\"");
             out.set(key, v);
         }
@@ -606,7 +606,7 @@ MaterialChain ChainOf(const Value& root) {
             if (v.type != Value::Number || !(v.n == 1 || v.n == 2 || v.n == 3 || v.n == 4))
                 Fail(where + ": samples", "1, 2, 3 or 4 expected");
             c.samples = static_cast<int>(v.n);
-        } else if (key == "stock" || key == "detail" || key == "fine" || key == "film" || key == "arrival")
+        } else if (key == "stock" || key == "detail" || key == "fineDetail" || key == "film" || key == "arrival")
             more.set(key, v);
         else if (chained && (key == "conditions" || key == "subflows")) {
             if (v.type != Value::Object)

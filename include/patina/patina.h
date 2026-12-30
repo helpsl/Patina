@@ -126,11 +126,11 @@ void patina_baked_free(PatinaBaked* baked);
 PatinaBaked* patina_bake_repeating(const char* smart, const char* materialDir, double metres, uint32_t pixels, char* error, uint32_t errorSize);
 /* Its key, as patina_part_key is a part's. */
 int patina_repeating_key(const char* smart, const char* materialDir, double metres, uint32_t pixels, char key[65], char* error, uint32_t errorSize);
-/* (C API 11) What baked it: "vulkan", "webgl2" or "cpu"; and by the CPU, why no graphics card did ("" if none was asked to).
+/* (C API 11; until 15 patina_baked_by and patina_baked_why) What baked it: "vulkan", "webgl2" or "cpu"; and by the CPU, why no graphics card did ("" if none was asked to).
  * A part that failed the card by itself, as when other programs keep it busy, has another try some bakes later. Both the
  * bake's own. */
-const char* patina_baked_by(const PatinaBaked* baked);
-const char* patina_baked_why(const PatinaBaked* baked);
+const char* patina_baked_backend(const PatinaBaked* baked);
+const char* patina_baked_fallback_reason(const PatinaBaked* baked);
 
 /* (C API 7) How many patina_bake_part calls, each from a thread of its own, are worth having at once: more than 1
  * where parts are baked on the graphics card, whose layout, bake and reading back then overlap; 1 on the CPU, where a
@@ -138,15 +138,15 @@ const char* patina_baked_why(const PatinaBaked* baked);
 uint32_t patina_bakes_at_once(void);
 /* (C API 7) Whether parts are baked on the graphics card, where there is one (1, as at the start), or all on the CPU (0).
  * A bake on the card holds up a frame drawn on the same one, by up to 20 ms or more: 0 while somebody is
- * playing, or a pace (patina_card_pace). The environment's PATINA_DEVICE goes before it. */
+ * playing, or a pace (patina_set_gpu_pace). The environment's PATINA_DEVICE goes before it. */
 void patina_use_device(int use);
-/* (C API 12) A pace for bakes beside a host that draws on the same (Vulkan) card: no submission much longer than
+/* (C API 12; until 15 patina_card_pace) A pace for bakes beside a host that draws on the same (Vulkan) card: no submission much longer than
  * submissionMs, and the card left alone for idleMs after each, whichever bake's it is. 0, 0, as at the start: a part is one
  * submission, as fast as it goes. From any thread, at any time: a part begun before is still cut as it was begun, but
  * the idle time (and none, at 0, 0) goes from its next submission on. The images are the same at any pace. The lengths
  * are worked out from what each step took before, so the first parts may go over them; the driver's own building of what
  * rays are traced in can't be cut. */
-void patina_card_pace(double submissionMs, double idleMs);
+void patina_set_gpu_pace(double submissionMs, double idleMs);
 /* (C API 7) Gives back the graphics memory kept for the next bake: call it when no more parts are due soon. */
 void patina_release_memory(void);
 /* (C API 7) Closes the graphics device. Call it once the last patina_bake_part has returned, before main returns or

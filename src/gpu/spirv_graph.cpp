@@ -578,7 +578,7 @@ std::vector<Value> WriteLets(Writer& w, const Material::Impl& m, const GraphOpti
     for (const Material::Impl::Let& let : m.lets)
         letExpr.push_back(&let.expr);
     if (o.fine)
-        for (const auto& [let, e] : m.fine.standIns)
+        for (const auto& [let, e] : m.fineDetail.bakedValues)
             letExpr[let] = &e;
     std::vector<Value> lets(m.letCount);
     for (size_t i = 0; i < m.lets.size(); ++i) {
@@ -647,10 +647,10 @@ void WriteLook(Writer& w, const Material::Impl& m, const GraphOptions& o) {
         for (size_t k = 0; k < m.detailLayers.size(); ++k) {
             const Material::Impl::DetailLayer& d = m.detailLayers[k];
             const Value field = w.binary(OpFSub, w.binary(OpFAdd, w.number(0.5), w.expression(d.field, lets)), w.number(d.at));
-            w.output(k == 0 ? Detail : SecondDetail, w.larger(w.clamp01(field), w.clamp01(w.expression(d.others, lets))));
+            w.output(k == 0 ? Detail : SecondDetail, w.larger(w.clamp01(field), w.clamp01(w.expression(d.bakedMask, lets))));
         }
     if (o.fine)
-        w.output(Detail, w.clamp01(w.expression(m.fine.amount, lets)));
+        w.output(Detail, w.clamp01(w.expression(m.fineDetail.amount, lets)));
     if (m.extra.what != Material::Impl::SecondLook::None) {
         const Value least = w.expression(m.extra.least, {}), most = w.expression(m.extra.most, {});
         w.output(ExtraAmount, w.clamp01(channel[Material::Impl::Extra]));

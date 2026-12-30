@@ -25,11 +25,11 @@
     {"name": "steel", "albedo": "$metal", "roughness": "$roughness * (1 + 0.5 * $brushed * brush)", "metalness": 1, "film": "$amount * smooth(0.02, 0.08, heat)", "filmThickness": "$thickest * heat"},
     {"name": "rubbed", "film": {"to": 0, "mask": "rubbed"}}
   ],
-  "fine": {
+  "fineDetail": {
     "description": "For a part baked coarse (\"detail\": true): the brushing, tiled by the renderer.",
     "brush": {"frequency": 2500, "octaves": 3, "stretch": 0.004},
     "roughness": {"brush": "0.8 * $brushed"},
     "anisotropy": "0.7 * $brushed",
-    "standIns": {"brush": "0"}
+    "bakedValues": {"brush": "0"}
   }
 }

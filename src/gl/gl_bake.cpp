@@ -778,7 +778,7 @@ private:
             if (in.height)
                 (pass ? out.variantNormal : out.normal) = colours(from.normal);
             if (hasSecondLook())
-                (pass ? out.variantExtra : out.extra) = colours(from.extra);
+                (pass ? out.variantFilmOrGrowth : out.filmOrGrowth) = colours(from.extra);
             if (givesHeights())
                 (pass ? out.variantHeight : out.height) = numbers(from.height);
         }

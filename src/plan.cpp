@@ -36,7 +36,7 @@ BakePlan PlanOf(const Material::Impl& m, const BakeOptions& options, bool contac
         }
         const bool readsPlaced = std::any_of(s.reads.begin(), s.reads.end(), [&](int i) { return plan.neutral[i] != PlannedStage::Same; });
         // (neutral: the placement's generators stay 0; flecks keep their pattern, unsmeared)
-        s.left = options.neutral && s.placed && g.type != GeneratorType::Flecks;
+        s.left = options.intrinsic && s.placed && g.type != GeneratorType::Flecks;
         if (options.split && (s.placed || readsPlaced))
             s.neutral = g.type == GeneratorType::Flecks || (drawsOver && !s.placed) ? PlannedStage::Again : PlannedStage::Zero;
         plan.maps.push_back(g.name);

@@ -61,7 +61,7 @@
     }
   ],
   "debug": ["edgeMask", "grime", "smudge"],
-  "fine": {
+  "fineDetail": {
     "description": "For a part baked coarse (\"detail\": true): the brushing, the fine variation and the scratches, finer than its texels, tiled by the renderer; the bake keeps the polished edges, the finger haze and the dirt, and where the scratches gather (their amount).",
     "brush": {"frequency": 2500, "octaves": 3, "stretch": 0.004},
     "grain": {"frequency": 380, "octaves": 3},
@@ -73,7 +73,7 @@
       "albedo": 1.06, "add": 0, "roughness": 1.4, "strength": 0.5
     },
     "anisotropy": "0.7 * $brushed",
-    "standIns": {"brush": "0.5", "fine": "0.5", "sc": "0"},
+    "bakedValues": {"brush": "0.5", "fine": "0.5", "sc": "0"},
     "normals": false
   }
 }

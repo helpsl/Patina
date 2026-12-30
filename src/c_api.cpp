@@ -70,8 +70,8 @@ Textures BakeOnCardOrCpu(const gpu::PartInput& in, const Mesh& unlaid, const Rea
     }
     timer.lap("occluders");
     Textures baked = patina::Bake(in.mesh, in.atlas, in.pose, in.look, cloud, in.contacts, options);
-    if (baked.why.empty() && !std::strcmp(baked.by, "cpu"))
-        baked.why = whyNotOnCard;
+    if (baked.fallbackReason.empty() && !std::strcmp(baked.backend, "cpu"))
+        baked.fallbackReason = whyNotOnCard;
     return baked;
 }
 
@@ -116,9 +116,9 @@ std::vector<Contact> ContactsOf(const PatinaPartDesc& part, const PartFrame& fra
 // The variant goes too, if only its normals differed.
 void DropNormals(Textures& t) {
     t.normal = {}, t.variantNormal = {};
-    if (t.variantAlbedo.rgba == t.albedo.rgba && t.variantPbr.rgba == t.pbr.rgba && t.variantExtra.rgba == t.extra.rgba &&
+    if (t.variantAlbedo.rgba == t.albedo.rgba && t.variantPbr.rgba == t.pbr.rgba && t.variantFilmOrGrowth.rgba == t.filmOrGrowth.rgba &&
         t.variantHeight.values == t.height.values)
-        t.variantAlbedo = {}, t.variantPbr = {}, t.variantExtra = {}, t.variantHeight = {};
+        t.variantAlbedo = {}, t.variantPbr = {}, t.variantFilmOrGrowth = {}, t.variantHeight = {};
 }
 
 PatinaBaked* BakePart(const PatinaPartDesc& part) {
@@ -156,7 +156,7 @@ PatinaBaked* BakePart(const PatinaPartDesc& part) {
     const std::vector<Box> clip = {bounds};
     const std::vector<Contact> contacts = ContactsOf(part, frame);
     BakeOptions options{.clip = &clip, .weathering = WeatheringOf(part, frame),
-                        .neutral = part.mode == PATINA_INTRINSIC, .split = part.mode == PATINA_SPLIT, .height = smart.height, .name = name.c_str()};
+                        .intrinsic = part.mode == PATINA_INTRINSIC, .split = part.mode == PATINA_SPLIT, .height = smart.height, .name = name.c_str()};
     if (inOwnFrame)
         std::ranges::transform(frame.turn(), options.bodyTurn.begin(), [](double v) { return float(v); });
     else
@@ -283,12 +283,12 @@ PatinaBaked* patina_bake_part(const PatinaPartDesc* part, char* error, uint32_t 
 }
 
 void patina_baked_free(PatinaBaked* baked) { delete baked; }
-const char* patina_baked_by(const PatinaBaked* baked) { return baked ? baked->textures.by : ""; }
-const char* patina_baked_why(const PatinaBaked* baked) { return baked ? baked->textures.why.c_str() : ""; }
+const char* patina_baked_backend(const PatinaBaked* baked) { return baked ? baked->textures.backend : ""; }
+const char* patina_baked_fallback_reason(const PatinaBaked* baked) { return baked ? baked->textures.fallbackReason.c_str() : ""; }
 
 uint32_t patina_bakes_at_once(void) { return gpu::BakesAtOnce(); }
 void patina_use_device(int use) { gpu::UseDevice(use != 0); }
-void patina_card_pace(double submissionMs, double idleMs) { gpu::SetPace(submissionMs * 1e6, idleMs * 1e6); }
+void patina_set_gpu_pace(double submissionMs, double idleMs) { gpu::SetPace(submissionMs * 1e6, idleMs * 1e6); }
 void patina_release_memory(void) { gpu::ReleaseMemory(); }
 void patina_shutdown(void) { gpu::Close(); }
 
@@ -375,8 +375,8 @@ PatinaImage patina_baked_image(const PatinaBaked* b, int kind) {
                          : kind == PATINA_VARIANT_PBR      ? &b->textures.variantPbr
                          : kind == PATINA_VARIANT_NORMAL   ? &b->textures.variantNormal
                          : kind == PATINA_PLACEMENT_MASK   ? &b->textures.placementMask
-                         : kind == PATINA_FILM             ? &b->textures.extra
-                         : kind == PATINA_VARIANT_FILM     ? &b->textures.variantExtra
+                         : kind == PATINA_FILM             ? &b->textures.filmOrGrowth
+                         : kind == PATINA_VARIANT_FILM     ? &b->textures.variantFilmOrGrowth
                                                            : nullptr;
     if (image && !image->rgba.empty())
         out = {image->width, image->height, image->rgba.data()};

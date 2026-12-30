@@ -79,8 +79,8 @@ struct Baked {
     std::unique_ptr<PatinaBaked, void (*)(PatinaBaked*)> baked{nullptr, patina_baked_free};
     std::string error;
     PatinaImage image(int kind) const { return patina_baked_image(baked.get(), kind); }
-    std::string by() const { return patina_baked_by(baked.get()); }
-    std::string why() const { return patina_baked_why(baked.get()); }
+    std::string by() const { return patina_baked_backend(baked.get()); }
+    std::string why() const { return patina_baked_fallback_reason(baked.get()); }
 };
 constexpr int kTile = 3;   // (beside PatinaBakeMode's: as a texture that repeats)
 inline Baked Bake(const std::string& smart, const std::string& dir, int mode, const char* name = "gpu_test",
@@ -131,7 +131,7 @@ inline const char* const kFilmChips = R"json({"name": "film_chips", "params": {"
   "layers": [{"name": "metal", "albedo": "vec(0.6, 0.55, 0.5)", "roughness": 0.35, "metalness": 1, "film": "0.4 + 0.6 * clamp01(above)", "filmThickness": "mix($least, 300, rough)", "height": "0.0004 * rough"},
     {"name": "chips", "albedo": {"to": "vec(0.1, 0.1, 0.1)", "mask": "chips"}, "roughness": {"to": 0.8, "mask": "chips"}, "film": {"to": 0.2, "mask": "chips"}, "height": {"to": "below - 0.0003", "mask": "chips"}}],
   "detail": {"noise": [{"frequency": 700, "octaves": 3, "amount": 0.5}],
-    "layers": [{"layer": "chips", "field": "convex + rough - 0.4", "others": 0, "at": 0.55, "albedo": "vec(0.1, 0.1, 0.1)", "roughness": 0.8, "metalness": 1, "film": 0.2, "filmThickness": "$least + 10"}]}})json";
+    "layers": [{"layer": "chips", "field": "convex + rough - 0.4", "bakedMask": 0, "at": 0.55, "albedo": "vec(0.1, 0.1, 0.1)", "roughness": 0.8, "metalness": 1, "film": 0.2, "filmThickness": "$least + 10"}]}})json";
 
 // What to bake: a material's name, where its file is, and what else its smart block says.
 struct Case {

@@ -439,12 +439,12 @@ float RewriteMaterial(Material::Impl& m, const std::vector<Val>& params, bool de
         else if (g.type == GeneratorType::Flecks)
             reach += 0.5f * g.sizeMax * (2.7f + 2.4f * (1 + 3 * g.smear));
     }
-    const bool fine = detail && m.fine.on;
+    const bool fine = detail && m.fineDetail.on;
     for (size_t i = 0; i < m.lets.size(); ++i) {
         Material::Impl::Let& let = m.lets[i];
         TileDrift drift = rewriter.rewrite(let.expr);
         if (fine)
-            for (auto& [which, e] : m.fine.standIns)
+            for (auto& [which, e] : m.fineDetail.bakedValues)
                 if (which == int(i))
                     drift = rewriter.rewrite(e);
         if (let.count == 1)
@@ -458,9 +458,9 @@ float RewriteMaterial(Material::Impl& m, const std::vector<Val>& params, bool de
             rewriter.rewriteResult(op.to, layer.name), rewriter.rewriteResult(op.mask, layer.name);
     if (detail) {
         for (Material::Impl::DetailLayer& d : m.detailLayers)
-            rewriter.rewriteResult(d.field, "detail"), rewriter.rewriteResult(d.others, "detail");
+            rewriter.rewriteResult(d.field, "detail"), rewriter.rewriteResult(d.bakedMask, "detail");
         if (fine)
-            rewriter.rewriteResult(m.fine.amount, "fine");
+            rewriter.rewriteResult(m.fineDetail.amount, "fineDetail");
     }
     return reach;
 }
@@ -505,9 +505,9 @@ Textures BakeRepeating(const Look& given, float metres, uint32_t pixels, bool no
     LayFlat(side, pixels, metres, marginMetres, mesh, atlas);
 
     BakeOptions options;
-    options.neutral = true, options.tile = tile, options.height = height, options.name = "tile";
+    options.intrinsic = true, options.tile = tile, options.height = height, options.name = "tile";
     Textures out = BakeLaidOut(mesh, atlas, look, options, normals);
-    for (Image* image : {&out.albedo, &out.pbr, &out.masks, &out.normal, &out.extra})
+    for (Image* image : {&out.albedo, &out.pbr, &out.masks, &out.normal, &out.filmOrGrowth})
         if (!image->rgba.empty())
             CutMargin(image->rgba, side, tile, 4), image->width = image->height = pixels;
     if (!out.height.values.empty())

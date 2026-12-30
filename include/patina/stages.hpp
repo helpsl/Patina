@@ -171,7 +171,7 @@ struct MaterialChain {
     std::vector<std::string> debug = {};  // up to 3 values shown as the masks image
     std::vector<std::pair<std::string, std::string>> subflows = {};   // its own, by name, as JSON; before a built-in of the same name
     std::string conditions = {};          // what it is in, a JSON object (growth.hpp)
-    std::string more = {};                // a JSON object of the rest: "stock", "detail", "fine", "film" and "arrival" (the README)
+    std::string more = {};                // a JSON object of the rest: "stock", "detail", "fineDetail", "film" and "arrival" (the README)
 
     // All throw std::runtime_error naming the stage and the problem.
     static MaterialChain Parse(const std::string& json);   // a material's JSON, either way it is written

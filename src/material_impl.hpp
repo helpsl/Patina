@@ -143,7 +143,7 @@ struct Material::Impl {
     struct DetailLayer {
         int layer = -1;          // the layer the renderer cuts
         detail::Expr field;      // per texel: what is cut, before the noise
-        detail::Expr others;     // per texel: what it covers whatever the noise (0..1)
+        detail::Expr bakedMask; // per texel: what it covers whatever the noise (0..1)
         double at = 0.5;         // field + noise above it: the layer
         detail::Expr albedo, roughness, metalness;   // params only: the layer as the renderer draws it
         detail::Expr film, thickness;                // likewise, over a film (its amount, 0 unless it says, and nm)
@@ -151,16 +151,16 @@ struct Material::Impl {
     std::vector<DetailNoise> detailNoise;
     std::vector<DetailLayer> detailLayers;   // at most 2: the pbr texture's R and A
 
-    // A runtime fine detail ("fine"), for a part whose smart block asks for
+    // A runtime fine detail ("fineDetail"), for a part whose smart block asks for
     // detail, so the part can be baked coarse and still be as sharp up close
     // as any other: what the texels can't hold -- a brushed grain, a finer
     // grain, scratches -- is one tiling texture per material that the
     // renderer lays over the part (R the brush streaked along the part's x,
     // G the brush seen end on, B the grain, A the scratches), the scratches
     // scaled per texel by a baked amount (the pbr texture's R). In the bake
-    // the lets it names take stand-ins (their mean), and its height is left
+    // the lets it names take other values (their mean), and its height is left
     // out unless it keeps normals.
-    struct Fine {
+    struct FineDetail {
         bool on = false;
         double brushFrequency = 0, brushStretch = 1;
         int brushOctaves = 1;
@@ -172,9 +172,9 @@ struct Material::Impl {
         detail::Expr scratchAlbedo, scratchAdd, scratchRough, scratchStrength, scratchFilm;  // params only
         detail::Expr amount;   // per texel: the scratches' amount, 0..1
         detail::Expr anisotropy;   // params only: the brushing's highlights (KHR_materials_anisotropy's strength)
-        std::vector<std::pair<int, detail::Expr>> standIns;   // a let (its index in lets) and its value in the bake
+        std::vector<std::pair<int, detail::Expr>> bakedValues;   // a let (its index in lets) and its value in the bake
         bool normals = false;
-    } fine;
+    } fineDetail;
 };
 
 namespace detail {

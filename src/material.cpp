@@ -62,7 +62,7 @@ public:
     Material::Impl read() {
         if (root.type != json::Value::Object)
             Fail("material", "an object expected");
-        OnlyKeys(root, {"name", "description", "params", "generators", "let", "layers", "mask", "debug", "detail", "fine", "samples", "stock", "film", "arrival"}, "material");
+        OnlyKeys(root, {"name", "description", "params", "generators", "let", "layers", "mask", "debug", "detail", "fineDetail", "samples", "stock", "film", "arrival"}, "material");
         if (const json::Value* name = root.get("name"); name && name->type == json::Value::String)
             m.name = name->s;
         where = m.name.empty() ? "material" : m.name;
@@ -80,7 +80,7 @@ public:
         readIfGiven("layers", &MaterialReader::readLayers);
         readIfGiven("mask", &MaterialReader::readMask);
         readIfGiven("detail", &MaterialReader::readDetail);
-        readIfGiven("fine", &MaterialReader::readFine);
+        readIfGiven("fineDetail", &MaterialReader::readFineDetail);
         readIfGiven("debug", &MaterialReader::readDebug);
         return std::move(m);
     }
@@ -254,8 +254,8 @@ private:
         const std::string at = where + (film ? ": film" : ": arrival");
         if (film && arrival)
             Fail(where, "a film or a growth's arrival, not both");
-        if (arrival && (root.get("detail") || root.get("fine")))
-            Fail(at, "not beside a runtime detail (\"detail\" or \"fine\"): the renderer would draw it over the growth");
+        if (arrival && (root.get("detail") || root.get("fineDetail")))
+            Fail(at, "not beside a runtime detail (\"detail\" or \"fineDetail\"): the renderer would draw it over the growth");
         const json::Value& from = film ? *film : *arrival;
         if (from.type != json::Value::Object)
             Fail(at, "an object expected");
@@ -403,7 +403,7 @@ private:
             Fail(at + ".layers", "one or two layers expected");
         const ExprNames once = parameterNames();
         for (const json::Value& l : layers->a) {
-            OnlyKeys(l, {"layer", "field", "others", "at", "albedo", "roughness", "metalness", "film", "filmThickness"}, at + ".layers");
+            OnlyKeys(l, {"layer", "field", "bakedMask", "at", "albedo", "roughness", "metalness", "film", "filmThickness"}, at + ".layers");
             if (!film && (l.get("film") || l.get("filmThickness")))
                 Fail(at + ".layers", "a film's channel, but the material has no \"film\"");
             Material::Impl::DetailLayer dl;
@@ -424,7 +424,7 @@ private:
                 return e;
             };
             dl.field = need("field", names, 1);
-            dl.others = need("others", names, 1);
+            dl.bakedMask = need("bakedMask", names, 1);
             if (const json::Value* a = l.get("at"); a && a->type == json::Value::Number)
                 dl.at = a->n;
             else
@@ -438,12 +438,12 @@ private:
         }
     }
 
-    void readFine(const json::Value& given) {
-        const std::string at = where + ": fine";
+    void readFineDetail(const json::Value& given) {
+        const std::string at = where + ": fineDetail";
         if (!m.detailLayers.empty())
             Fail(at, "a material has chip layers (\"detail\") or a fine detail, not both");
-        OnlyKeys(given, {"description", "brush", "grain", "scratches", "roughness", "albedo", "scratch", "anisotropy", "standIns", "normals"}, at);
-        Material::Impl::Fine& fine = m.fine;
+        OnlyKeys(given, {"description", "brush", "grain", "scratches", "roughness", "albedo", "scratch", "anisotropy", "bakedValues", "normals"}, at);
+        Material::Impl::FineDetail& fine = m.fineDetail;
         fine.on = true;
         auto number = [&](const json::Value& o, const char* key, const std::string& here, bool need) -> double {
             const json::Value* v = o.get(key);
@@ -515,7 +515,7 @@ private:
         fine.scratchFilm = expr(sc, "film", at + ".scratch", once, 1);
         fine.amount = expr(sc, "amount", at + ".scratch", names, 0);
         fine.anisotropy = expr(&given, "anisotropy", at, once, 0);
-        if (const json::Value* s = given.get("standIns")) {
+        if (const json::Value* s = given.get("bakedValues")) {
             for (const auto& [key, v] : s->o) {
                 const int found = findLet(key);
                 int let = -1;
@@ -523,11 +523,11 @@ private:
                     if (m.lets[i].first == found && m.lets[i].count == 1)
                         let = static_cast<int>(i);
                 if (let < 0)
-                    Fail(at + ".standIns", "no let that is a number named \"" + key + "\"");
-                Expr e = Compile(v, names, at + ".standIns." + key);
+                    Fail(at + ".bakedValues", "no let that is a number named \"" + key + "\"");
+                Expr e = Compile(v, names, at + ".bakedValues." + key);
                 if (e.size() != m.lets[let].expr.size())
-                    Fail(at + ".standIns." + key, "not the let's size");
-                fine.standIns.emplace_back(let, std::move(e));
+                    Fail(at + ".bakedValues." + key, "not the let's size");
+                fine.bakedValues.emplace_back(let, std::move(e));
             }
         }
         if (const json::Value* n = given.get("normals"))

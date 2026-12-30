@@ -63,13 +63,13 @@ struct Textures {
     // What a material's film or a growth baked by itself adds (empty: neither). A film, as glTF's
     // KHR_materials_iridescence has its textures: R how much of it, G its thickness from the least to the most (FilmLook).
     // A growth: R when it arrives, G how thick it gets, of the most (GrowthLook).
-    Image extra, variantExtra;
+    Image filmOrGrowth, variantFilmOrGrowth;
     // The heights the normals come from, if asked for (BakeOptions.height) and the material sets any; the variant's in the
     // same range, where there is one.
     HeightImage height, variantHeight;
     // What baked it: "vulkan", "webgl2" or "cpu". By the CPU: why no graphics card did, if one was asked ("" if not).
-    const char* by = "cpu";
-    std::string why;
+    const char* backend = "cpu";
+    std::string fallbackReason;
 };
 
 // The scene's weather, for the materials' exposure generators: directions in
@@ -91,8 +91,8 @@ struct BakeOptions {
     Weathering weathering;
     // The intrinsic bake (PatinaPartDesc.mode PATINA_INTRINSIC): the generators that read the part's placement (facing and
     // exposure toward up, rain or sun; flow) give 0, so the result is the same however the part is turned.
-    bool neutral = false;
-    // The wear split: both the intrinsic bake (neutral) and the placement (Textures' variant and mask),
+    bool intrinsic = false;
+    // The wear split: both the intrinsic bake and the placement (Textures' variant and mask),
     // from one measure of the surface; the pose is the part's own (identity), the marks turned into it.
     bool split = false;
     // Generator vectors (row-major 3 x 3) into the bake's frame: a body-frame one's (posed: identity;
@@ -129,7 +129,7 @@ struct DetailLook {
         double film = 0, filmThickness = 0;   // what is left of the material's film where it is cut, and nm
     };
     std::vector<Layer> layers;
-    // The fine detail (Material::Impl::Fine), from the look's parameters.
+    // The fine detail (Material::Impl::FineDetail), from the look's parameters.
     struct Fine {
         bool on = false;
         double brush[3] = {0, 1, 1};   // frequency (cycles per metre), octaves, stretch along x

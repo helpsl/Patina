@@ -182,7 +182,7 @@ private:
         if (stage.kind == PlannedStage::Contact)
             return MeasureContacts(surface, m_contacts);
         const int first = stage.map, second = stage.map + 1;
-        drawInto(stage, m_placed, m_options.neutral, surface.maps[first].values, stage.maps > 1 ? &surface.maps[second].values : nullptr);
+        drawInto(stage, m_placed, m_options.intrinsic, surface.maps[first].values, stage.maps > 1 ? &surface.maps[second].values : nullptr);
         if (stage.neutral == PlannedStage::Again)
             drawInto(stage, m_neutral, true, neutralValues[first], stage.maps > 1 ? &neutralValues[second] : nullptr);
     }
@@ -307,7 +307,7 @@ Textures ToTextures(TexelImages& images, const Material::Impl& m, const SurfaceM
     if (parts.height)
         out.normal = NormalsOf(images.height, surface, atlas, images.covered);
     if (parts.extra)
-        out.extra = ToBytes(filled(images.extra), W, H);
+        out.filmOrGrowth = ToBytes(filled(images.extra), W, H);
 
     // The variant, if any texel of it still differs once in 8 bits.
     if (std::find(images.differs.begin(), images.differs.end(), 1) != images.differs.end()) {
@@ -316,9 +316,9 @@ Textures ToTextures(TexelImages& images, const Material::Impl& m, const SurfaceM
             normal = NormalsOf(images.variantHeight, surface, atlas, images.covered);
         if (parts.extra)
             extra = ToBytes(filled(images.variantExtra), W, H);
-        if (albedo.rgba != out.albedo.rgba || pbr.rgba != out.pbr.rgba || normal.rgba != out.normal.rgba || extra.rgba != out.extra.rgba) {
+        if (albedo.rgba != out.albedo.rgba || pbr.rgba != out.pbr.rgba || normal.rgba != out.normal.rgba || extra.rgba != out.filmOrGrowth.rgba) {
             out.variantAlbedo = std::move(albedo), out.variantPbr = std::move(pbr);
-            out.variantNormal = std::move(normal), out.variantExtra = std::move(extra);
+            out.variantNormal = std::move(normal), out.variantFilmOrGrowth = std::move(extra);
         }
     }
     if (options.split && m.mask.on)
@@ -341,13 +341,13 @@ std::optional<Textures> BakeInWebGL2(PartMaps& maps, const Material::Impl& m, co
     if (!baked)
         return {};
     Textures out;
-    out.by = "webgl2";
+    out.backend = "webgl2";
     out.albedo = std::move(baked->albedo), out.pbr = std::move(baked->pbr), out.masks = std::move(baked->masks);
-    out.normal = std::move(baked->normal), out.extra = std::move(baked->extra);
+    out.normal = std::move(baked->normal), out.filmOrGrowth = std::move(baked->filmOrGrowth);
     if (options.split && !(baked->variantAlbedo.rgba == out.albedo.rgba && baked->variantPbr.rgba == out.pbr.rgba &&
-                           baked->variantNormal.rgba == out.normal.rgba && baked->variantExtra.rgba == out.extra.rgba)) {
+                           baked->variantNormal.rgba == out.normal.rgba && baked->variantFilmOrGrowth.rgba == out.filmOrGrowth.rgba)) {
         out.variantAlbedo = std::move(baked->variantAlbedo), out.variantPbr = std::move(baked->variantPbr);
-        out.variantNormal = std::move(baked->variantNormal), out.variantExtra = std::move(baked->variantExtra);
+        out.variantNormal = std::move(baked->variantNormal), out.variantFilmOrGrowth = std::move(baked->variantFilmOrGrowth);
     }
     if (options.split && m.mask.on)
         out.placementMask = HalfMask(maps.surface, baked->placement);
@@ -384,7 +384,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
     TexelImages images = ShadeTexels(m, shader, maps, parts, options.split);
     timer.lap("material");
     Textures out = ToTextures(images, m, maps.surface, atlas, parts, options);
-    out.why = std::move(why);
+    out.fallbackReason = std::move(why);
     timer.lap("normal + 8-bit");
     return out;
 }

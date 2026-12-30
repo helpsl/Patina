@@ -284,7 +284,7 @@ void Recorder::generate() {
     const std::vector<Generator>& generators = prepared.material.generators;
     // (first: they stay for all the generators)
     for (const Generator& gen : generators)
-        if ((gen.type == GeneratorType::Exposure || gen.type == GeneratorType::Flow) && !(in.options.neutral && Material::Impl::Placed(gen)))
+        if ((gen.type == GeneratorType::Exposure || gen.type == GeneratorType::Flow) && !(in.options.intrinsic && Material::Impl::Placed(gen)))
             prepareRays();
     for (size_t i = 0; i < generators.size(); ++i) {
         const uint64_t mark = recording.mark();
@@ -297,7 +297,7 @@ void Recorder::generate() {
 
 void Recorder::draw(const Generator& gen, const Prepared::Generator& stage) {
     const uint64_t own = data.maps[stage.map], neutral = stage.readsPlacement ? data.neutral[stage.map] : 0;
-    const bool leftOut = in.options.neutral && stage.placed;
+    const bool leftOut = in.options.intrinsic && stage.placed;
     if (gen.type == GeneratorType::Scratches) {
         scratches(gen, stage, own, false);
         if (neutral)

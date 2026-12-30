@@ -292,13 +292,13 @@ private:
                 if (key == "detail" && part == "layers")
                     for (Value& layer : given.a)
                         for (auto& [property, v] : layer.o)
-                            if (property == "field" || property == "others")
+                            if (property == "field" || property == "bakedMask")
                                 rename(v);
-                if (key == "fine" && part == "scratch")
+                if (key == "fineDetail" && part == "scratch")
                     for (auto& [property, v] : given.o)
                         if (property == "amount")
                             rename(v);
-                if (key == "fine" && part == "standIns")
+                if (key == "fineDetail" && part == "bakedValues")
                     for (auto& [value, v] : given.o)
                         value = named(value, names), rename(v);
             }

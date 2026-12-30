@@ -143,9 +143,9 @@
       {"frequency": 1400, "octaves": 2, "amount": 0.15}
     ],
     "layers": [
-      {"layer": "primer", "field": "cutCoarse", "at": 0.64, "others": "max(speck, 0.6 * handRim)",
+      {"layer": "primer", "field": "cutCoarse", "at": 0.64, "bakedMask": "max(speck, 0.6 * handRim)",
        "albedo": "$primer", "roughness": 0.85, "metalness": 0},
-      {"layer": "metal", "field": "cutCoarse", "at": 0.82, "others": "max(bigSpeck, handThrough)",
+      {"layer": "metal", "field": "cutCoarse", "at": 0.82, "bakedMask": "max(bigSpeck, handThrough)",
        "albedo": "$metal * 0.92", "roughness": "$metalRoughness", "metalness": 1}
     ]
   }
