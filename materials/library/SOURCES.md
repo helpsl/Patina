@@ -38,6 +38,16 @@ These were looked up as summaries that a search gave: **the pages and papers wer
 | Carbonaceous chondrites: chondrules about 0.3 mm (CM), 0.7 mm (CV), 1-3 mm in Leoville, in a fine dark matrix | rock's beads (the large end) | https://www.wikipedia.org/wiki/CM_chondrite, https://pdf.arxiv.org/pdf/2306.12650 |
 | Bamboo's bundles: 0.73-0.89 mm radially, 0.43-0.53 mm across; crowded toward the outside | bamboo's `bundle`, 0.9 mm between middles | https://doi.org/10.1155/2024/4459948, https://pmc.ncbi.nlm.nih.gov/articles/PMC5319311 |
 
+## Loose ground
+
+From general knowledge: nothing was looked up, and the sizes, slopes and shades are chosen by eye.
+
+| What | Used for | Source |
+|---|---|---|
+| Rock broken by blows or frost: flat faces, sharp edges, a few large pieces and many small; rolling and water knock the corners off first | `stones`, `broken_stone`, rubble: boxes turned at random with corners cut off, three sizes, `worn` | general knowledge |
+| Fines work down between the pieces and bury their feet | the soil in rubble's gaps, up to a level | general knowledge |
+| Loose soil and dust: grains that cling into crumbs and clods, the finest settling in the hollows | `soil`, regolith | general knowledge |
+
 ## Films
 
 From memory, not opened.

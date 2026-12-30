@@ -1,0 +1,34 @@
+{
+  "name": "broken_stone",
+  "description": "Broken stone lying loose over whatever is below: angular pieces of three sizes together, each with its own tilt and its own shade, the small between the large, and soil in the gaps up to a level, darker at their feet. worn 1: pebbles.",
+  "inputs": {
+    "where": {"default": 1, "description": "where it lies, 0 to 1: any mask; toward its edge the pieces are fewer and sunk"},
+    "cover": {"default": 0.8, "description": "how much of the ground they cover, 0 to 1", "least": 0, "most": 1},
+    "size": {"default": 0.036, "description": "the largest, across, metres", "least": 0.004, "most": 0.5},
+    "small": {"default": 1, "description": "how many of the smaller sizes, beside the largest", "least": 0, "most": 1},
+    "worn": {"default": 0, "description": "0 broken, sharp; 1 worn round", "least": 0, "most": 1},
+    "tilt": {"default": 1, "description": "how unevenly they lie", "least": 0, "most": 2},
+    "colour": {"default": [0.15, 0.138, 0.124], "description": "the stone's colour"},
+    "other": {"default": [0.23, 0.205, 0.175], "description": "that of some of the pieces"},
+    "vary": {"default": 0.6, "description": "how unlike in shade they are", "least": 0, "most": 1},
+    "fines": {"default": [0.07, 0.062, 0.053], "description": "the colour of the soil in the gaps"},
+    "fill": {"default": 0.0015, "description": "how high it fills them, metres", "least": -0.05, "most": 0.05},
+    "seed": {"default": 0, "description": "another number, others"}
+  },
+  "stages": [
+    {"type": "value", "name": "place", "expression": "position + $seed * vec(0.37, 0.53, 0.71)"},
+    {"type": "value", "name": "lie", "expression": "$cover * clamp01(where)"},
+    {"type": "stones", "name": "a", "size": "$size", "cover": "lie", "worn": "$worn", "tilt": "$tilt", "ground": "$fill", "seed": "$seed"},
+    {"type": "stones", "name": "b", "size": "$size * 0.5", "cover": "lie * $small", "worn": "$worn", "tilt": "$tilt", "ground": "$fill", "seed": "$seed + 1"},
+    {"type": "stones", "name": "c", "size": "$size * 0.24", "cover": "lie * $small", "worn": "$worn", "tilt": "$tilt", "ground": "$fill", "seed": "$seed + 2"},
+    {"type": "value", "name": "tone", "expression": "mix(mix(c_tone, b_tone, b_mask), a_tone, a_mask)"},
+    {"type": "value", "name": "own", "expression": "mix(mix(c_own, b_own, floor(b_mask + 0.5)), a_own, floor(a_mask + 0.5))"},
+    {"type": "value", "name": "stone", "expression": "max(a_mask, b_mask, c_mask)"},
+    {"type": "value", "name": "rough", "expression": "noise(place, 22 / $size, 5, 171)"},
+    {"type": "value", "name": "raised", "expression": "mix(mix(c, b, b_mask), a, a_mask)"},
+    {"type": "layer", "name": "stones", "albedo": {"to": "mix($colour, $other, smooth(0.6, 0.8, rand(own, 172))) * (1 + $vary * (1.1 * tone - 0.55)) * (0.7 + 0.6 * rough)", "mask": "stone"}, "roughness": {"to": "0.92 - 0.12 * $worn", "mask": "stone"}, "metalness": {"to": 0, "mask": "stone"}, "height": "below + raised + stone * (1 - 0.7 * $worn) * 0.035 * $size * (rough - 0.5)"},
+    {"type": "soil", "name": "gaps", "where": "where", "colour": "$fines", "level": "$fill", "depth": "0.05 * $size", "clods": 0.35, "clod": "0.12 * $size", "seed": "$seed"},
+    {"type": "layer", "name": "shade", "albedo": {"to": "below * 0.4", "mask": "max(a_foot, b_foot, c_foot) * max(1 - stone, smooth(0 - 0.0004, 0, gaps - underHeight))"}}
+  ],
+  "outputs": {"stone": "stone", "raised": "raised", "tone": "tone"}
+}

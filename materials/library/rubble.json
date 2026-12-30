@@ -1,0 +1,20 @@
+{
+  "name": "rubble",
+  "description": "Broken stone lying loose: angular pieces from the size given down to a quarter of it, each tilted its own way and of its own shade, their feet in dark fines. worn 1: pebbles. Over some other material, or only here and there on it: the sub-flow `broken_stone`.",
+  "params": {
+    "colour": [0.15, 0.138, 0.124],
+    "other": [0.23, 0.205, 0.175],
+    "fines": [0.07, 0.062, 0.053],
+    "cover": 0.8,
+    "size": 0.036,
+    "small": 1,
+    "worn": 0,
+    "tilt": 1,
+    "vary": 0.6,
+    "fill": 0.0015
+  },
+  "stages": [
+    {"type": "layer", "name": "ground", "albedo": "$fines", "roughness": 0.96, "metalness": 0, "height": 0},
+    {"type": "broken_stone", "name": "stone", "cover": "$cover", "size": "$size", "small": "$small", "worn": "$worn", "tilt": "$tilt", "colour": "$colour", "other": "$other", "vary": "$vary", "fines": "$fines", "fill": "$fill"}
+  ]
+}

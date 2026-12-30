@@ -1,0 +1,21 @@
+{
+  "name": "regolith",
+  "description": "Loose ground: dust and soil with crumbs and clods in it, the finest settled into the hollows between them, and a few broken stones half sunk. The dust alone, over anything: the sub-flow `soil`.",
+  "params": {
+    "colour": [0.13, 0.115, 0.098],
+    "stone": [0.15, 0.138, 0.124],
+    "clods": 0.7,
+    "clod": 0.011,
+    "grain": 0.0012,
+    "depth": 0.003,
+    "settled": 0.35,
+    "stones": 0.3,
+    "size": 0.022,
+    "worn": 0.15
+  },
+  "stages": [
+    {"type": "stones", "name": "few", "size": "$size", "cover": "$stones", "worn": "$worn", "seed": 5},
+    {"type": "layer", "name": "stone", "albedo": "$stone * (0.6 + 0.8 * few_tone) * (0.75 + 0.5 * noise(position, 20 / $size, 4, 175))", "roughness": 0.92, "metalness": 0, "height": "mix(0 - 0.02, few, few_mask)"},
+    {"type": "soil", "name": "soil", "colour": "$colour", "level": 0.0012, "depth": "$depth", "clods": "$clods", "clod": "$clod", "grain": "$grain", "settled": "$settled"}
+  ]
+}

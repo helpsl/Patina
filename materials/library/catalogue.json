@@ -4,6 +4,7 @@
     {"name": "Painted and bare", "materials": ["worn_paint", "epoxy_panel", "bare_metal", "anodised", "plastic", "rubber", "fabric", "tape_wrap", "scorched_tps"]},
     {"name": "Stone", "materials": ["granite", "basalt", "sandstone", "limestone", "travertine", "marble", "slate", "onyx", "alabaster", "porphyry", "gneiss"]},
     {"name": "Rock and mineral", "materials": ["rock", "mortar", "sintered", "ice"]},
+    {"name": "Loose ground", "materials": ["rubble", "regolith"]},
     {"name": "Wood and plant", "materials": ["wood", "bamboo", "cork"]},
     {"name": "Made", "materials": ["laminate", "casting", "printed", "foam", "nacre"]},
     {"name": "Outdoor panels and covers", "materials": ["radiator", "solar_cells", "quilt", "film"]},
@@ -268,6 +269,23 @@
       "presets": {
         "puddle": {"description": "On wet asphalt.", "params": {}},
         "even": {"description": "One unbroken sheet.", "params": {"patchy": 0, "swirl": 0.12}}
+      }
+    },
+    "rubble": {
+      "ior": 1.55,
+      "presets": {
+        "heap": {"description": "Piled close, hardly any soil between.", "params": {"cover": 1, "fill": -0.002}},
+        "scattered": {"description": "A few pieces, half sunk in the soil.", "params": {"cover": 0.35, "fill": 0.0025}},
+        "gravel": {"description": "Small, its corners knocked off.", "params": {"size": 0.016, "worn": 0.35, "cover": 0.95, "fill": 0.0005, "colour": [0.24, 0.225, 0.2], "other": [0.36, 0.33, 0.29]}},
+        "pebbles": {"description": "Worn round by water, of many colours.", "params": {"worn": 1, "cover": 0.95, "vary": 0.8, "colour": [0.22, 0.21, 0.195], "other": [0.36, 0.27, 0.19], "fines": [0.17, 0.14, 0.105]}}
+      }
+    },
+    "regolith": {
+      "ior": 1.55,
+      "presets": {
+        "fine": {"description": "Fine grey dust, nearly level.", "params": {"colour": [0.12, 0.117, 0.113], "settled": 0.85, "clods": 0.25, "clod": 0.007, "stones": 0.08}},
+        "cloddy": {"description": "Brown soil turned over, in clods.", "params": {"colour": [0.105, 0.066, 0.04], "clods": 1, "clod": 0.024, "depth": 0.008, "settled": 0.1, "stones": 0.15}},
+        "stony": {"description": "Rust-coloured dust full of broken stone.", "params": {"colour": [0.26, 0.125, 0.06], "stone": [0.17, 0.105, 0.075], "stones": 0.85, "settled": 0.5}}
       }
     },
     "coated_glass": {

@@ -1,0 +1,35 @@
+{
+  "name": "soil",
+  "description": "Loose dust and soil with a depth of its own: grains, crumbs and small clods, filling what is below it up to a level, so the hollows first and round the feet of what stands in it. Deeper in creases. A thin film of settled dust is `dust`.",
+  "inputs": {
+    "where": {"default": 1, "description": "where it lies, 0 to 1: any mask"},
+    "colour": {"default": [0.13, 0.115, 0.098], "description": "its colour"},
+    "level": {"default": 0.001, "description": "how high it stands, metres, from the material's own height of 0", "least": -0.05, "most": 0.05},
+    "depth": {"default": 0.003, "description": "how uneven it lies, metres", "least": 0, "most": 0.03},
+    "clods": {"default": 0.7, "description": "how many clods, 0 to 1", "least": 0, "most": 1},
+    "clod": {"default": 0.011, "description": "a clod, across, metres", "least": 0.001, "most": 0.05},
+    "grain": {"default": 0.0012, "description": "its coarser grains, across, metres", "least": 0.0002, "most": 0.01},
+    "settled": {"default": 0.35, "description": "how far the finest of it has filled its own hollows, 0 to 1", "least": 0, "most": 1},
+    "seed": {"default": 0, "description": "another number, another pattern"}
+  },
+  "stages": [
+    {"type": "value", "name": "place", "expression": "position + $seed * vec(0.37, 0.53, 0.71)"},
+    {"type": "value", "name": "swell", "expression": "noise(place, 7, 5, 161)"},
+    {"type": "value", "name": "crumb", "expression": "noise(place, 0.55 / $clod, 5, 162)"},
+    {"type": "value", "name": "fine", "expression": "noise(place, 0.5 / $grain, 3, 163)"},
+    {"type": "value", "name": "bit", "expression": "grains(place, 1.7 * $grain, 167, 0.45, 1, 0.8, 0.7, 0.6)"},
+    {"type": "value", "name": "bitIn", "expression": "clamp01((0.35 + 0.45 * rand(bit.z * 9973, 168)) - 0.8 * bit.y / $grain) * 1.6"},
+    {"type": "value", "name": "heap", "expression": "pow(clamp01(1.7 * crumb - 0.35), 1.5) * (0.4 + 0.6 * fine) * (0.5 + swell)"},
+    {"type": "value", "name": "lump", "expression": "grains(place, 1.25 * $clod, 164, 0.5, 1, 0.85, 0.7, 0.2)"},
+    {"type": "value", "name": "some", "expression": "smooth(1, 0.9, rand(lump.z * 9973, 165) + 1 - $clods * smooth(0.3, 0.6, swell))"},
+    {"type": "value", "name": "lumpAt", "expression": "0.5 + 0.9 * pow(rand(lump.z * 9973, 170), 2) - 2 * lump.y / $clod + 2 * (crumb - 0.5) + 0.7 * (fine - 0.5)"},
+    {"type": "value", "name": "lumpIn", "expression": "some * clamp01(lumpAt)"},
+    {"type": "value", "name": "lie", "expression": "$level + 2.4 * $depth * (swell - 0.5 + 0.5 * crease) - (1 - clamp01(where)) * ($depth + 0.01)"},
+    {"type": "value", "name": "rough", "expression": "0.7 * $depth * (crumb - 0.5) + $clod * (0.3 * heap + 0.38 * smooth(0, 0.7, lumpIn)) + $grain * (0.9 * (fine - 0.5) + 0.5 * bitIn)"},
+    {"type": "value", "name": "pool", "expression": "(0.34 * $settled - 0.12) * $clod + 0.35 * $depth * (crumb - 0.5) + $grain * (0.4 * fine + 0.35 * bitIn)"},
+    {"type": "value", "name": "sifted", "expression": "smooth(0 - 0.05 * $clod, 0.07 * $clod, pool - rough)"},
+    {"type": "value", "name": "surface", "expression": "lie + mix(rough, pool, sifted)"},
+    {"type": "layer", "name": "soil", "albedo": {"to": "$colour * (0.3 + 0.55 * fine + 0.45 * crumb + 0.35 * swell + 0.9 * bitIn * (rand(bit.z * 9973, 169) - 0.35)) * (1 + 0.6 * lumpIn * (rand(lump.z * 9973, 166) - 0.35)) * (1 + 0.16 * sifted) * (1 - 0.35 * some * smooth(0 - 0.35, 0, lumpAt) * (1 - smooth(0, 0.2, lumpAt)))", "mask": "smooth(0 - 0.0002, 0.0006, surface - underHeight)"}, "roughness": {"to": 0.97, "mask": "smooth(0 - 0.0002, 0.0006, surface - underHeight)"}, "metalness": {"to": 0, "mask": "smooth(0 - 0.0002, 0.0006, surface - underHeight)"}, "height": "max(below, surface)"}
+  ],
+  "outputs": {"surface": "surface", "clods": "lumpIn"}
+}
