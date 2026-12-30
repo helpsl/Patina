@@ -116,51 +116,39 @@ OwnPoints PointsOf(const Mesh& mesh, const Pose& pose, float texel, const std::v
     return out;
 }
 
-void MeasureRound(SurfaceMaps& out, OwnPoints& points, const PointCloud& scene) {
-    const size_t N = size_t(out.width) * out.height;
-    const auto& pos = out.position;
-    const auto& nrm = out.normal;
-    const auto& chart = out.chart;
-    points.fine.build();
-    points.broad.build();
-    const Reach enclosed = EnclosureReach(out.texel);
+namespace {
 
-    // Convexity and concavity of the surface round (p, n) within `radius`,
-    // from how the normals spread: a neighbour whose normal leans away along
-    // the way to it is over a convex bend, toward it a concave one. The
-    // normals are smooth across the tessellation's facets (positions are not:
-    // they would draw the facets' edges), and differ sharply across real edges.
-    // Enclosure: how much of what is round the texel within a few centimetres
-    // is over it.
-    //
-    // A bucket of texels at a time: those in a radius-sized cell of space share one gather of their neighbours as float
-    // arrays, summed four at a time (simd4.hpp). The sums are whole numbers of 2^-20, so that they are the same in any
-    // order: whatever else is in the cloud, and as neighbours.comp has them.
-    constexpr size_t Lanes = PointCloud::kBinLanes;
-    static_assert(Lanes == 8);
-    struct Sums {
-        int64_t sumW = 0, a = 0, b = 0;
-    };
-    const auto whole = [](const I4 (&v)[2]) {
-        int32_t n[Lanes];
-        v[0].store(n), v[1].store(n + 4);
-        int64_t s = 0;
-        for (const int32_t k : n)
-            s += k;
-        return s;
-    };
-    constexpr size_t kMost = 1000 * Lanes;   // points before a lane's 32 bits could be full
+// The sums over the points near a texel are whole numbers of 2^-20 (shared::kShare), so that they are the same in any order:
+// whatever else is in the cloud, and as neighbours.comp has them. Four points are summed at a time (simd4.hpp).
+constexpr size_t Lanes = PointCloud::kBinLanes;
+static_assert(Lanes == 8);
+constexpr size_t kMostPoints = 1000 * Lanes;   // before a lane's 32 bits could be full
 
-    auto curvature = [&](const PointCloud::Bin& bin, float radius, const float p[3], const float n[3]) {
-        const F4 x = F4::all(p[0]), y = F4::all(p[1]), z = F4::all(p[2]);
-        const F4 nx = F4::all(n[0]), ny = F4::all(n[1]), nz = F4::all(n[2]);
-        const F4 share = F4::all(shared::kShare);
-        const F4 r2 = F4::all(radius * radius), inv = F4::all(1 / radius), one = F4::all(1), zero = F4::all(0);
-        const F4 tiny = F4::all(1e-30f), least = F4::all(1e-14f), wall = F4::all(-0.3f);
-        Sums sums;
-        for (size_t from = 0; from < bin.size(); from += kMost) {
+int64_t SumOf(const I4 (&v)[2]) {
+    int32_t n[Lanes];
+    v[0].store(n), v[1].store(n + 4);
+    int64_t s = 0;
+    for (const int32_t k : n)
+        s += k;
+    return s;
+}
+
+// How the surface bends round a texel at p, by how the normals spread: a neighbour whose normal leans away along the way
+// to it is over a convex bend, toward it a concave one. (The normals are smooth across the facets of a curved face, and
+// differ sharply across real edges; the positions would show the facets.)
+struct BendSums {
+    int64_t weight = 0, convex = 0, concave = 0;
+};
+BendSums BendRound(const PointCloud::Bin& bin, float radius, const float p[3], const float n[3]) {
+    const F4 x = F4::all(p[0]), y = F4::all(p[1]), z = F4::all(p[2]);
+    const F4 nx = F4::all(n[0]), ny = F4::all(n[1]), nz = F4::all(n[2]);
+    const F4 share = F4::all(shared::kShare);
+    const F4 r2 = F4::all(radius * radius), inv = F4::all(1 / radius), one = F4::all(1), zero = F4::all(0);
+    const F4 tiny = F4::all(1e-30f), least = F4::all(1e-14f), wall = F4::all(-0.3f);
+    BendSums sums;
+    for (size_t from = 0; from < bin.size(); from += kMostPoints) {
         I4 sw[2], cv[2], cc[2];
-        for (size_t i = from; i < std::min(bin.size(), from + kMost); i += Lanes)
+        for (size_t i = from; i < std::min(bin.size(), from + kMostPoints); i += Lanes)
             for (size_t h = 0; h < 2; ++h) {
                 const size_t j = i + 4 * h;
                 const F4 dx = F4::load(&bin.px[j]) - x, dy = F4::load(&bin.py[j]) - y, dz = F4::load(&bin.pz[j]) - z;
@@ -177,20 +165,25 @@ void MeasureRound(SurfaceMaps& out, OwnPoints& points, const PointCloud& scene) 
                 cv[h].add(Keep(in & (ws > zero), ws * share));
                 cc[h].add(Keep(in & (ws < zero), (zero - ws) * share));
             }
-        sums.sumW += whole(sw), sums.a += whole(cv), sums.b += whole(cc);
-        }
-        return sums;
-    };
-    auto enclosure = [&](const PointCloud::Bin& bin, float radius, const float p[3], const float n[3]) {
-        const F4 x = F4::all(p[0]), y = F4::all(p[1]), z = F4::all(p[2]);
-        const F4 nx = F4::all(n[0]), ny = F4::all(n[1]), nz = F4::all(n[2]);
-        const F4 share = F4::all(shared::kShare);
-        const F4 r2 = F4::all(radius * radius), inv = F4::all(1 / radius), one = F4::all(1), zero = F4::all(0);
-        const F4 tiny = F4::all(1e-30f), least = F4::all(1e-12f), behind = F4::all(-0.15f);
-        Sums sums;
-        for (size_t from = 0; from < bin.size(); from += kMost) {
+        sums.weight += SumOf(sw), sums.convex += SumOf(cv), sums.concave += SumOf(cc);
+    }
+    return sums;
+}
+
+// How much of what is round a texel is over it.
+struct CoverSums {
+    int64_t weight = 0, over = 0;
+};
+CoverSums CoverRound(const PointCloud::Bin& bin, float radius, const float p[3], const float n[3]) {
+    const F4 x = F4::all(p[0]), y = F4::all(p[1]), z = F4::all(p[2]);
+    const F4 nx = F4::all(n[0]), ny = F4::all(n[1]), nz = F4::all(n[2]);
+    const F4 share = F4::all(shared::kShare);
+    const F4 r2 = F4::all(radius * radius), inv = F4::all(1 / radius), one = F4::all(1), zero = F4::all(0);
+    const F4 tiny = F4::all(1e-30f), least = F4::all(1e-12f), behind = F4::all(-0.15f);
+    CoverSums sums;
+    for (size_t from = 0; from < bin.size(); from += kMostPoints) {
         I4 sw[2], oc[2];
-        for (size_t i = from; i < std::min(bin.size(), from + kMost); i += Lanes)
+        for (size_t i = from; i < std::min(bin.size(), from + kMostPoints); i += Lanes)
             for (size_t h = 0; h < 2; ++h) {
                 const size_t j = i + 4 * h;
                 const F4 dx = F4::load(&bin.px[j]) - x, dy = F4::load(&bin.py[j]) - y, dz = F4::load(&bin.pz[j]) - z;
@@ -203,65 +196,85 @@ void MeasureRound(SurfaceMaps& out, OwnPoints& points, const PointCloud& scene) 
                 sw[h].add(Keep(in, w * share));
                 oc[h].add(Keep(in, w * (Max(up, zero) / len) * share));
             }
-        sums.sumW += whole(sw), sums.a += whole(oc);
-        }
-        return sums;
-    };
+        sums.weight += SumOf(sw), sums.over += SumOf(oc);
+    }
+    return sums;
+}
 
-    std::vector<float>& convex = out.maps[0].values;
-    std::vector<float>& crease = out.maps[1].values;
-    std::vector<float>& broadConvex = out.maps[2].values;
-    std::vector<float>& occlusion = out.maps[3].values;
-    // The charted texels in buckets a radius across (in space: an atlas tile
-    // can straddle charts far apart), each bucket's neighbours gathered once.
-    // In (cell, texel) order: the same buckets, gathers and sums every time.
-    std::vector<size_t> charted;
-    for (size_t idx = 0; idx < N; ++idx)
-        if (chart[idx] >= 0)
-            charted.push_back(idx);
-    std::vector<std::pair<uint64_t, size_t>> keyed(charted.size());
-    std::vector<uint32_t> starts;
-    auto byBucket = [&](const PointCloud& cloud, float radius, auto&& visit) {
+// The charted texels by cells of space a radius across (an atlas tile can straddle charts far apart), so that each cell's
+// neighbours are gathered once. In (cell, texel) order: the same cells, gathers and sums every time.
+class TexelCells {
+public:
+    explicit TexelCells(const SurfaceMaps& surface)
+      : surface(surface) {
+        for (size_t idx = 0; idx < surface.chart.size(); ++idx)
+            if (surface.chart[idx] >= 0)
+                m_charted.push_back(idx);
+        m_keyed.resize(m_charted.size());
+    }
+
+    // Calls visit(texel, position, normal, the cloud's points within `radius` of its cell) for each.
+    template <class Visit>
+    void eachWithPoints(const PointCloud& cloud, float radius, Visit&& visit) {
         auto at = [&](float v) { return static_cast<uint64_t>(static_cast<int64_t>(std::floor(v / radius)) + (1 << 20)) & 0x1FFFFF; };
-        ParallelBlocks(charted.size(), 32768, [&](size_t from, size_t to) {
+        ParallelBlocks(m_charted.size(), 32768, [&](size_t from, size_t to) {
             for (size_t i = from; i < to; ++i) {
-                const auto& p = pos[charted[i]];
-                keyed[i] = {at(p[0]) << 42 | at(p[1]) << 21 | at(p[2]), charted[i]};
+                const auto& p = surface.position[m_charted[i]];
+                m_keyed[i] = {at(p[0]) << 42 | at(p[1]) << 21 | at(p[2]), m_charted[i]};
             }
         });
-        ParallelSort(keyed);
-        starts.clear();
-        for (uint32_t i = 0; i < keyed.size(); ++i)
-            if (i == 0 || keyed[i].first != keyed[i - 1].first)
-                starts.push_back(i);
-        starts.push_back(static_cast<uint32_t>(keyed.size()));
-        ParallelRows(static_cast<uint32_t>(starts.size() - 1), [&](uint32_t b) {
+        ParallelSort(m_keyed);
+        m_starts.clear();
+        for (uint32_t i = 0; i < m_keyed.size(); ++i)
+            if (i == 0 || m_keyed[i].first != m_keyed[i - 1].first)
+                m_starts.push_back(i);
+        m_starts.push_back(static_cast<uint32_t>(m_keyed.size()));
+        ParallelRows(static_cast<uint32_t>(m_starts.size() - 1), [&](uint32_t b) {
             thread_local PointCloud::Bin bin;
             Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
-            for (uint32_t i = starts[b]; i < starts[b + 1]; ++i) {
-                const Vec3 p = FromFloat(pos[keyed[i].second]);
+            for (uint32_t i = m_starts[b]; i < m_starts[b + 1]; ++i) {
+                const Vec3 p = FromFloat(surface.position[m_keyed[i].second]);
                 lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
                 hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
             }
             cloud.gather(lo, hi, radius, bin);
-            for (uint32_t i = starts[b]; i < starts[b + 1]; ++i) {
-                const size_t idx = keyed[i].second;
-                visit(idx, pos[idx].data(), nrm[idx].data(), bin);
+            for (uint32_t i = m_starts[b]; i < m_starts[b + 1]; ++i) {
+                const size_t idx = m_keyed[i].second;
+                visit(idx, surface.position[idx].data(), surface.normal[idx].data(), bin);
             }
         });
-    };
-    byBucket(points.fine, points.edge.radius, [&](size_t idx, const float* p, const float* n, const PointCloud::Bin& bin) {
-        const Sums s = curvature(bin, points.edge.radius, p, n);
-        convex[idx] = shared::Ratio(s.a, s.sumW);
-        crease[idx] = shared::Ratio(s.b, s.sumW);
+    }
+
+private:
+    const SurfaceMaps& surface;
+    std::vector<size_t> m_charted;
+    std::vector<std::pair<uint64_t, size_t>> m_keyed;   // cell, texel
+    std::vector<uint32_t> m_starts;                     // of each cell in m_keyed, and the end
+};
+
+} // namespace
+
+void MeasureRound(SurfaceMaps& out, OwnPoints& points, const PointCloud& scene) {
+    points.fine.build();
+    points.broad.build();
+    const float enclosureRadius = EnclosureReach(out.texel).radius;
+    std::vector<float>& convex = out.maps[0].values;
+    std::vector<float>& crease = out.maps[1].values;
+    std::vector<float>& broadConvex = out.maps[2].values;
+    std::vector<float>& occlusion = out.maps[3].values;
+    TexelCells cells(out);
+    cells.eachWithPoints(points.fine, points.edge.radius, [&](size_t idx, const float* p, const float* n, const PointCloud::Bin& bin) {
+        const BendSums s = BendRound(bin, points.edge.radius, p, n);
+        convex[idx] = shared::Ratio(s.convex, s.weight);
+        crease[idx] = shared::Ratio(s.concave, s.weight);
     });
-    byBucket(points.broad, points.wide.radius, [&](size_t idx, const float* p, const float* n, const PointCloud::Bin& bin) {
-        const Sums s = curvature(bin, points.wide.radius, p, n);
-        broadConvex[idx] = shared::Ratio(s.a, s.sumW);
+    cells.eachWithPoints(points.broad, points.wide.radius, [&](size_t idx, const float* p, const float* n, const PointCloud::Bin& bin) {
+        const BendSums s = BendRound(bin, points.wide.radius, p, n);
+        broadConvex[idx] = shared::Ratio(s.convex, s.weight);
     });
-    byBucket(scene, enclosed.radius, [&](size_t idx, const float* p, const float* n, const PointCloud::Bin& bin) {
-        const Sums s = enclosure(bin, enclosed.radius, p, n);
-        occlusion[idx] = shared::Ratio(s.a, s.sumW);
+    cells.eachWithPoints(scene, enclosureRadius, [&](size_t idx, const float* p, const float* n, const PointCloud::Bin& bin) {
+        const CoverSums s = CoverRound(bin, enclosureRadius, p, n);
+        occlusion[idx] = shared::Ratio(s.over, s.weight);
     });
 }
 

@@ -82,7 +82,8 @@ struct Mask {
     uint32_t coreFrom = 0, coreTo = 0, core = 0;  // the rows round its widest that are at least half as wide, and the least of those
     size_t area = 0;
     uint64_t shape = 0;   // a hash of w, h, rows: masks alike (a grating's bars) share a search start
-    void order() {
+    // All that is worked out from w, h and rows.
+    void summarise() {
         shape = 1469598103934665603ull;
         auto mix = [&](uint64_t v) { shape = (shape ^ v) * 1099511628211ull; };
         mix(w), mix(h);
@@ -295,62 +296,66 @@ struct Occupancy {
     }
 };
 
-} // namespace
+// Triangles of one face laid out together: at one density, and near each other.
+struct Patch {
+    uint32_t face;
+    int band;                          // 0 the finest; each one more halves the density
+    std::vector<uint32_t> triangles;   // the first index of each
+    std::vector<uint32_t> vertices;
+    float turn = 0;                    // that puts it in its smallest box, about `origin`
+    Point origin{};
+    // Its density is 2^-band of the finest charts'.
+    float scale() const { return std::ldexp(1.0f, -band); }
+};
+constexpr int kCoarsestBand = 5;
 
-Atlas LayOut(Mesh& mesh, const Pose& pose, float texelsPerUnit, const LayOutOptions& options) {
-    const Vec3* focus = options.focus;
-    const float focusRadius = options.focusRadius;
-    const uint32_t maxSize = options.maxSize;
-    Atlas atlas;
-    // Group each face's triangles by distance band from the focus.
-    struct Group {
-        uint32_t face;
-        int band;
-        std::vector<uint32_t> triangles;
-        std::vector<uint32_t> vertices;
-        float u0 = 0, v0 = 0, eu = 0, ev = 0; //  its patch's corner and extent, graph units
-        uint32_t w = 0, h = 0;                 // texels, gutter included
-    };
-    // and, for a big face, by tiles of its UVs: a band round a whole
-    // cylinder would be a ring as long as its circumference.
-    const float tile = 0.6f / pose.scale; // graph units
-    std::vector<Group> groups;
+// The band of a triangle (its first index `i`), by its distance from the focus.
+int BandOf(const Mesh& mesh, uint32_t i, const Pose& pose, const LayOutOptions& options) {
+    const Vertex* tv[3] = {&mesh.vertices[mesh.indices[i]], &mesh.vertices[mesh.indices[i + 1]], &mesh.vertices[mesh.indices[i + 2]]};
+    const Vec3 c = (pose.point(mesh.vertices[mesh.indices[i]].position) +
+                    pose.point(mesh.vertices[mesh.indices[i + 1]].position) +
+                    pose.point(mesh.vertices[mesh.indices[i + 2]].position)) *
+                   (1.0f / 3);
+    const float d = Length(c - *options.focus);
+    int band = 0;
+    for (float r = options.focusRadius; d > r && band < kCoarsestBand; r *= 2)
+        ++band;
+    // (turned away from the focus: seen from elsewhere, if at all)
+    const Vec3 n = pose.direction(tv[0]->normal) + pose.direction(tv[1]->normal) + pose.direction(tv[2]->normal);
+    if (Dot(n, *options.focus - c) < 0)
+        band += 2;
+    return std::min(band, kCoarsestBand);
+}
+
+// Each face's triangles by band and by tiles of its UVs: a band round a whole cylinder would be a ring as long as its
+// circumference.
+std::vector<Patch> PatchesOf(const Mesh& mesh, const Pose& pose, const LayOutOptions& options) {
+    const float tile = 0.6f / pose.scale;   // of the face UVs' units
+    std::vector<Patch> patches;
     for (uint32_t f = 0; f < mesh.faces.size(); ++f) {
         const Face& face = mesh.faces[f];
-        std::map<std::tuple<int, int64_t, int64_t>, size_t> byBand;
+        std::map<std::tuple<int, int64_t, int64_t>, size_t> byBandAndTile;
         for (uint32_t i = face.firstIndex; i + 2 < face.firstIndex + face.indexCount; i += 3) {
-            const Vertex* tv[3] = {&mesh.vertices[mesh.indices[i]], &mesh.vertices[mesh.indices[i + 1]],
-                                        &mesh.vertices[mesh.indices[i + 2]]};
+            const Vertex* tv[3] = {&mesh.vertices[mesh.indices[i]], &mesh.vertices[mesh.indices[i + 1]], &mesh.vertices[mesh.indices[i + 2]]};
             const int64_t tu = static_cast<int64_t>(std::floor((tv[0]->uv[0] + tv[1]->uv[0] + tv[2]->uv[0]) / 3 / tile));
             const int64_t tw = static_cast<int64_t>(std::floor((tv[0]->uv[1] + tv[1]->uv[1] + tv[2]->uv[1]) / 3 / tile));
-            int band = 0;
-            if (focus) {
-                const Vec3 c = (pose.point(mesh.vertices[mesh.indices[i]].position) +
-                                pose.point(mesh.vertices[mesh.indices[i + 1]].position) +
-                                pose.point(mesh.vertices[mesh.indices[i + 2]].position)) *
-                               (1.0f / 3);
-                const float d = Length(c - *focus);
-                for (float r = focusRadius; d > r && band < 5; r *= 2)
-                    ++band;
-                // turned away from the focus: seen, if at all, from somewhere else (the
-                // walk-round camera), or never (a liner's back, against a wall)
-                const Vec3 n = pose.direction(tv[0]->normal) + pose.direction(tv[1]->normal) + pose.direction(tv[2]->normal);
-                if (Dot(n, *focus - c) < 0)
-                    band += 2;
-                band = std::min(band, 5);
-            }
-            auto [it, inserted] = byBand.try_emplace({band, tu, tw}, groups.size());
+            const int band = options.focus ? BandOf(mesh, i, pose, options) : 0;
+            const auto [it, inserted] = byBandAndTile.try_emplace({band, tu, tw}, patches.size());
             if (inserted)
-                groups.push_back({f, band, {}, {}});
-            groups[it->second].triangles.push_back(i);
+                patches.push_back({f, band, {}, {}});
+            patches[it->second].triangles.push_back(i);
         }
     }
-    // A vertex belongs to the first group that uses it; the others get copies.
+    return patches;
+}
+
+// A vertex belongs to the first patch that uses it; the others get copies.
+void GiveVertices(Mesh& mesh, std::vector<Patch>& patches, std::vector<uint32_t>& copiedFrom) {
     std::unordered_map<uint32_t, size_t> owner;
-    for (size_t g = 0; g < groups.size(); ++g) {
+    for (size_t g = 0; g < patches.size(); ++g) {
         std::unordered_map<uint32_t, uint32_t> copies;
-        std::vector<uint32_t>& verts = groups[g].vertices;
-        for (uint32_t t : groups[g].triangles)
+        std::vector<uint32_t>& verts = patches[g].vertices;
+        for (uint32_t t : patches[g].triangles)
             for (uint32_t k = 0; k < 3; ++k) {
                 uint32_t& index = mesh.indices[t + k];
                 const auto [it, first] = owner.try_emplace(index, g);
@@ -362,7 +367,7 @@ Atlas LayOut(Mesh& mesh, const Pose& pose, float texelsPerUnit, const LayOutOpti
                 if (c == copies.end()) {
                     const Vertex copy = mesh.vertices[index];
                     mesh.vertices.push_back(copy);
-                    atlas.copiedFrom.push_back(index);
+                    copiedFrom.push_back(index);
                     c = copies.emplace(index, static_cast<uint32_t>(mesh.vertices.size() - 1)).first;
                     owner[c->second] = g;
                 }
@@ -371,219 +376,244 @@ Atlas LayOut(Mesh& mesh, const Pose& pose, float texelsPerUnit, const LayOutOpti
             }
         std::sort(verts.begin(), verts.end());
         verts.erase(std::unique(verts.begin(), verts.end()), verts.end());
-        float u0 = std::numeric_limits<float>::max(), v0 = u0, u1 = -u0, v1 = -u0;
-        for (uint32_t i : verts) {
-            u0 = std::min(u0, mesh.vertices[i].uv[0]);
-            u1 = std::max(u1, mesh.vertices[i].uv[0]);
-            v0 = std::min(v0, mesh.vertices[i].uv[1]);
-            v1 = std::max(v1, mesh.vertices[i].uv[1]);
-        }
-        groups[g].u0 = u0;
-        groups[g].v0 = v0;
-        groups[g].eu = u1 - u0;
-        groups[g].ev = v1 - v0;
-        if (options.logCharts)
-            std::printf("    face %u band %d: %.0f x %.0f units, %zu tris\n", groups[g].face, groups[g].band, u1 - u0,
-                        v1 - v0, groups[g].triangles.size());
     }
+}
 
-    // The face UVs as they were, for the bake (a texel's UV on its face).
+void Log(const Mesh& mesh, const Patch& patch) {
+    float u0 = std::numeric_limits<float>::max(), v0 = u0, u1 = -u0, v1 = -u0;
+    for (uint32_t i : patch.vertices) {
+        u0 = std::min(u0, mesh.vertices[i].uv[0]);
+        u1 = std::max(u1, mesh.vertices[i].uv[0]);
+        v0 = std::min(v0, mesh.vertices[i].uv[1]);
+        v1 = std::max(v1, mesh.vertices[i].uv[1]);
+    }
+    std::printf("    face %u band %d: %.0f x %.0f units, %zu tris\n", patch.face, patch.band, u1 - u0, v1 - v0, patch.triangles.size());
+}
+
+void TurnToSmallestBox(const Mesh& mesh, Patch& patch) {
+    std::vector<Point> points;
+    for (uint32_t i : patch.vertices)
+        points.push_back({mesh.vertices[i].uv[0], mesh.vertices[i].uv[1]});
+    patch.turn = SmallestBoxTurn(points);
+    if (!points.empty())
+        patch.origin = points.front();
+}
+
+// A patch as texels, at a density and turn, and where its UVs land in them.
+struct Raster {
+    Mask mask;
+    float u0 = 0, v0 = 0;
+};
+Raster Rasterise(const Mesh& mesh, const Patch& patch, float k, float turn) {
+    Raster out;
+    const float cs = shared::Cos(turn), sn = shared::Sin(turn);
+    auto local = [&](uint32_t i) {
+        const float u = mesh.vertices[i].uv[0] - patch.origin[0], v = mesh.vertices[i].uv[1] - patch.origin[1];
+        return Point{(cs * u - sn * v) * k, (sn * u + cs * v) * k};
+    };
+    float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+    for (uint32_t i : patch.vertices) {
+        const Point p = local(i);
+        x0 = std::min(x0, p[0]), x1 = std::max(x1, p[0]), y0 = std::min(y0, p[1]), y1 = std::max(y1, p[1]);
+    }
+    // texel coordinates: the box's corner kPadding in from the mask's
+    out.u0 = kPadding - x0, out.v0 = kPadding - y0;
+    Mask& mask = out.mask;
+    mask.w = static_cast<uint32_t>(std::floor(x1 - x0 + 2 * kPadding + 0.5f)) + 1;
+    mask.h = static_cast<uint32_t>(std::floor(y1 - y0 + 2 * kPadding + 0.5f)) + 1;
+    std::vector<uint8_t> cover(size_t(mask.w) * mask.h, 0);
+    const float reach = kPadding + 0.5f;
+    for (uint32_t t : patch.triangles) {
+        const auto corner = [&](int j) {
+            const Point p = local(mesh.indices[t + j]);
+            return shared::vec2(p[0] + out.u0, p[1] + out.v0);
+        };
+        const shared::vec2 tp[3] = {corner(0), corner(1), corner(2)};
+        const int bx0 = std::max(0, static_cast<int>(std::floor(std::min({tp[0].x, tp[1].x, tp[2].x}) - reach)));
+        const int bx1 = std::min<int>(mask.w - 1, static_cast<int>(std::ceil(std::max({tp[0].x, tp[1].x, tp[2].x}) + reach)));
+        const int by0 = std::max(0, static_cast<int>(std::floor(std::min({tp[0].y, tp[1].y, tp[2].y}) - reach)));
+        const int by1 = std::min<int>(mask.h - 1, static_cast<int>(std::ceil(std::max({tp[0].y, tp[1].y, tp[2].y}) + reach)));
+        const RowSpan span(tp[0], tp[1], tp[2], reach);
+        for (int y = by0; y <= by1; ++y) {
+            uint8_t* row = &cover[size_t(y) * mask.w];
+            // Marks the texel if it is in reach; whether it is well inside that (no rounding decides it).
+            auto deep = [&](int x) {
+                const shared::vec2 c(x + 0.5f, y + 0.5f);
+                const float d = shared::NearTriangle(tp[0] - c, tp[1] - c, tp[2] - c).apart;
+                if (d <= reach)
+                    row[x] = 1;
+                return d <= reach - 0.01f;
+            };
+            // What is in reach of a triangle is convex: between two texels well inside, all are.
+            int from = bx0, to = bx1;
+            span.clip(y + 0.5f, from, to);
+            while (from <= to && row[from])   // (marked by a triangle before)
+                ++from;
+            while (from <= to && row[to])
+                --to;
+            while (from <= to && !deep(from))
+                ++from;
+            while (to > from && !deep(to))
+                --to;
+            for (int x = from + 1; x < to; ++x)
+                row[x] = 1;
+        }
+    }
+    mask.rows.resize(mask.h);
+    for (uint32_t y = 0; y < mask.h; ++y)
+        for (uint32_t x = 0; x < mask.w;) {
+            if (!cover[size_t(y) * mask.w + x]) {
+                ++x;
+                continue;
+            }
+            uint32_t e = x;
+            while (e < mask.w && cover[size_t(y) * mask.w + e])
+                ++e;
+            mask.rows[y].push_back({x, e});
+            mask.area += e - x;
+            x = e;
+        }
+    mask.summarise();
+    return out;
+}
+// As it is and a quarter turn more: whichever packs better is taken.
+using BothTurns = std::array<Raster, 2>;
+
+struct Place {
+    uint32_t x, y;
+    uint32_t turned;   // which of BothTurns
+};
+struct Packing {
+    std::vector<Place> places;   // a patch each
+    uint32_t height = 0;
+    bool placedAll = true;
+};
+Packing Pack(const std::vector<BothTurns>& rasters, const std::vector<size_t>& order, uint32_t width, uint32_t maxHeight) {
+    Occupancy occupied(width, maxHeight);
+    Packing out;
+    out.places.resize(rasters.size());
+    uint32_t top = 0;
+    for (size_t g : order) {
+        constexpr uint32_t kNowhere = 2;
+        Place best{0, 0, kNowhere};
+        for (uint32_t q = 0; q < 2; ++q) {
+            uint32_t x = 0, y = 0;
+            const uint32_t maxY = best.turned == kNowhere ? maxHeight : best.y;
+            if (occupied.place(rasters[g][q].mask, maxY, x, y) && (best.turned == kNowhere || y < best.y || (y == best.y && x < best.x)))
+                best = {x, y, q};
+        }
+        if (best.turned == kNowhere) {
+            out.placedAll = false;
+            break;
+        }
+        const Mask& mask = rasters[g][best.turned].mask;
+        occupied.mark(mask, best.x, best.y);
+        out.places[g] = best;
+        top = std::max(top, best.y + mask.h);
+    }
+    out.height = (top + 7) / 8 * 8;
+    return out;
+}
+
+// The biggest first, in an order fixed by the part alone.
+std::vector<size_t> PackingOrder(const std::vector<BothTurns>& rasters) {
+    std::vector<size_t> order(rasters.size());
+    for (size_t g = 0; g < order.size(); ++g)
+        order[g] = g;
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+        const Mask &ma = rasters[a][0].mask, &mb = rasters[b][0].mask;
+        const uint32_t ha = std::max(ma.w, ma.h), hb = std::max(mb.w, mb.h);
+        return ha != hb ? ha > hb : ma.area > mb.area;
+    });
+    return order;
+}
+
+// Moves a patch's UVs to its place in the atlas.
+Atlas::Chart WriteChart(Mesh& mesh, const Atlas& atlas, const Patch& patch, const Raster& raster, const Place& place) {
+    const float k = atlas.texelsPerUnit * patch.scale();
+    const float turn = patch.turn + float(place.turned) * kQuarter;
+    const float cs = shared::Cos(turn), sn = shared::Sin(turn);
+    for (uint32_t v : patch.vertices) {
+        Vertex& vx = mesh.vertices[v];
+        const float u = vx.uv[0] - patch.origin[0], w = vx.uv[1] - patch.origin[1];
+        vx.uv[0] = (place.x + raster.u0 + (cs * u - sn * w) * k) / float(atlas.width);
+        vx.uv[1] = (place.y + raster.v0 + (sn * u + cs * w) * k) / float(atlas.height);
+    }
+    Atlas::Chart chart;
+    chart.triangles = patch.triangles;
+    chart.x0 = static_cast<int>(place.x);
+    chart.y0 = static_cast<int>(place.y);
+    chart.x1 = chart.x0 + static_cast<int>(raster.mask.w);
+    chart.y1 = chart.y0 + static_cast<int>(raster.mask.h);
+    chart.scale = patch.scale();
+    chart.angle = turn;
+    return chart;
+}
+
+} // namespace
+
+Atlas LayOut(Mesh& mesh, const Pose& pose, float texelsPerUnit, const LayOutOptions& options) {
+    const uint32_t maxSize = options.maxSize;
+    Atlas atlas;
+    std::vector<Patch> patches = PatchesOf(mesh, pose, options);
+    GiveVertices(mesh, patches, atlas.copiedFrom);
+    // (the bake reads the face UVs as they were)
     atlas.faceUV.resize(mesh.vertices.size());
     for (size_t i = 0; i < mesh.vertices.size(); ++i)
         atlas.faceUV[i] = {mesh.vertices[i].uv[0], mesh.vertices[i].uv[1]};
-
-    // Each chart turned to its smallest box (or a quarter turn more, if that
-    // packs better): its UVs about its first vertex, turned.
-    struct Turned {
-        float turn = 0;
-        Point origin{};
-    };
-    std::vector<Turned> turned(groups.size());
-    for (size_t g = 0; g < groups.size(); ++g) {
-        std::vector<Point> points;
-        for (uint32_t i : groups[g].vertices)
-            points.push_back({mesh.vertices[i].uv[0], mesh.vertices[i].uv[1]});
-        turned[g].turn = SmallestBoxTurn(points);
-        if (!points.empty())
-            turned[g].origin = points.front();
+    for (Patch& patch : patches) {
+        if (options.logCharts)
+            Log(mesh, patch);
+        TurnToSmallestBox(mesh, patch);
     }
-    // A chart's mask and where its UVs land in it (texels), at a density and turn.
-    auto rasterise = [&](size_t g, float k, float turn, Mask& mask, float& u0, float& v0) {
-        const Group& c = groups[g];
-        const float cs = shared::Cos(turn), sn = shared::Sin(turn);
-        auto local = [&](uint32_t i) {
-            const float u = mesh.vertices[i].uv[0] - turned[g].origin[0], v = mesh.vertices[i].uv[1] - turned[g].origin[1];
-            return Point{(cs * u - sn * v) * k, (sn * u + cs * v) * k};
-        };
-        float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
-        for (uint32_t i : c.vertices) {
-            const Point p = local(i);
-            x0 = std::min(x0, p[0]), x1 = std::max(x1, p[0]), y0 = std::min(y0, p[1]), y1 = std::max(y1, p[1]);
-        }
-        // texel coordinates: the box's corner kPadding in from the mask's
-        u0 = kPadding - x0, v0 = kPadding - y0;
-        mask = {};
-        mask.w = static_cast<uint32_t>(std::floor(x1 - x0 + 2 * kPadding + 0.5f)) + 1;
-        mask.h = static_cast<uint32_t>(std::floor(y1 - y0 + 2 * kPadding + 0.5f)) + 1;
-        std::vector<uint8_t> cover(size_t(mask.w) * mask.h, 0);
-        const float reach = kPadding + 0.5f;
-        for (uint32_t t : c.triangles) {
-            const auto corner = [&](int j) {
-                const Point p = local(mesh.indices[t + j]);
-                return shared::vec2(p[0] + u0, p[1] + v0);
-            };
-            const shared::vec2 tp[3] = {corner(0), corner(1), corner(2)};
-            const int bx0 = std::max(0, static_cast<int>(std::floor(std::min({tp[0].x, tp[1].x, tp[2].x}) - reach)));
-            const int bx1 = std::min<int>(mask.w - 1, static_cast<int>(std::ceil(std::max({tp[0].x, tp[1].x, tp[2].x}) + reach)));
-            const int by0 = std::max(0, static_cast<int>(std::floor(std::min({tp[0].y, tp[1].y, tp[2].y}) - reach)));
-            const int by1 = std::min<int>(mask.h - 1, static_cast<int>(std::ceil(std::max({tp[0].y, tp[1].y, tp[2].y}) + reach)));
-            const RowSpan span(tp[0], tp[1], tp[2], reach);
-            for (int y = by0; y <= by1; ++y) {
-                uint8_t* row = &cover[size_t(y) * mask.w];
-                // Marks the texel if it is in reach; whether it is well inside that (no rounding decides it).
-                auto deep = [&](int x) {
-                    const shared::vec2 c(x + 0.5f, y + 0.5f);
-                    const float d = shared::NearTriangle(tp[0] - c, tp[1] - c, tp[2] - c).apart;
-                    if (d <= reach)
-                        row[x] = 1;
-                    return d <= reach - 0.01f;
-                };
-                // What is in reach of a triangle is convex: between two texels well inside, all are.
-                int from = bx0, to = bx1;
-                span.clip(y + 0.5f, from, to);
-                while (from <= to && row[from])   // (marked by a triangle before)
-                    ++from;
-                while (from <= to && row[to])
-                    --to;
-                while (from <= to && !deep(from))
-                    ++from;
-                while (to > from && !deep(to))
-                    --to;
-                for (int x = from + 1; x < to; ++x)
-                    row[x] = 1;
-            }
-        }
-        mask.rows.resize(mask.h);
-        for (uint32_t y = 0; y < mask.h; ++y)
-            for (uint32_t x = 0; x < mask.w;) {
-                if (!cover[size_t(y) * mask.w + x]) {
-                    ++x;
-                    continue;
-                }
-                uint32_t e = x;
-                while (e < mask.w && cover[size_t(y) * mask.w + e])
-                    ++e;
-                mask.rows[y].push_back({x, e});
-                mask.area += e - x;
-                x = e;
-            }
-        mask.order();
-    };
 
     // Each attempt that doesn't fit is followed by one at a lower density: by the square root of the overflow at first, which
     // suits a part bound by its area; the 24th takes any size that places every chart. A long thin part may place nothing
     // by then: it goes on by the whole overflow, and after 48 a chart left out counts as a quarter over, at least.
     // Up to the 48th they must not change, or parts laid out before would get another layout.
-    const int kAttempts = 96;
+    constexpr int kByAreaUntil = 24, kAnySizeFrom = 23, kLeftOutCountsFrom = 48, kAttempts = 96;
     for (int attempt = 0; attempt < kAttempts; ++attempt) {
-        // both turns of every chart at this density
-        struct Candidate {
-            Mask mask[2];
-            float u0[2] = {0, 0}, v0[2] = {0, 0};
-        };
-        std::vector<Candidate> cand(groups.size());
+        std::vector<BothTurns> rasters(patches.size());
+        ParallelRows(static_cast<uint32_t>(2 * patches.size()), [&](uint32_t gq) {
+            const size_t g = gq / 2, q = gq % 2;
+            const float k = texelsPerUnit * patches[g].scale();
+            rasters[g][q] = Rasterise(mesh, patches[g], k, patches[g].turn + float(q) * kQuarter);
+        });
         size_t area = 0;
         uint32_t widest = 0;
-        ParallelRows(static_cast<uint32_t>(2 * groups.size()), [&](uint32_t gq) {
-            const size_t g = gq / 2, q = gq % 2;
-            const float k = texelsPerUnit * std::ldexp(1.0f, -groups[g].band);
-            rasterise(g, k, turned[g].turn + float(q) * kQuarter, cand[g].mask[q], cand[g].u0[q], cand[g].v0[q]);
-        });
-        for (size_t g = 0; g < groups.size(); ++g) {
-            area += cand[g].mask[0].area;
-            widest = std::max(widest, std::min(cand[g].mask[0].w, cand[g].mask[1].w));
+        for (const BothTurns& r : rasters) {
+            area += r[0].mask.area;
+            widest = std::max(widest, std::min(r[0].mask.w, r[1].mask.w));
         }
-        // the biggest first, in an order fixed by the part alone
-        std::vector<size_t> order(groups.size());
-        for (size_t g = 0; g < order.size(); ++g)
-            order[g] = g;
-        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-            const Mask &ma = cand[a].mask[0], &mb = cand[b].mask[0];
-            const uint32_t ha = std::max(ma.w, ma.h), hb = std::max(mb.w, mb.h);
-            return ha != hb ? ha > hb : ma.area > mb.area;
-        });
-        // A width a little over the square root of what they cover; wider
-        // while the packing comes out taller than the cap.
+        const std::vector<size_t> order = PackingOrder(rasters);
+
+        // A width a little over the square root of what they cover; wider while the packing comes out taller than the cap.
         uint32_t width = std::max<uint32_t>(widest, static_cast<uint32_t>(std::sqrt(float(area)) * 1.05f));
         width = (width + 7) / 8 * 8;
-        bool done = false, placedAll = true;
-        float over = 1; // how much too tall the last packing came out, at the widest
-        for (int widen = 0; widen < 8 && !done; ++widen) {
-            const uint32_t cap = std::max<uint32_t>(maxSize, 2 * width) + 64;
-            Occupancy occ(width, cap);
-            std::vector<std::array<uint32_t, 3>> placed(groups.size()); // x, y, turn
-            uint32_t top = 0;
-            bool all = true;
-            for (size_t g : order) {
-                uint32_t bx = 0, by = 0, bq = 2;
-                for (uint32_t q = 0; q < 2; ++q) {
-                    uint32_t x = 0, y = 0;
-                    const uint32_t maxY = bq < 2 ? by : cap;
-                    if (occ.place(cand[g].mask[q], maxY, x, y) && (bq == 2 || y < by || (y == by && x < bx)))
-                        bx = x, by = y, bq = q;
-                }
-                if (bq == 2) {
-                    all = false;
-                    break;
-                }
-                occ.mark(cand[g].mask[bq], bx, by);
-                placed[g] = {bx, by, bq};
-                top = std::max(top, by + cand[g].mask[bq].h);
-            }
-            placedAll = all;
-            const uint32_t height = (top + 7) / 8 * 8;
-            if (all && ((height <= maxSize && width <= maxSize) || attempt >= 23)) {
+        bool placedAll = true;
+        float over = 1;   // how much too tall the last packing came out, at the widest
+        for (int widen = 0; widen < 8; ++widen) {
+            const Packing packing = Pack(rasters, order, width, std::max<uint32_t>(maxSize, 2 * width) + 64);
+            placedAll = packing.placedAll;
+            if (placedAll && ((packing.height <= maxSize && width <= maxSize) || attempt >= kAnySizeFrom)) {
                 atlas.width = width;
-                atlas.height = height;
+                atlas.height = packing.height;
                 atlas.texelsPerUnit = texelsPerUnit;
-                for (size_t g : order) {
-                    const Group& c = groups[g];
-                    const auto [px, py, q] = placed[g];
-                    const Mask& m = cand[g].mask[q];
-                    const float k = texelsPerUnit * std::ldexp(1.0f, -c.band);
-                    const float turn = turned[g].turn + float(q) * kQuarter;
-                    const float cs = shared::Cos(turn), sn = shared::Sin(turn);
-                    for (uint32_t v : c.vertices) {
-                        Vertex& vx = mesh.vertices[v];
-                        const float u = vx.uv[0] - turned[g].origin[0], w = vx.uv[1] - turned[g].origin[1];
-                        vx.uv[0] = (px + cand[g].u0[q] + (cs * u - sn * w) * k) / float(width);
-                        vx.uv[1] = (py + cand[g].v0[q] + (sn * u + cs * w) * k) / float(height);
-                    }
-                    Atlas::Chart chart;
-                    chart.triangles = c.triangles;
-                    chart.x0 = static_cast<int>(px);
-                    chart.y0 = static_cast<int>(py);
-                    chart.x1 = chart.x0 + static_cast<int>(m.w);
-                    chart.y1 = chart.y0 + static_cast<int>(m.h);
-                    chart.scale = std::ldexp(1.0f, -c.band);
-                    chart.angle = turn;
-                    atlas.charts.push_back(std::move(chart));
-                }
-                done = true;
-            } else if (width < maxSize && (all ? height > maxSize : true)) {
+                for (size_t g : order)
+                    atlas.charts.push_back(WriteChart(mesh, atlas, patches[g], rasters[g][packing.places[g].turned], packing.places[g]));
+                return atlas;
+            }
+            if (width < maxSize && (!placedAll || packing.height > maxSize)) {
                 width = std::min<uint32_t>(maxSize, (static_cast<uint32_t>(width * 1.12f) + 7) / 8 * 8);
             } else {
-                over = all ? float(height) / maxSize : 2.0f;
+                over = placedAll ? float(packing.height) / maxSize : 2.0f;
                 break;
             }
         }
-        if (done)
-            return atlas;
-        if (attempt >= 48 && !placedAll)
+        if (attempt >= kLeftOutCountsFrom && !placedAll)
             over = std::max(over, 1.25f);
-        // At the widest the height goes with the density squared: down by as
-        // much as it overflowed (a little more), at least 2 %.
-        texelsPerUnit *= std::min(0.98f, 0.99f / (attempt < 24 ? std::sqrt(std::max(over, 1.0f)) : std::max(over, 1.0f)));
+        // At the widest the height goes with the density squared: down by as much as it overflowed, at least 2 %.
+        texelsPerUnit *= std::min(0.98f, 0.99f / (attempt < kByAreaUntil ? std::sqrt(std::max(over, 1.0f)) : std::max(over, 1.0f)));
     }
     return atlas;
 }
