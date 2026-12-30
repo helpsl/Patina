@@ -9,7 +9,7 @@ struct Look {
 };
 Look oLook;
 float oPlacement;
-// What the written body gives, by number.
+// What the written body gives, by number (spirv_graph.cpp's LookOutput).
 void out1_(const int what, const float v) {
     switch (what) {
     case 0: oLook.albedo.w = v; break;

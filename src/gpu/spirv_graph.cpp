@@ -8,7 +8,7 @@
 #include <cmath>
 #include <format>
 #include <map>
-#include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 
@@ -30,6 +30,16 @@ enum Op : uint32_t {
 };
 enum Std : uint32_t { FAbs = 4, Floor = 8, FMin = 37, FMax = 40 };
 
+// The floor of a sine this many times larger is a random number (fract(sin(n) * 43758.5)), of digits that hang on the last
+// bits of a float: another on each device. A sine that turns a point or bends a line is no such thing.
+constexpr float kHashLikeScale = 5000;
+
+// What of a texel's look out1_ is given (shaders/material.glsl).
+enum LookOutput {
+    MaskNoise = 0, Detail = 1, Roughness = 2, Metalness = 3, SecondDetail = 4, Height = 5, Placement = 6, FirstDebug = 7,
+    ExtraAmount = 10, ExtraDepth = 11,
+};
+
 // A value: one number a component. Known: worked out here, from numbers and parameters alone (its place in
 // Writer::m_known); else each component's id.
 struct Value {
@@ -44,7 +54,7 @@ public:
     Writer(const uint32_t* shader, size_t words, const char* function, const std::vector<Val>& params)
       : m_in(shader, shader + words) {
         for (const Val& v : params)
-            m_params.push_back(know(v, true));
+            m_params.push_back(constantOf(v, true));
         if (words < 5 || m_in[0] != 0x07230203)
             throw std::runtime_error("not SPIR-V");
         m_next = m_in[3];
@@ -68,7 +78,7 @@ public:
             else if (op == OpTypeInt && w[2] == 64 && w[3] == 0)
                 m_ulong = w[1];
             else if (op == OpTypeVector && w[3] == 3)
-                (w[2] == m_float ? m_vec3 : m_other) = w[1];
+                (w[2] == m_float ? m_vec3 : m_vec2) = w[1];
             else if (op == OpFunction) {
                 if (!m_firstFunction)
                     m_firstFunction = at;
@@ -90,115 +100,22 @@ public:
     // With no shader to write into: the body alone, for text().
     explicit Writer(const std::vector<Val>& params) {
         for (const Val& v : params)
-            m_params.push_back(know(v, true));
-        m_std = 1, m_float = 2, m_int = 3, m_ulong = 4, m_vec3 = 5, m_other = 6, m_next = 7;
+            m_params.push_back(constantOf(v, true));
+        m_std = 1, m_float = 2, m_int = 3, m_ulong = 4, m_vec3 = 5, m_vec2 = 6, m_next = 7;
         const uint32_t grain = m_next++, nothing = m_next++;
         const std::pair<const char*, uint32_t> functions[] = {   // (shaders/nodes.glsl, read.glsl, material.glsl)
             {"position_", m_vec3}, {"normal_", m_vec3}, {"uv_", m_vec3}, {"stock_", m_vec3}, {"stockNormal_", m_vec3},
             {"uniform_", m_float}, {"map_", m_float}, {"div_", m_float}, {"sqrt_", m_float}, {"smooth_", m_float}, {"pow_", m_float}, {"sin_", m_float}, {"cos_", m_float},
             {"atan2_", m_float}, {"noiseMade_", m_float}, {"fbm_", m_float}, {"fbm6_", m_float}, {"noise_", m_float}, {"noiseBy_", m_float}, {"randEvery_", m_float}, {"layersEvery_", m_vec3}, {"grainsBy_", grain},
-            {"wave_", m_float}, {"inside_", m_float}, {"line_", m_float}, {"specks_", m_other}, {"rand_", m_float}, {"layers_", m_vec3}, {"grains_", grain}, {"grainEdge_", m_float},
+            {"wave_", m_float}, {"inside_", m_float}, {"line_", m_float}, {"specks_", m_vec2}, {"rand_", m_float}, {"layers_", m_vec3}, {"grains_", grain}, {"grainEdge_", m_float},
             {"out1_", nothing}, {"out3_", nothing}};
         for (const auto& [name, type] : functions)
             m_functions[name] = {m_next, type}, m_byId[m_next++] = name;
         m_grain = grain, m_nothing = nothing;
     }
 
-    // The body as GLSL ES: the few instructions emit() is given, one line each.
-    ShaderText text() const {
-        ShaderText out;
-        std::map<uint32_t, std::string> names;   // each value's: a variable, or a number as written
-        std::map<uint32_t, uint32_t> types;
-        std::map<uint32_t, float> sines;   // what comes of a sine, and how many times larger
-        const auto number = [](float v) {
-            if (!std::isfinite(v))
-                return std::format("uintBitsToFloat({}u)", std::bit_cast<uint32_t>(v));
-            std::string s = std::format("{:.9g}", v);
-            if (s.find_first_of(".e") == std::string::npos)
-                s += ".0";
-            return v < 0 || std::signbit(v) ? "(" + s + ")" : s;
-        };
-        std::map<uint32_t, float> numbers;
-        for (size_t at = 0; at < m_constants.size(); at += m_constants[at] >> 16) {
-            const uint32_t* w = &m_constants[at];
-            if (w[1] == m_float)
-                numbers[w[2]] = std::bit_cast<float>(w[3]);
-            names[w[2]] = w[1] == m_float    ? number(std::bit_cast<float>(w[3]))
-                          : w[1] == m_int    ? std::to_string(static_cast<int32_t>(w[3]))
-                                             : std::format("uvec2({}u, {}u)", w[3], w[4]);
-        }
-        const auto typeName = [&](uint32_t t) {
-            return t == m_vec3 ? "vec3" : t == m_other ? "vec2" : t == m_ulong ? "uvec2" : t == m_grain ? "Grain" : "float";
-        };
-        for (size_t at = 0; at < m_body.size(); at += m_body[at] >> 16) {
-            const uint32_t *w = &m_body[at], op = w[0] & 0xffff, count = w[0] >> 16;
-            if (op == OpReturn)
-                continue;
-            if (op == OpReturnValue) {
-                out.body += "    return " + names.at(w[1]) + ";\n";
-                continue;
-            }
-            const auto list = [&](uint32_t from) {
-                std::string s;
-                for (uint32_t k = from; k < count; ++k)
-                    s += (k > from ? ", " : "") + names.at(w[k]);
-                return s;
-            };
-            const auto between = [&](const char* sign) { return names.at(w[3]) + sign + names.at(w[4]); };
-            // floor(x) of x = sin(n) * 43758.5: a random number from digits that hang on the last bits of a float, which
-            // WebGL2 has no way to hold to (rand() is one it has).
-            // (One that turns a point, or bends a line, is no such thing.)
-            const std::string called = op == OpFunctionCall ? m_byId.at(w[3]) : "";
-            float sine = called == "sin_" || called == "cos_" ? 1.0f : 0.0f;
-            for (uint32_t k = op == OpFunctionCall ? 4 : op == OpExtInst ? 5 : 3; k < (op == OpCompositeExtract ? 4 : count); ++k)
-                if (const auto from = sines.find(w[k]); from != sines.end())
-                    sine = std::max(sine, from->second);
-            if (sine > 0 && op == OpFMul)
-                for (const uint32_t k : {w[3], w[4]})
-                    if (const auto by = numbers.find(k); by != numbers.end())
-                        sine *= std::max(1.0f, std::abs(by->second));
-            if (sine > 0)
-                sines[w[2]] = sine;
-            if (sine > 5000 && op == OpExtInst && w[4] == Floor)
-                throw std::runtime_error("the floor of a sine is another on each device (for a random number, use rand)");
-            std::string value;
-            switch (op) {
-            case OpFAdd: value = between(" + "); break;
-            case OpFSub: value = between(" - "); break;
-            case OpFMul: value = between(" * "); break;
-            case OpFNegate: value = "-" + names.at(w[3]); break;
-            case OpConvertFToU: value = "Whole(" + names.at(w[3]) + ")"; break;
-            case OpCompositeConstruct: value = "vec3(" + list(3) + ")"; break;
-            case OpCompositeExtract: {
-                static const char* const kParts[] = {".x", ".y", ".z"};
-                value = names.at(w[3]);
-                if (types.at(w[3]) == m_grain) {
-                    value += w[4] == 0 ? ".at" : ".local";
-                    value += kParts[w[5]];
-                } else
-                    value += kParts[w[4]];
-                break;
-            }
-            case OpExtInst: {
-                const uint32_t f = w[4];
-                value = (f == FAbs ? "abs(" : f == Floor ? "floor(" : f == FMin ? "min(" : "max(") + list(5) + ")";
-                break;
-            }
-            case OpFunctionCall: value = m_byId.at(w[3]) + "(" + list(4) + ")"; break;
-            default: throw std::runtime_error("an instruction with no text");
-            }
-            if (w[1] == m_nothing) {
-                out.body += "    " + value + ";\n";
-                continue;
-            }
-            names[w[2]] = "v" + std::to_string(w[2]);
-            types[w[2]] = w[1];
-            out.body += std::format("    {} v{} = {};\n", typeName(w[1]), w[2], value);
-        }
-        out.uniforms = m_uniforms;
-        out.noises = m_noises;
-        return out;
-    }
+    // The body as GLSL ES.
+    ShaderText text() const { return {TextOf(*this).write(), m_uniforms, m_noises}; }
 
     // The shader with the body written, and what it reads.
     Shader finish() {
@@ -214,14 +131,14 @@ public:
         return out;
     }
 
-    Value know(const Val& v, bool uniform) {
+    Value constantOf(const Val& v, bool uniform) {
         Value out;
         out.n = v.n;
         out.known = static_cast<int>(m_known.size());
         m_known.push_back({v, uniform});
         return out;
     }
-    Value number(double x) { return know(Val{{static_cast<float>(x), 0, 0}, 1}, false); }
+    Value number(double x) { return constantOf(Val{{static_cast<float>(x), 0, 0}, 1}, false); }
 
     // An expression's value; `below` for a layer's.
     Value expression(const Expr& e, const std::vector<Value>& lets, const Value* below = nullptr, const Value* under = nullptr) {
@@ -239,39 +156,147 @@ public:
     }
 
     // Component k (a single number is every component).
-    uint32_t f(const Value& v, int k = 0) {
+    uint32_t component(const Value& v, int k = 0) {
         k = v.n == 1 ? 0 : k;
-        return v.known >= 0 ? known(v.known, k) : v.f[k];
+        return v.known >= 0 ? componentOf(v.known, k) : v.f[k];
     }
 
     Value mix(const Value& a, const Value& b, const Value& t, uint8_t n) {
         return each(n, [&](int k) {
-            const uint32_t x = f(a, k);
-            return emit(OpFAdd, m_float, {x, emit(OpFMul, m_float, {emit(OpFSub, m_float, {f(b, k), x}), f(t, k)})});
+            const uint32_t x = component(a, k);
+            return emit(OpFAdd, m_float, {x, emit(OpFMul, m_float, {emit(OpFSub, m_float, {component(b, k), x}), component(t, k)})});
         });
     }
     Value clamp01(const Value& a) {
         const Value low = number(0), high = number(1);
-        return each(a.n, [&](int k) { return standard(FMin, {f(high), standard(FMax, {f(low), f(a, k)})}); });
+        return each(a.n, [&](int k) { return standard(FMin, {component(high), standard(FMax, {component(low), component(a, k)})}); });
     }
     Value larger(const Value& a, const Value& b) {
-        return each(1, [&](int) { return standard(FMax, {f(a), f(b)}); });
+        return each(1, [&](int) { return standard(FMax, {component(a), component(b)}); });
     }
     Value binary(Op op, const Value& a, const Value& b) {
-        return each(std::max(a.n, b.n), [&](int k) { return emit(op, m_float, {f(a, k), f(b, k)}); });
+        return each(std::max(a.n, b.n), [&](int k) { return emit(op, m_float, {component(a, k), component(b, k)}); });
     }
 
-    Value over(const Value& a, const Value& b) { return single(call("div_", {f(a), f(b)})); }
+    Value quotient(const Value& a, const Value& b) { return single(call("div_", {component(a), component(b)})); }
 
-    void output(int what, Value v) { call("out1_", {integer(what), f(v)}, false); }
-    void output3(Value v) { call("out3_", {emit(OpCompositeConstruct, m_vec3, {f(v, 0), f(v, 1), f(v, 2)})}, false); }
+    void output(int what, Value v) { call("out1_", {integer(what), component(v)}, false); }
+    void output3(Value v) { call("out3_", {emit(OpCompositeConstruct, m_vec3, {component(v, 0), component(v, 1), component(v, 2)})}, false); }
     void end() { m_body.push_back(1u << 16 | OpReturn); }
     void end(Value v) {
-        const uint32_t id = f(v);   // (may write into the body itself)
+        const uint32_t id = component(v);   // (may write into the body itself)
         m_body.insert(m_body.end(), {2u << 16 | OpReturnValue, id});
     }
 
 private:
+    // The few instructions emit() is given, one line each.
+    class TextOf {
+    public:
+        explicit TextOf(const Writer& writer) : w(writer) {}
+
+        std::string write() {
+            nameConstants();
+            std::string out;
+            for (size_t at = 0; at < w.m_body.size(); at += w.m_body[at] >> 16)
+                out += line({&w.m_body[at], w.m_body[at] >> 16});
+            return out;
+        }
+
+    private:
+        using Instruction = std::span<const uint32_t>;   // its length and operation, its type, its result, its operands
+
+        static std::string literal(float v) {
+            if (!std::isfinite(v))
+                return std::format("uintBitsToFloat({}u)", std::bit_cast<uint32_t>(v));
+            std::string s = std::format("{:.9g}", v);
+            if (s.find_first_of(".e") == std::string::npos)
+                s += ".0";
+            return v < 0 || std::signbit(v) ? "(" + s + ")" : s;
+        }
+        const char* typeName(uint32_t type) const {
+            return type == w.m_vec3 ? "vec3" : type == w.m_vec2 ? "vec2" : type == w.m_ulong ? "uvec2" : type == w.m_grain ? "Grain" : "float";
+        }
+
+        void nameConstants() {
+            for (size_t at = 0; at < w.m_constants.size(); at += w.m_constants[at] >> 16) {
+                const uint32_t *c = &w.m_constants[at], type = c[1], id = c[2];
+                if (type == w.m_float)
+                    m_numbers[id] = std::bit_cast<float>(c[3]);
+                m_names[id] = type == w.m_float ? literal(std::bit_cast<float>(c[3]))
+                              : type == w.m_int ? std::to_string(static_cast<int32_t>(c[3]))
+                                                : std::format("uvec2({}u, {}u)", c[3], c[4]);
+            }
+        }
+
+        std::string line(Instruction in) {
+            const uint32_t op = in[0] & 0xffff;
+            if (op == OpReturn)
+                return {};
+            if (op == OpReturnValue)
+                return "    return " + m_names.at(in[1]) + ";\n";
+            const uint32_t type = in[1], id = in[2];
+            refuseHashOfSine(op, in);
+            const std::string value = valueOf(op, in);
+            if (type == w.m_nothing)
+                return "    " + value + ";\n";
+            m_names[id] = "v" + std::to_string(id);
+            m_types[id] = type;
+            return std::format("    {} v{} = {};\n", typeName(type), id, value);
+        }
+
+        std::string valueOf(uint32_t op, Instruction in) const {
+            const auto list = [&](size_t from) {
+                std::string s;
+                for (size_t k = from; k < in.size(); ++k)
+                    s += (k > from ? ", " : "") + m_names.at(in[k]);
+                return s;
+            };
+            const auto between = [&](const char* sign) { return m_names.at(in[3]) + sign + m_names.at(in[4]); };
+            switch (op) {
+            case OpFAdd: return between(" + ");
+            case OpFSub: return between(" - ");
+            case OpFMul: return between(" * ");
+            case OpFNegate: return "-" + m_names.at(in[3]);
+            case OpConvertFToU: return "Whole(" + m_names.at(in[3]) + ")";
+            case OpCompositeConstruct: return "vec3(" + list(3) + ")";
+            case OpCompositeExtract: {
+                static const char* const kParts[] = {".x", ".y", ".z"};
+                const std::string whole = m_names.at(in[3]);
+                return m_types.at(in[3]) == w.m_grain ? whole + (in[4] == 0 ? ".at" : ".local") + kParts[in[5]] : whole + kParts[in[4]];
+            }
+            case OpExtInst: {
+                const uint32_t f = in[4];
+                return (f == FAbs ? "abs(" : f == Floor ? "floor(" : f == FMin ? "min(" : "max(") + list(5) + ")";
+            }
+            case OpFunctionCall: return w.m_byId.at(in[3]) + "(" + list(4) + ")";
+            default: throw std::runtime_error("an instruction with no text");
+            }
+        }
+
+        // Keeps how many times larger than a sine each value is that comes of one.
+        void refuseHashOfSine(uint32_t op, Instruction in) {
+            const std::string called = op == OpFunctionCall ? w.m_byId.at(in[3]) : "";
+            float scale = called == "sin_" || called == "cos_" ? 1.0f : 0.0f;
+            const size_t first = op == OpFunctionCall ? 4 : op == OpExtInst ? 5 : 3, end = op == OpCompositeExtract ? 4 : in.size();
+            for (size_t k = first; k < end; ++k)
+                if (const auto from = m_sineScales.find(in[k]); from != m_sineScales.end())
+                    scale = std::max(scale, from->second);
+            if (scale > 0 && op == OpFMul)
+                for (const uint32_t k : {in[3], in[4]})
+                    if (const auto by = m_numbers.find(k); by != m_numbers.end())
+                        scale *= std::max(1.0f, std::abs(by->second));
+            if (scale > 0)
+                m_sineScales[in[2]] = scale;
+            if (scale > kHashLikeScale && op == OpExtInst && in[4] == Floor)
+                throw std::runtime_error("the floor of a sine is another on each device (for a random number, use rand)");
+        }
+
+        const Writer& w;
+        std::map<uint32_t, std::string> m_names;     // each value's: a variable, or a number as written
+        std::map<uint32_t, uint32_t> m_types;
+        std::map<uint32_t, float> m_numbers, m_sineScales;
+    };
+
     struct Known {
         Val value;
         bool uniform;   // it hangs on a parameter: read by the shader, not written into it
@@ -320,7 +345,7 @@ private:
         return m_made[key] = id;
     }
     uint32_t integer(int i) { return constant(m_int, {static_cast<uint32_t>(i)}); }
-    uint32_t known(int index, int k) {
+    uint32_t componentOf(int index, int k) {
         Known& v = m_known[index];
         const float x = v.value.v[k];
         if (!v.uniform)
@@ -337,9 +362,9 @@ private:
             const uint64_t x = static_cast<uint64_t>(m_known[v.known].value.v[0]);
             return constant(m_ulong, {static_cast<uint32_t>(x), static_cast<uint32_t>(x >> 32)});
         }
-        return emit(OpConvertFToU, m_ulong, {f(v)});
+        return emit(OpConvertFToU, m_ulong, {component(v)});
     }
-    uint32_t point(const Value& v) { return emit(OpCompositeConstruct, m_vec3, {f(v, 0), f(v, 1), f(v, 2)}); }
+    uint32_t point(const Value& v) { return emit(OpCompositeConstruct, m_vec3, {component(v, 0), component(v, 1), component(v, 2)}); }
 
     template <class F>
     Value each(uint8_t n, F&& component) {
@@ -421,7 +446,7 @@ private:
             const Value& v = a[0];
             if (v.known >= 0) {
                 const Known k = m_known[v.known];
-                Value out = know(Val{{k.value.v[s.index], 0, 0}, 1}, k.uniform);
+                Value out = constantOf(Val{{k.value.v[s.index], 0, 0}, 1}, k.uniform);
                 return out;
             }
             Value out;
@@ -440,19 +465,19 @@ private:
             std::vector<Val> values;
             for (const Value& v : a)
                 values.push_back(m_known[v.known].value);
-            return know(EvalStep(s, values), uniform);
+            return constantOf(EvalStep(s, values), uniform);
         }
-        const auto unary = [&](uint32_t what) { return each(s.size, [&](int k) { return standard(what, {f(a[0], k)}); }); };
+        const auto unary = [&](uint32_t what) { return each(s.size, [&](int k) { return standard(what, {component(a[0], k)}); }); };
         const auto calls = [&](const char* name) {   // component by component
             return each(s.size, [&](int k) {
                 std::vector<uint32_t> args;
                 for (const Value& v : a)
-                    args.push_back(f(v, k));
+                    args.push_back(component(v, k));
                 return call(name, args);
             });
         };
         switch (s.kind) {
-        case Node::Neg: return each(s.size, [&](int k) { return emit(OpFNegate, m_float, {f(a[0], k)}); });
+        case Node::Neg: return each(s.size, [&](int k) { return emit(OpFNegate, m_float, {component(a[0], k)}); });
         case Node::Add: return binary(OpFAdd, a[0], a[1]);
         case Node::Sub: return binary(OpFSub, a[0], a[1]);
         case Node::Mul: return binary(OpFMul, a[0], a[1]);
@@ -466,9 +491,9 @@ private:
         case Node::Min:
         case Node::Max:
             return each(s.size, [&](int k) {
-                uint32_t r = f(a[0], k);
+                uint32_t r = component(a[0], k);
                 for (size_t j = 1; j < a.size(); ++j)
-                    r = standard(s.fn == Node::Min ? FMin : FMax, {r, f(a[j], k)});
+                    r = standard(s.fn == Node::Min ? FMin : FMax, {r, component(a[j], k)});
                 return r;
             });
         case Node::Abs: return unary(FAbs);
@@ -481,45 +506,45 @@ private:
             if (Value made; noise(a, made))
                 return made;
             if (a.size() == 6)
-                return single(call("fbm6_", {f(a[0]), f(a[1]), salt(a[2]), f(a[3]), f(a[4]), f(a[5])}));
-            return single(call("fbm_", {f(a[0]), f(a[1]), salt(a[2])}));
-        case Node::Specks: return parts(call("specks_", {f(a[0]), f(a[1]), salt(a[2])}), 2);
-        case Node::Vec: return each(3, [&](int k) { return f(a[k]); });
+                return single(call("fbm6_", {component(a[0]), component(a[1]), salt(a[2]), component(a[3]), component(a[4]), component(a[5])}));
+            return single(call("fbm_", {component(a[0]), component(a[1]), salt(a[2])}));
+        case Node::Specks: return parts(call("specks_", {component(a[0]), component(a[1]), salt(a[2])}), 2);
+        case Node::Vec: return each(3, [&](int k) { return component(a[k]); });
         case Node::Dot:
             return each(1, [&](int) {
                 uint32_t sum = 0;
                 for (int k = 0; k < 3; ++k) {
-                    const uint32_t m = emit(OpFMul, m_float, {f(a[0], k), f(a[1], k)});
+                    const uint32_t m = emit(OpFMul, m_float, {component(a[0], k), component(a[1], k)});
                     sum = k ? emit(OpFAdd, m_float, {sum, m}) : m;
                 }
                 return sum;
             });
-        case Node::Atan2: return single(call("atan2_", {f(a[0]), f(a[1])}));
-        case Node::Rand: 
+        case Node::Atan2: return single(call("atan2_", {component(a[0]), component(a[1])}));
+        case Node::Rand:
             if (a.size() > 2)   // (here and below: in a texture that repeats, repeating.cpp's)
-                return single(call("randEvery_", {f(a[0]), salt(a[1]), f(a[2])}));
-            return single(call("rand_", {f(a[0]), salt(a[1])}));
+                return single(call("randEvery_", {component(a[0]), salt(a[1]), component(a[2])}));
+            return single(call("rand_", {component(a[0]), salt(a[1])}));
         case Node::Layers:
             if (a.size() > 4)
-                return parts(call("layersEvery_", {f(a[0]), f(a[1]), f(a[2]), salt(a[3]), f(a[4])}), 3);
-            return parts(call("layers_", {f(a[0]), f(a[1]), f(a[2]), salt(a[3])}), 3);
+                return parts(call("layersEvery_", {component(a[0]), component(a[1]), component(a[2]), salt(a[3]), component(a[4])}), 3);
+            return parts(call("layers_", {component(a[0]), component(a[1]), component(a[2]), salt(a[3])}), 3);
         case Node::Noise:
             if (a.size() > 4)
-                return single(call("noiseBy_", {point(a[0]), f(a[1]), f(a[2]), salt(a[3]), point(a[4]), point(a[5])}));
+                return single(call("noiseBy_", {point(a[0]), component(a[1]), component(a[2]), salt(a[3]), point(a[4]), point(a[5])}));
             if (Value made; a[0].stock && noise(a, made))
                 return made;
-            return single(call("noise_", {point(a[0]), f(a[1]), f(a[2]), salt(a[3])}));
-        case Node::Wave: return single(call("wave_", {point(a[0]), f(a[1]), f(a[2]), f(a[3])}));
-        case Node::Inside: return single(call("inside_", {f(a[0]), f(a.size() > 1 ? a[1] : number(1))}));
-        case Node::Line: return single(call("line_", {f(a[0]), f(a[1]), f(a.size() > 2 ? a[2] : number(1))}));
+            return single(call("noise_", {point(a[0]), component(a[1]), component(a[2]), salt(a[3])}));
+        case Node::Wave: return single(call("wave_", {point(a[0]), component(a[1]), component(a[2]), component(a[3])}));
+        case Node::Inside: return single(call("inside_", {component(a[0]), component(a.size() > 1 ? a[1] : number(1))}));
+        case Node::Line: return single(call("line_", {component(a[0]), component(a[1]), component(a.size() > 2 ? a[2] : number(1))}));
         case Node::Grains:
         case Node::GrainPoint:
         case Node::GrainEdge: {
             const size_t own = a.size() - (s.fn == Node::GrainEdge);
             const Value none = number(0), one = number(1), noShape = number(-1);
             const bool shape = own > 4;
-            const uint32_t speed = emit(OpCompositeConstruct, m_vec3, {f(shape ? a[4] : one), f(shape ? a[5] : one), f(shape ? a[6] : one)});
-            std::vector<uint32_t> of = {point(a[0]), f(a[1]), salt(a[2]), f(own > 3 ? a[3] : none), speed, f(shape ? a[7] : noShape)};
+            const uint32_t speed = emit(OpCompositeConstruct, m_vec3, {component(shape ? a[4] : one), component(shape ? a[5] : one), component(shape ? a[6] : one)});
+            std::vector<uint32_t> of = {point(a[0]), component(a[1]), salt(a[2]), component(own > 3 ? a[3] : none), speed, component(shape ? a[7] : noShape)};
             if (own > 8)
                 of.insert(of.end(), {point(a[8]), point(a[9])});
             const uint32_t g = call(own > 8 ? "grainsBy_" : "grains_", of);
@@ -534,7 +559,7 @@ private:
 
     std::vector<uint32_t> m_in, m_constants, m_body;
     size_t m_firstFunction = 0, m_bodyFrom = 0, m_bodyTo = 0;
-    uint32_t m_next = 0, m_std = 0, m_float = 0, m_int = 0, m_ulong = 0, m_vec3 = 0, m_other = 0;
+    uint32_t m_next = 0, m_std = 0, m_float = 0, m_int = 0, m_ulong = 0, m_vec3 = 0, m_vec2 = 0;
     uint32_t m_grain = 0, m_nothing = 0;   // (text() only)
     std::map<std::string, Function> m_functions;
     std::map<uint32_t, std::string> m_byId;
@@ -546,8 +571,9 @@ private:
     std::map<std::vector<float>, int> m_noiseOf;   // (alike by what is written in the material, not by a parameter's value)
 };
 
-// bake.cpp's evalLets and shade.
-void WriteLook(Writer& w, const Material::Impl& m, const GraphOptions& o) {
+// (These do as the CPU does: TexelShader.)
+
+std::vector<Value> WriteLets(Writer& w, const Material::Impl& m, const GraphOptions& o) {
     std::vector<const Expr*> letExpr;
     for (const Material::Impl::Let& let : m.lets)
         letExpr.push_back(&let.expr);
@@ -569,10 +595,14 @@ void WriteLook(Writer& w, const Material::Impl& m, const GraphOptions& o) {
         } else
             lets[let.first] = v;
     }
+    return lets;
+}
 
-    Value channel[Material::Impl::kChannels] = {w.know(Val{{0, 0, 0}, 3}, false), w.number(1), w.number(0), w.number(0), w.number(0), w.number(0)};
-    const bool extra = m.extra.what != Material::Impl::SecondLook::None;
-    if (extra)
+using Channels = std::array<Value, Material::Impl::kChannels>;
+
+Channels WriteLayers(Writer& w, const Material::Impl& m, const GraphOptions& o, const std::vector<Value>& lets) {
+    Channels channel = {w.constantOf(Val{{0, 0, 0}, 3}, false), w.number(1), w.number(0), w.number(0), w.number(0), w.number(0)};
+    if (m.extra.what != Material::Impl::SecondLook::None)
         channel[Material::Impl::ExtraDepth] = w.expression(m.extra.least, {});
     for (size_t li = 0; li < m.layers.size(); ++li) {
         if (o.masked && int(li) == m.mask.layer)
@@ -582,7 +612,7 @@ void WriteLook(Writer& w, const Material::Impl& m, const GraphOptions& o) {
             for (const Material::Impl::DetailLayer& d : m.detailLayers)
                 cutLater = cutLater || d.layer == int(li);
         Value under[4];
-        std::copy(channel, channel + 4, under);
+        std::copy(channel.begin(), channel.begin() + 4, under);
         for (const Material::Impl::Op& op : m.layers[li].ops) {
             if ((cutLater && op.channel != Material::Impl::Height) || (op.channel == Material::Impl::Height && !o.height && !m.readsUnder))
                 continue;   // (a height nobody asked for, unless a layer reads it)
@@ -600,31 +630,37 @@ void WriteLook(Writer& w, const Material::Impl& m, const GraphOptions& o) {
             }
         }
     }
+    return channel;
+}
+
+void WriteLook(Writer& w, const Material::Impl& m, const GraphOptions& o) {
+    const std::vector<Value> lets = WriteLets(w, m, o);
+    const Channels channel = WriteLayers(w, m, o, lets);
     w.output3(channel[Material::Impl::Albedo]);
     if (o.masked)
-        w.output(0, w.clamp01(w.over(lets[m.mask.noise], w.number(m.mask.noiseMax))));
-    w.output(2, channel[Material::Impl::Roughness]);
-    w.output(3, channel[Material::Impl::Metalness]);
+        w.output(MaskNoise, w.clamp01(w.quotient(lets[m.mask.noise], w.number(m.mask.noiseMax))));
+    w.output(Roughness, channel[Material::Impl::Roughness]);
+    w.output(Metalness, channel[Material::Impl::Metalness]);
     if (o.height)
-        w.output(5, channel[Material::Impl::Height]);
+        w.output(Height, channel[Material::Impl::Height]);
     if (o.detailed)
         for (size_t k = 0; k < m.detailLayers.size(); ++k) {
             const Material::Impl::DetailLayer& d = m.detailLayers[k];
             const Value field = w.binary(OpFSub, w.binary(OpFAdd, w.number(0.5), w.expression(d.field, lets)), w.number(d.at));
-            w.output(k == 0 ? 1 : 4, w.larger(w.clamp01(field), w.clamp01(w.expression(d.others, lets))));
+            w.output(k == 0 ? Detail : SecondDetail, w.larger(w.clamp01(field), w.clamp01(w.expression(d.others, lets))));
         }
     if (o.fine)
-        w.output(1, w.clamp01(w.expression(m.fine.amount, lets)));
-    if (extra) {
+        w.output(Detail, w.clamp01(w.expression(m.fine.amount, lets)));
+    if (m.extra.what != Material::Impl::SecondLook::None) {
         const Value least = w.expression(m.extra.least, {}), most = w.expression(m.extra.most, {});
-        w.output(10, w.clamp01(channel[Material::Impl::Extra]));
-        w.output(11, w.clamp01(w.over(w.binary(OpFSub, channel[Material::Impl::ExtraDepth], least), w.binary(OpFSub, most, least))));
+        w.output(ExtraAmount, w.clamp01(channel[Material::Impl::Extra]));
+        w.output(ExtraDepth, w.clamp01(w.quotient(w.binary(OpFSub, channel[Material::Impl::ExtraDepth], least), w.binary(OpFSub, most, least))));
     }
     if (m.mask.on)
-        w.output(6, lets[m.mask.placement]);
+        w.output(Placement, lets[m.mask.placement]);
     for (int k = 0; k < 3; ++k)
         if (m.debug[k] >= 0)
-            w.output(7 + k, lets[m.debug[k]]);
+            w.output(FirstDebug + k, lets[m.debug[k]]);
     w.end();
 }
 
