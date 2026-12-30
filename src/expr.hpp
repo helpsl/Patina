@@ -54,6 +54,8 @@ struct ExprContext {
     Vec3 position, normal;                // its, scene space
     uint64_t seed = 0;                    // the part's
     const StockFrame* stock = nullptr;    // set if the material has a stock
+    int band = 0;                         // of the texel (bands.glsl)
+    bool point = false;                   // the noise as it is at the point, not faded for the texel
     int samples = 1;                      // so many share the texel, across (Material::Impl::samples)
     const Val* lets = nullptr;
     Val below{};

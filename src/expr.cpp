@@ -1,5 +1,6 @@
 #include "expr_program.hpp"
 
+#include "bands.hpp"
 #include "shared_shaders.hpp"
 #include "surface.hpp"
 
@@ -375,6 +376,8 @@ float TexelOf(const ExprContext& c) {
     const int chart = c.maps && !c.maps->chartTexel.empty() ? c.maps->chart[c.index] : -1;
     return chart >= 0 ? c.maps->chartTexel[chart] / static_cast<float>(c.samples) : 0.0f;
 }
+// The same for noise (nodes.glsl's).
+float NoiseTexel(const ExprContext& c) { return c.point ? 0.0f : TexelOf(c); }
 
 // grains and grainPoint of the same arguments: one search.
 shared::Grain GrainsOnce(const vec3& p, float size, uint64_t seed, float start, const vec3& speed, float facet) {
@@ -411,7 +414,7 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot, size_t first =
             out = c.params[n.index];
             continue;
         case Node::Map:
-            out.v[0] = c.mapValues ? (*c.mapValues[n.index])[c.index] : c.maps->maps[n.index].values[c.index];
+            out.v[0] = shared::Bands{c}.map_(n.index);
             continue;
         case Node::Position:
             Put(out, c.position);
@@ -465,7 +468,7 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot, size_t first =
         switch (n.fn) {
         case Node::Fbm: {
             vec3 p = c.position;
-            float texel = TexelOf(c);
+            float texel = NoiseTexel(c);
             if (n.argCount == 6) {
                 const vec3 scale(a(3).v[0], a(4).v[0], a(5).v[0]);
                 p = p * scale;
@@ -496,7 +499,7 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot, size_t first =
             Put(out, shared::LayerAt(a(0).v[0], a(1).v[0], a(2).v[0], Mix64(Whole(a(3)))));
             continue;
         case Node::Noise:
-            out.v[0] = shared::SolidNoise(At3(a(0)), a(1).v[0], static_cast<int>(a(2).v[0]), Whole(a(3)), TexelOf(c));
+            out.v[0] = shared::SolidNoise(At3(a(0)), a(1).v[0], static_cast<int>(a(2).v[0]), Whole(a(3)), NoiseTexel(c));
             continue;
         case Node::Wave:
             out.v[0] = shared::WaveAt(At3(a(0)), {a(1).v[0], a(2).v[0], a(3).v[0]}, c.normal, TexelOf(c));

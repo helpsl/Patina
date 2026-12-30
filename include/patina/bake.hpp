@@ -88,9 +88,15 @@ struct BakeOptions {
     const char* name = "";   // the part's, for PATINA_STAGE_TIMES
 };
 
-// How far round a texel `scene`'s points count toward its enclosure (metres):
-// a bake reads only the points within this of the part's texels.
-constexpr float kEnclosureRadius = 0.03f;
+// How far round a texel (metres) points count toward what is measured there, how far apart they are, and how much of what is
+// so found is really so near. Where texels are large the first two grow with them and `share` falls as much: what is within
+// `share` of the radius of an edge looks the same, over so much less of the surface (gpu/shaders/bands.glsl), and a large part
+// has no more points than its texels can use.
+struct Reach {
+    float radius, spacing, share;
+};
+// How enclosed a texel is: a bake reads only `scene`'s points within this radius of the part's texels (`texel`: metres).
+Reach EnclosureReach(float texel);
 
 // The mesh's UVs must be the atlas's (LayOut). `scene` is everything round
 // the part (for enclosure); `contacts` where hands rest. Throws

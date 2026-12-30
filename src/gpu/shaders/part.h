@@ -22,6 +22,7 @@ struct PartData {
     uint64_t seed;            // the part's, mixed
     float poseR[9], poseT[3], poseScale;
     float texel;             // metres a texel, at the finest charts
+    float wide[3];           // how much of what is measured round a texel is really so near (bands.glsl)
     float stockTurn[9], stockFrom[3], stockAt[3], stockScale;
     uint width, height2, triCount, mapCount;
     uint contactCount;

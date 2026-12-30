@@ -529,6 +529,7 @@ public:
             p.stockScale = s.scale;
         }
         p.texel = texel = 1 / in.atlas.texelsPerUnit * in.pose.scale;
+        p.wide[0] = EdgeReach(texel).share, p.wide[1] = BroadReach(texel).share, p.wide[2] = EnclosureReach(texel).share;
         p.width = W, p.height2 = H, p.triCount = static_cast<uint32_t>(triangles), p.mapCount = static_cast<uint32_t>(pre.maps);
         p.split = pre.split, p.samples = static_cast<uint32_t>(m.samples), p.hasHeight = pre.hasHeight, p.wantNormal = pre.hasHeight;
         p.maskOn = pre.split && m.mask.on, p.placedMaps = pre.placedMaps;
@@ -664,22 +665,22 @@ private:
         r.lap("texels");
         r.back(before);
 
-        const float edge = 0.0045f, broad = 0.015f;
-        const auto round = [&](const Cloud& c, const Spirv& shader, const std::string& stage, float radius, uint64_t a, uint64_t b) {
-            r.texels(stage, shader, with(NeighboursParameters{c.ends, c.points, c.normals, a, b, c.perCell, radius, c.mask}), W(), H());
+        const Reach edge = EdgeReach(texel), broad = BroadReach(texel), enclosed = EnclosureReach(texel);
+        const auto round = [&](const Cloud& c, const Spirv& shader, const std::string& stage, const Reach& reach, uint64_t a, uint64_t b) {
+            r.texels(stage, shader, with(NeighboursParameters{c.ends, c.points, c.normals, a, b, c.perCell, reach.radius, c.mask}), W(), H());
             r.barrier();
             r.lap(stage);
             r.back(before);
         };
-        const Cloud own = cloud("cloud", std::max(0.0006f, texel * 0.7f), edge, data.seed ^ 0x51, in.clip);
+        const Cloud own = cloud("cloud", edge.spacing, edge.radius, data.seed ^ 0x51, in.clip);
         r.lap("clouds");
         round(own, kNeighbours, "edges", edge, data.maps[0], data.maps[1]);
-        const Cloud ownBroad = cloud("cloud", 0.0025f, broad, data.seed ^ 0x52, in.clip);
+        const Cloud ownBroad = cloud("cloud", broad.spacing, broad.radius, data.seed ^ 0x52, in.clip);
         r.lap("clouds");
         round(ownBroad, kNeighbours, "broad edges", broad, data.maps[2], 0);
-        const Cloud near = cloud("cloud", 0.004f, kEnclosureRadius, in.nearSeed, in.near);
+        const Cloud near = cloud("cloud", enclosed.spacing, enclosed.radius, in.nearSeed, in.near);
         r.lap("clouds");
-        round(near, kNeighbours_ENCLOSURE, "enclosure", kEnclosureRadius, data.maps[3], 0);
+        round(near, kNeighbours_ENCLOSURE, "enclosure", enclosed, data.maps[3], 0);
         r.texels("contacts", kContact, with(ContactParameters{data.maps[4]}), W(), H());
         r.barrier();
         r.lap("contacts");

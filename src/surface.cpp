@@ -13,6 +13,7 @@ SurfaceMaps TraceSurface(const Mesh& mesh, const Atlas& atlas, const Pose& pose)
     out.width = W;
     out.height = H;
     out.texel = texel;
+    out.wide[0] = EdgeReach(texel).share, out.wide[1] = BroadReach(texel).share, out.wide[2] = EnclosureReach(texel).share;
     for (const Atlas::Chart& ch : atlas.charts)
         out.chartTexel.push_back(texel / ch.scale);
 
@@ -96,10 +97,22 @@ SurfaceMaps TraceSurface(const Mesh& mesh, const Atlas& atlas, const Pose& pose)
     return out;
 }
 
+namespace {
+Reach Over(float radius, float spacing, float texel) {
+    const float more = std::max(1.0f, texel / (4 * spacing));   // (no more than 16 points a texel)
+    return {radius * more, spacing * more, 1 / more};
+}
+} // namespace
+Reach EdgeReach(float texel) {
+    const float radius = 0.0045f, wide = std::max(radius, 1.5f * texel);
+    return {wide, wide > radius ? wide / 4 : std::max(0.0006f, texel * 0.7f), radius / wide};
+}
+Reach BroadReach(float texel) { return Over(0.015f, 0.0025f, texel); }
+
 OwnPoints PointsOf(const Mesh& mesh, const Pose& pose, float texel, const std::vector<PointCloud::Box>* clip, uint64_t seed) {
-    OwnPoints out;
-    out.fine.add(mesh, pose, std::max(0.0006f, texel * 0.7f), seed ^ 0x51, clip);
-    out.broad.add(mesh, pose, 0.0025f, seed ^ 0x52, clip);
+    OwnPoints out{EdgeReach(texel), BroadReach(texel)};
+    out.fine.add(mesh, pose, out.edge.spacing, seed ^ 0x51, clip);
+    out.broad.add(mesh, pose, out.wide.spacing, seed ^ 0x52, clip);
     return out;
 }
 
@@ -110,7 +123,7 @@ void MeasureRound(SurfaceMaps& out, OwnPoints& points, const PointCloud& scene) 
     const auto& chart = out.chart;
     points.fine.build();
     points.broad.build();
-    const float occlusionRadius = kEnclosureRadius;
+    const Reach enclosed = EnclosureReach(out.texel);
 
     // Convexity and concavity of the surface round (p, n) within `radius`,
     // from how the normals spread: a neighbour whose normal leans away along
@@ -241,17 +254,17 @@ void MeasureRound(SurfaceMaps& out, OwnPoints& points, const PointCloud& scene) 
             }
         });
     };
-    byBucket(points.fine, kEdgeRadius, [&](size_t idx, const float* p, const float* n, const PointCloud::Bin& bin) {
-        const Sums s = curvature(bin, kEdgeRadius, p, n);
+    byBucket(points.fine, points.edge.radius, [&](size_t idx, const float* p, const float* n, const PointCloud::Bin& bin) {
+        const Sums s = curvature(bin, points.edge.radius, p, n);
         convex[idx] = shared::Ratio(s.a, s.sumW);
         crease[idx] = shared::Ratio(s.b, s.sumW);
     });
-    byBucket(points.broad, kBroadRadius, [&](size_t idx, const float* p, const float* n, const PointCloud::Bin& bin) {
-        const Sums s = curvature(bin, kBroadRadius, p, n);
+    byBucket(points.broad, points.wide.radius, [&](size_t idx, const float* p, const float* n, const PointCloud::Bin& bin) {
+        const Sums s = curvature(bin, points.wide.radius, p, n);
         broadConvex[idx] = shared::Ratio(s.a, s.sumW);
     });
-    byBucket(scene, occlusionRadius, [&](size_t idx, const float* p, const float* n, const PointCloud::Bin& bin) {
-        const Sums s = enclosure(bin, occlusionRadius, p, n);
+    byBucket(scene, enclosed.radius, [&](size_t idx, const float* p, const float* n, const PointCloud::Bin& bin) {
+        const Sums s = enclosure(bin, enclosed.radius, p, n);
         occlusion[idx] = shared::Ratio(s.a, s.sumW);
     });
 }
@@ -273,3 +286,7 @@ void MeasureContacts(SurfaceMaps& out, const std::vector<Contact>& contacts) {
 }
 
 } // namespace patina::detail
+
+namespace patina {
+Reach EnclosureReach(float texel) { return detail::Over(0.03f, 0.004f, texel); }
+} // namespace patina

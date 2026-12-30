@@ -544,7 +544,8 @@ PatinaBaked* Bake(const PatinaPartDesc& d) {
 
     // The part is all that is round it: its own points say how enclosed each
     // texel is, its own triangles stop the exposure rays.
-    const std::vector<Box> near = {Grow(bounds, kEnclosureRadius)};
+    const Reach enclosed = EnclosureReach(1 / atlas.texelsPerUnit * pose.scale);
+    const std::vector<Box> near = {Grow(bounds, enclosed.radius)};
     const float reach = spec.look.material->reach();
     const std::vector<Box> rays = {Grow(whole, reach)};
     const std::vector<Box> clip = {bounds};
@@ -570,8 +571,8 @@ PatinaBaked* Bake(const PatinaPartDesc& d) {
         static detail::Mutex one;   // (a part takes every core, and a big one gigabytes)
         const detail::Locked lock(one);
         timer = {name};
-        PointCloud cloud(0.03f);
-        cloud.add(unlaid, pose, 0.004f, nearSeed, &near);
+        PointCloud cloud(enclosed.radius);
+        cloud.add(unlaid, pose, enclosed.spacing, nearSeed, &near);
         cloud.build();
         timer.lap("pointcloud");
         Occluders occluders;

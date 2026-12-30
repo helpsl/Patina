@@ -204,6 +204,7 @@ private:
         set("P.width", in.surface.width), set("P.height2", in.surface.height);
         set("P.split", uint32_t(in.options.split)), set("P.samples", uint32_t(in.m.samples)), set("P.maskOn", uint32_t(in.m.mask.on));
         set("P.seed", in.seed), set("P.texel", in.surface.texel);
+        g.Uniform1fv(at("P.wide[0]"), 3, in.surface.wide);
     }
     void use(const std::string& defines, std::vector<Part> own) { use(g.program(defines, {}, texts(std::move(own)))); }
     // One with a material's text in it, written by spirv_graph.cpp.
@@ -212,7 +213,7 @@ private:
         uniforms.resize(std::max<size_t>(4, (uniforms.size() + 3) / 4 * 4));
         const std::string defines = std::format("#define kMapCount {}\n#define kUniformCount {}\n#define kNoiseCount {}\n", in.plan.maps.size(),
                                                 uniforms.size() / 4, std::max<size_t>(1, text.noises.size()));
-        own.insert(own.begin(), {{"noise.glsl"}, {"gl/read_material.glsl"}, {"nodes.glsl"}});
+        own.insert(own.begin(), {{"noise.glsl"}, {"gl/read_material.glsl"}, {"bands.glsl"}, {"nodes.glsl"}});
         use(defines, std::move(own));
         g.Uniform2iv(at("uLayers[0]"), static_cast<int>(m_layers.size() / 2), m_layers.data());
         g.Uniform4fv(at("uUniforms[0]"), static_cast<int>(uniforms.size() / 4), uniforms.data());
@@ -390,14 +391,14 @@ private:
     void dropCells(Cells& c) { drop(c.ends), drop(c.points), drop(c.normals); }
 
     void round() {
-        const auto one = [&](const PointCloud& cloud, float radius, const char* defines, int map, int second) {
+        const auto one = [&](const PointCloud& cloud, const Reach& reach, const char* defines, int map, int second) {
             if (m_layers[2 * map] < 0 && (second < 0 || m_layers[2 * second] < 0))
                 return;
             const auto &p = cloud.positions(), &n = cloud.normals();
-            Cells c = cells(Hash(p.size(), radius, [&](size_t i, Four& at, Four& normal) {
+            Cells c = cells(Hash(p.size(), reach.radius, [&](size_t i, Four& at, Four& normal) {
                 at = {p[i][0], p[i][1], p[i][2], 0}, normal = {n[i][0], n[i][1], n[i][2], 0};
                 return true;
-            }), radius);
+            }), reach.radius);
             Texture a = image(R32F, W, H), b = image(R32F, W, H);
             use(defines, {{"gl/buckets.glsl"}, {"neighbours.glsl"}, {"gl/round.frag"}});
             setCells(c);
@@ -408,9 +409,9 @@ private:
                 keep(second, false, 1);
             drop(a), drop(b), dropCells(c);
         };
-        one(in.points.fine, kEdgeRadius, "", 0, 1);
-        one(in.points.broad, kBroadRadius, "", 2, -1);
-        one(in.scene, kEnclosureRadius, "#define ENCLOSURE\n", 3, -1);
+        one(in.points.fine, in.points.edge, "", 0, 1);
+        one(in.points.broad, in.points.wide, "", 2, -1);
+        one(in.scene, EnclosureReach(in.surface.texel), "#define ENCLOSURE\n", 3, -1);
     }
 
     void exposure(const PlannedStage& s, const Vec3& toward) {
@@ -448,7 +449,7 @@ private:
     void useDensity(const PlannedStage& s, bool neutral, std::vector<Part> own) { useExpression(s.generator->density, neutral, std::move(own)); }
     void useExpression(const Expr& e, bool neutral, std::vector<Part> own) {
         const gpu::ShaderText text = gpu::WriteExpressionText(e, in.params);
-        own.insert(own.begin(), Part{"gl/density.glsl", "float expression_() {\n" + text.body + "}\n"});
+        own.insert(own.begin(), {Part{"density_here.glsl", "float expression_() {\n" + text.body + "}\n"}, Part{"gl/density.glsl"}});
         use(text, std::move(own));
         set("uNeutral", neutral);
     }

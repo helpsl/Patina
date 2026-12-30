@@ -8,6 +8,7 @@
 #endif
 #include "material_impl.hpp"
 #include "plan.hpp"
+#include "bands.hpp"
 #include "shared_shaders.hpp"
 #include "surface.hpp"
 #include "texelgrid.hpp"
@@ -647,21 +648,35 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
         const float share = before && after ? 0.5f : 1.0f;
         return {(b[0] - a[0]) * share, (b[1] - a[1]) * share, (b[2] - a[2]) * share};
     };
-    auto sampled = [&](ExprContext& c, Val* lets, const Step& dx, const Step& dy) {
+    // The texel over its bands (bands.glsl), at each point; into `placement`, if given, the placement mask's let at its centre.
+    auto judged = [&](ExprContext& c, Val* lets, const Step& dx, const Step& dy, float* placement) {
         const Step& centre = surface.position[c.index];
         Texel sum{};
-        const float share = 1.0f / (m.samples * m.samples);
-        for (int j = 0; j < m.samples; ++j)
-            for (int i = 0; i < m.samples; ++i) {
-                const float n = static_cast<float>(m.samples), u = (i + 0.5f) / n - 0.5f, v = (j + 0.5f) / n - 0.5f;
-                c.position = {centre[0] + dx[0] * u + dy[0] * v, centre[1] + dx[1] * u + dy[1] * v, centre[2] + dx[2] * u + dy[2] * v};
+        if (placement)
+            *placement = 0;
+        EachBand(c, [&](float part) {
+            shared::Bands of{c};
+            const int samples = of.BandPoints(c.band, m.samples);
+            c.samples = samples, c.point = of.BandWhole(c.band);
+            if (placement || samples == 1)
                 evalLets(c, lets);
-                const Texel t = shade(c, lets);
-                for (int k = 0; k < 4; ++k)
-                    sum.albedo[k] += share * t.albedo[k], sum.rough[k] += share * t.rough[k], sum.mask[k] += share * t.mask[k];
-                sum.height += share * t.height;
-            }
-        c.position = FromFloat(centre);
+            if (placement)
+                *placement += part * lets[m.mask.placement].v[0];
+            const float share = part / static_cast<float>(samples * samples);
+            for (int j = 0; j < samples; ++j)
+                for (int i = 0; i < samples; ++i) {
+                    if (samples > 1) {
+                        const float n = static_cast<float>(samples), u = (i + 0.5f) / n - 0.5f, v = (j + 0.5f) / n - 0.5f;
+                        c.position = {centre[0] + dx[0] * u + dy[0] * v, centre[1] + dx[1] * u + dy[1] * v, centre[2] + dx[2] * u + dy[2] * v};
+                        evalLets(c, lets);
+                    }
+                    const Texel t = shade(c, lets);
+                    for (int k = 0; k < 4; ++k)
+                        sum.albedo[k] += share * t.albedo[k], sum.rough[k] += share * t.rough[k], sum.mask[k] += share * t.mask[k];
+                    sum.height += share * t.height;
+                }
+            c.position = FromFloat(centre), c.samples = m.samples, c.point = false;
+        });
         return sum;
     };
     base.samples = m.samples;
@@ -679,7 +694,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
     std::vector<float> vHeight(split && hasHeight ? N : 0, 0.0f), placement(split && m.mask.on ? N : 0, 0.0f);
     std::vector<uint8_t> differs(split ? N : 0, 0);
     ParallelRows(H, [&](uint32_t y) {
-        std::vector<Val> lets(m.letCount), neutralLets(split ? m.letCount : 0);
+        std::vector<Val> lets(m.letCount);
         ExprContext c = base;
         ExprContext cn = base;
         if (split)
@@ -693,48 +708,35 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
             c.position = cn.position = FromFloat(surface.position[idx]);
             c.normal = cn.normal = FromFloat(surface.normal[idx]);
             Step dx{}, dy{};
-            if (m.samples > 1)
+            if (m.samples > 1 || surface.wide[0] < 1)
                 dx = across(idx, 1, x > 0, x + 1 < W), dy = across(idx, W, y > 0, y + 1 < H);
-            auto texelOf = [&](ExprContext& at, Val* from) {
-                return m.samples > 1 ? sampled(at, from, dx, dy) : shade(at, from);
-            };
-            if (split || m.samples == 1)
-                evalLets(c, lets.data());
             if (!split) {
-                const Texel t = texelOf(c, lets.data());
+                const Texel t = judged(c, lets.data(), dx, dy, nullptr);
                 albedo[idx] = t.albedo, rough[idx] = t.rough, mask[idx] = t.mask;
                 if (hasHeight)
                     height[idx] = t.height;
                 continue;
             }
-            // the placement reaches this texel: the neutral lets apart (else they are the same, bit for bit)
+            // the placement reaches this texel (else the two looks are the same, bit for bit)
             bool reached = false;
             for (int i : placedIndices)
                 if (surface.maps[i].values[idx] != (*neutralOf[i])[idx]) {
                     reached = true;
                     break;
                 }
-            if (reached)
-                evalLets(cn, neutralLets.data());
-            else
-                neutralLets = lets;
-            const Texel ti = texelOf(cn, neutralLets.data());
+            float placed = 0;
+            float* const toPlaced = m.mask.on ? &placed : nullptr;
+            const Texel ti = judged(cn, lets.data(), dx, dy, reached ? nullptr : toPlaced);
+            const Texel tf = reached ? judged(c, lets.data(), dx, dy, toPlaced) : ti;
             albedo[idx] = ti.albedo, rough[idx] = ti.rough, mask[idx] = ti.mask;
             if (hasHeight)
                 height[idx] = ti.height;
             if (m.mask.on)
-                placement[idx] = shared::Clamp01(lets[m.mask.placement].v[0]);
-            if (reached) {
-                const Texel tf = texelOf(c, lets.data());
-                vAlbedo[idx] = tf.albedo, vRough[idx] = tf.rough;
-                if (hasHeight)
-                    vHeight[idx] = tf.height;
-                differs[idx] = 1;
-            } else {
-                vAlbedo[idx] = ti.albedo, vRough[idx] = ti.rough;
-                if (hasHeight)
-                    vHeight[idx] = ti.height;
-            }
+                placement[idx] = shared::Clamp01(placed);
+            vAlbedo[idx] = tf.albedo, vRough[idx] = tf.rough;
+            if (hasHeight)
+                vHeight[idx] = tf.height;
+            differs[idx] = reached;
         }
     });
 

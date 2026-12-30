@@ -26,6 +26,7 @@ struct SurfaceMaps {
     // and the distance over its face (the mesh's own UVs, before the atlas),
     // in metres: sweeps run v along the whole path.
     std::vector<std::array<float, 2>> uv;
+    float wide[3] = {1, 1, 1}; // the Reach::share of convex and crease, of broadConvex and of occlusion (bands.glsl)
     std::vector<float> chartTexel; // metres per texel, chart by chart (coarser away from the focus)
     std::vector<float> dist;
     std::vector<int32_t> chart;
@@ -59,9 +60,11 @@ SurfaceMaps TraceSurface(const Mesh& mesh, const Atlas& atlas, const Pose& pose)
 // The part's own surface as points, finely: how convex (edges) or concave (creases) it is within a few millimetres of each
 // texel. The same again at a broader scale finds the rounded edges, the bar's and the boxes' corners, that read as flat at
 // the fine one. (Not built: MeasureRound does that.)
-constexpr float kEdgeRadius = 0.0045f, kBroadRadius = 0.015f;
+Reach EdgeReach(float texel);
+Reach BroadReach(float texel);
 struct OwnPoints {
-    PointCloud fine{kEdgeRadius}, broad{kBroadRadius};
+    Reach edge, wide;
+    PointCloud fine{edge.radius}, broad{wide.radius};
 };
 // `seed` is the part's (already mixed).
 OwnPoints PointsOf(const Mesh& mesh, const Pose& pose, float texel, const std::vector<PointCloud::Box>* clip, uint64_t seed);

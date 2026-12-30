@@ -126,6 +126,10 @@ inline std::vector<Case> BuiltinCases() {
     std::vector<Case> out;
     for (uint32_t i = 0; i < patina_builtin_count(); ++i)
         out.push_back({patina_builtin_name(i), "", ""});
+    // Texels so large that what is measured round them is wider, and they are judged in bands (bands.glsl); at several points too.
+    out.push_back({"worn_paint", "", ", \"texel\": 0.03"});
+    out.push_back({R"json({"name": "sampled", "samples": 2, "let": {"cut": "smooth(0.45, 0.55, 0.6 * convex + 0.4 * broadConvex + 0.5 * fbm(400, 3, 1))", "low": "smooth(0.05, 0.3, occlusion + crease)"},
+        "layers": [{"albedo": "vec(0.5, 0.4 * (1 - low), 0.3)", "roughness": "0.4 + 0.5 * cut", "metalness": "cut", "height": "0.0002 * cut"}]})json", "", ", \"texel\": 0.006"});
     char* const text = patina_subflows("", nullptr, 0);
     const std::string all = text ? text : "";
     patina_free(text);

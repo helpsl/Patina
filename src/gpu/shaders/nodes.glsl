@@ -19,6 +19,7 @@ float pow_(const float a, const float b) { return Pow(a, b); }
 float sin_(const float x) { return Sin(x); }
 float cos_(const float x) { return Cos(x); }
 float atan2_(const float y, const float x) { return Atan2(y, x); }
+float NoiseTexel() { return cPoint ? 0.0 : cTexel; }
 
 // A material's fbm()'s, all in one loop: a call each would be inlined each, and a material of thirty of them takes the
 // driver minutes to compile. (One whose arguments are worked out texel by texel is a call: fbm_, fbm6_.)
@@ -27,18 +28,18 @@ float cNoise[kNoises];
 void Noises() {
     for (uint i = 0u; i < P.noiseCount; ++i) {
         const NoiseCall n = NoiseAt(i);
-        cNoise[i] = Fbm(cPosition * vec3(n.scale[0], n.scale[1], n.scale[2]), n.frequency, int(n.octaves), P.seed ^ n.salt, Div(cTexel, n.stretch));
+        cNoise[i] = Fbm(cPosition * vec3(n.scale[0], n.scale[1], n.scale[2]), n.frequency, int(n.octaves), P.seed ^ n.salt, Div(NoiseTexel(), n.stretch));
     }
 }
 float noiseMade_(const int i) { return cNoise[i]; }
 float fbm_(const float frequency, const float octaves, const uint64_t salt) {
-    return Fbm(cPosition, frequency, int(octaves), P.seed ^ salt, cTexel);
+    return Fbm(cPosition, frequency, int(octaves), P.seed ^ salt, NoiseTexel());
 }
 float fbm6_(const float frequency, const float octaves, const uint64_t salt, const float sx, const float sy, const float sz) {
-    return Fbm(cPosition * vec3(sx, sy, sz), frequency, int(octaves), P.seed ^ salt, Div(cTexel, max(max(abs(sx), abs(sy)), abs(sz))));
+    return Fbm(cPosition * vec3(sx, sy, sz), frequency, int(octaves), P.seed ^ salt, Div(NoiseTexel(), max(max(abs(sx), abs(sy)), abs(sz))));
 }
 float noise_(const vec3 p, const float frequency, const float octaves, const uint64_t salt) {
-    return SolidNoise(p, frequency, int(octaves), salt, cTexel);
+    return SolidNoise(p, frequency, int(octaves), salt, NoiseTexel());
 }
 float wave_(const vec3 p, const float fx, const float fy, const float fz) { return WaveAt(p, vec3(fx, fy, fz), cNormal, cTexel); }
 float inside_(const float d, const float rate) { return EdgeOver(d, rate, cTexel); }

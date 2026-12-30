@@ -3,6 +3,7 @@
 // What the generators' shared texts (gpu/shaders/scratches.glsl, flecks.glsl, flow.glsl) ask of the texels, from the
 // surface's maps: each is compiled into a struct made of this. common.glsl has the same for the shaders.
 
+#include "bands.hpp"
 #include "expr.hpp"
 #include "surface.hpp"
 #include "texelgrid.hpp"
@@ -23,7 +24,7 @@ struct TexelHooks : SurfaceHooks {
         context.index = i;
         context.position = PositionOf(i);
         context.normal = NormalOf(i);
-        return density.eval(context).v[0];
+        return OverBands(density, context);
     }
 };
 

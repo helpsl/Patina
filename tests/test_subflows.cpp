@@ -163,6 +163,37 @@ int main() {
         CHECK(fine > 0.5 && coarse > fine * 0.8 && coarse < fine * 1.25);
     }
 
+    // And as much worn off edges: how much metal shows over a box, by the area each texel is of it.
+    const auto worn = [](const std::string& material, double texel) {
+        static const Part box = [] { Part p; p.positions.clear(), p.normals.clear(), p.uvs.clear(), p.indices.clear(), p.faces.clear(); p.box({0, 0, 0}, {0.55f, 0.33f, 0.22f}); return p; }();
+        const Baked baked = Bake("{\"material\": \"" + material + "\", \"texel\": " + std::to_string(texel) + "}", "", PATINA_INTRINSIC, "box", &box);
+        CHECK(baked.baked);
+        if (!baked.baked)
+            return 0.0;
+        const PatinaImage image = baked.image(PATINA_PBR);
+        const float size[3] = {0.55f, 0.33f, 0.22f};
+        double sum = 0, area = 0;
+        for (int face = 0; face < 6; ++face) {
+            const float* uv = patina_baked_uvs(baked.baked.get()) + 8 * face;
+            const double here = size[(face / 2 + 1) % 3] * size[(face / 2 + 2) % 3];
+            for (int y = 0; y < 300; ++y)
+                for (int x = 0; x < 300; ++x) {
+                    const float s = (x + 0.5f) / 300, t = (y + 0.5f) / 300;
+                    const float u = uv[0] + s * (uv[2] - uv[0]) + t * (uv[6] - uv[0]), v = uv[1] + s * (uv[3] - uv[1]) + t * (uv[7] - uv[1]);
+                    sum += here * image.rgba[4 * (size_t(v * image.height) * image.width + size_t(u * image.width)) + 2], area += here;
+                }
+        }
+        return sum / area;
+    };
+    for (const char* material : {"worn_paint", "old_paint"}) {
+        const double fine = worn(material, 0.001);
+        for (const double texel : {0.004, 0.008, 0.016, 0.065}) {
+            const double coarse = worn(material, texel);
+            std::printf("%s: %.2f worn at 1 mm a texel, %.2f at %.0f mm\n", material, fine, coarse, texel * 1000);
+            CHECK(fine > 1 && coarse > fine * 0.75 && coarse < fine * 1.25);
+        }
+    }
+
     // The same by the smart block.
     const std::string base = R"({"name": "g", "stages": [{"type": "layer", "albedo": "1 * vec(0.5, 0.5, 0.5) * 1", "roughness": 0.5}]})";
     CHECK(same(BakeOf(base, R"(, "growths": [{"growth": "moss", "amount": 0.7}], "conditions": {"wetness": 0.6})"),

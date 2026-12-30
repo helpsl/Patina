@@ -8,9 +8,13 @@ vec3 cPosition;
 vec3 cNormal;
 uint cIndex;
 float cTexel;
+int cBand;
+bool cPoint;        // the noise as it is at the point, not faded for the texel
 bool cNeutral;
 void Here(uint idx) {
     cIndex = idx;
+    cBand = 0;
+    cPoint = false;
     cPosition = PositionOf(idx);
     vec4 n = texelFetch(tNormal, PlaceOf(idx), 0);
     cNormal = n.xyz;
@@ -19,7 +23,8 @@ void Here(uint idx) {
 vec3 uv_() { return vec3(texelFetch(tUv, PlaceOf(cIndex), 0).xy, 0.0); }
 float uniform_(const int i) { return uUniforms[i / 4][i % 4]; }
 float LayerOf(int layer, uint idx) { return layer < 0 ? 0.0 : texelFetch(tMaps, ivec3(PlaceOf(idx), layer), 0).x; }
-float map_(const int i) { return LayerOf(cNeutral ? uLayers[i].y : uLayers[i].x, cIndex); }
+float WideShare(const int band) { return P.wide[band]; }
+float MapAt(const int i) { return LayerOf(cNeutral ? uLayers[i].y : uLayers[i].x, cIndex); }
 
 struct NoiseCall {
     float frequency, scale[3];

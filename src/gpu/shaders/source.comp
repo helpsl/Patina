@@ -3,6 +3,7 @@
 #define PARAMETERS SourceParameters
 #include "common.glsl"
 #include "expr.glsl"
+#include "density.glsl"
 // A generator's expression at every texel inside its face (0 elsewhere).
 TEXELS
 void main() {
@@ -10,12 +11,5 @@ void main() {
     if (at.x >= P.width || at.y >= P.height2)
         return;
     const uint idx = at.y * P.width + at.x;
-    float v = 0;
-    if (InsideFace(idx)) {
-        Here(idx);
-        cNeutral = push.by.neutral != 0;
-        Noises();
-        v = expression_();
-    }
-    F1(push.by.values).v[idx] = v;
+    F1(push.by.values).v[idx] = InsideFace(idx) ? Density(idx) : 0;
 }

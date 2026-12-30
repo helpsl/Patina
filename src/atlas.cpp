@@ -77,6 +77,9 @@ struct Mask {
     uint32_t w = 0, h = 0;
     std::vector<std::vector<std::pair<uint32_t, uint32_t>>> rows;
     std::vector<uint32_t> testOrder;
+    std::vector<uint32_t> widest;                 // of each row, its longest run
+    uint32_t at = 0;                              // the row of the longest
+    uint32_t coreFrom = 0, coreTo = 0, core = 0;  // the rows round its widest that are at least half as wide, and the least of those
     size_t area = 0;
     uint64_t shape = 0;   // a hash of w, h, rows: masks alike (a grating's bars) share a search start
     void order() {
@@ -97,6 +100,18 @@ struct Mask {
         for (uint32_t r = 0; r < h; ++r)
             if (!seen[r] && !rows[r].empty())
                 testOrder.push_back(r);
+        widest.assign(h, 0);
+        for (uint32_t r = 0; r < h; ++r)
+            for (const auto& [from, to] : rows[r])
+                widest[r] = std::max(widest[r], to - from);
+        at = coreFrom = static_cast<uint32_t>(std::max_element(widest.begin(), widest.end()) - widest.begin());
+        coreTo = coreFrom + 1;
+        core = widest[coreFrom];
+        const uint32_t half = (core + 1) / 2;
+        while (coreFrom > 0 && widest[coreFrom - 1] >= half)
+            core = std::min(core, widest[--coreFrom]);
+        while (coreTo < h && widest[coreTo] >= half)
+            core = std::min(core, widest[coreTo++]);
     }
 };
 
@@ -104,7 +119,10 @@ struct Mask {
 struct Occupancy {
     uint32_t width = 0, height = 0, words = 0;
     std::vector<uint64_t> bits;
-    Occupancy(uint32_t w, uint32_t h) : width(w), height(h), words((w + 63) / 64), bits(size_t(words) * h, 0) {}
+    // of each row, its longest free run, or that some time ago (rows only fill up: never less than it is); and whether it may be less now
+    mutable std::vector<uint32_t> room;
+    mutable std::vector<uint8_t> stale;
+    Occupancy(uint32_t w, uint32_t h) : width(w), height(h), words((w + 63) / 64), bits(size_t(words) * h, 0), room(h, w), stale(h, 0) {}
     // the first taken texel of row y in [from, to), or `to` if none
     uint32_t firstTaken(uint32_t y, uint32_t from, uint32_t to) const {
         const uint64_t* row = &bits[size_t(y) * words];
@@ -140,13 +158,88 @@ struct Occupancy {
             for (const auto& [from, to] : m.rows[r]) {
                 const uint32_t t = firstTaken(y + r, x + from, x + to);
                 if (t < x + to) {
-                    next = firstFree(y + r, t) - from;
-                    if (next <= x)
-                        next = x + 1;
+                    next = std::max(x + from + 1, firstFree(y + r, t)) - from;
                     return false;
                 }
             }
         return true;
+    }
+    // The first x at or past `from` the mask fits at in row y; width if none. Some of its rows are held against every x at
+    // once, 64 a word: a bit stays set where a run of so many from there on is free. What is left is tried one by one.
+    uint32_t firstFit(const Mask& m, uint32_t from, uint32_t y) const {
+        if (from + m.w > width)
+            return width;
+        const uint32_t last = width - m.w, end = last / 64 + 1;   // (words of x)
+        fit.assign(end, ~uint64_t(0));
+        runs.assign(words + 1, 0);
+        fit[from / 64] &= ~uint64_t(0) << from % 64;
+        std::fill(fit.begin(), fit.begin() + from / 64, 0);
+        fit[end - 1] &= ~uint64_t(0) >> (63 - last % 64);
+        const uint32_t many = std::min<uint32_t>(4, static_cast<uint32_t>(m.testOrder.size()) + 1);
+        for (uint32_t q = 0; q < many; ++q) {
+            const uint32_t r = q ? m.testOrder[q - 1] : m.at;
+            const uint64_t* row = &bits[size_t(y + r) * words];
+            for (const auto& [start, to] : m.rows[r]) {
+                for (uint32_t k = 0; k < words; ++k)
+                    runs[k] = ~row[k];
+                for (uint32_t has = 1, by; has < to - start; has += by) {
+                    by = std::min(has, to - start - has);
+                    down(runs.data(), runs.data(), words, by);
+                }
+                down(fit.data(), runs.data(), end, start);
+            }
+            uint64_t any = 0;
+            for (uint64_t word : fit)
+                any |= word;
+            if (!any)
+                return width;
+        }
+        uint32_t none = 0;
+        for (uint32_t k = from / 64; k < end; ++k)
+            for (uint64_t left = fit[k]; left; left &= left - 1)
+                if (const uint32_t x = k * 64 + static_cast<uint32_t>(std::countr_zero(left)); fits(m, x, y, none))
+                    return x;
+        return width;
+    }
+    // Of `into`'s bits, those whose bit `by` further on in `of` (0 past its end) is set too.
+    void down(uint64_t* into, const uint64_t* of, uint32_t count, uint32_t by) const {
+        const uint32_t skip = by / 64, bit = by % 64;
+        const uint32_t whole = std::min(count, skip < words ? words - skip : 0);
+        for (uint32_t k = 0; k < whole; ++k)   // (one word is kept past the end, 0; shifted twice, as 64 at once is no shift)
+            into[k] &= of[k + skip] >> bit | of[k + skip + 1] << 1 << (63 - bit);
+        std::fill(into + whole, into + count, 0);
+    }
+    mutable std::vector<uint64_t> fit, runs;
+    uint32_t longestFree(uint32_t y) const {
+        uint32_t most = 0;
+        for (uint32_t x = firstFree(y, 0); width - x > most;) {
+            const uint32_t to = firstTaken(y, x, width);
+            most = std::max(most, to - x);
+            x = firstFree(y, to);
+        }
+        return most;
+    }
+    // The first row at or past y with room, in each row the mask covers, for the longest run it has there. (Most of an atlas
+    // is rows too full for a chart: they are passed over by this, without a look at what is taken in them.)
+    uint32_t firstWithRoom(const Mask& m, uint32_t y) const {
+        for (uint32_t clear = y + m.coreFrom; y + m.h <= height; ++y) {
+            // the core's rows from the far end: a row too full for any of them is too full for all that reach it
+            for (uint32_t r = y + m.coreTo; r > std::max(clear, y + m.coreFrom); --r)
+                if (room[r - 1] < m.core) {
+                    clear = y + m.coreTo;
+                    y = r - m.coreFrom;
+                    r = y + m.coreTo + 1;
+                    if (y + m.h > height)
+                        return y;
+                }
+            clear = y + m.coreTo;
+            uint32_t r = 0;
+            while (r < m.h && room[y + r] >= m.widest[r])
+                ++r;
+            if (r == m.h)
+                return y;
+        }
+        return y;
     }
     // the lowest (then leftmost) place the mask fits, at most maxY up.
     // Texels are only ever taken, so where a mask like this one was searched before, every place
@@ -156,16 +249,24 @@ struct Occupancy {
         if (m.w > width)
             return false;
         Start& start = startFor(m);
-        for (uint32_t y = start.y; y + m.h <= height && y <= maxY; ++y)
-            for (uint32_t x = y == start.y ? start.x : 0; x + m.w <= width;) {
-                uint32_t next = 0;
-                if (fits(m, x, y, next)) {
-                    px = x, py = y;
-                    start.y = y, start.x = x;
-                    return true;
-                }
+        const uint32_t steps = words * std::bit_width(m.widest[m.at]) / 16;   // (what firstFit costs, in tries of fits)
+        for (uint32_t y = firstWithRoom(m, start.y); y + m.h <= height && y <= maxY; y = firstWithRoom(m, y + 1)) {
+            // step by step at first (most often enough), then all at once
+            uint32_t x = y == start.y ? start.x : 0, next = 0;
+            bool found = false;
+            for (uint32_t tries = 0; tries <= steps && x + m.w <= width && !(found = fits(m, x, y, next)); ++tries)
                 x = next;
+            const bool hard = !found && x + m.w <= width;
+            if (hard)
+                found = (x = firstFit(m, x, y)) < width;
+            if (found) {
+                px = x, py = y;
+                start.y = y, start.x = x;
+                return true;
             }
+            if (const uint32_t row = y + m.at; hard && stale[row])
+                room[row] = longestFree(row), stale[row] = 0;
+        }
         // none up to maxY (or the top)
         const uint32_t searched = std::min<uint64_t>(uint64_t(maxY) + 1, height);
         if (searched > start.y)
@@ -186,9 +287,11 @@ struct Occupancy {
         return list.back();
     }
     void mark(const Mask& m, uint32_t x, uint32_t y) {
-        for (uint32_t r = 0; r < m.h; ++r)
+        for (uint32_t r = 0; r < m.h; ++r) {
             for (const auto& [from, to] : m.rows[r])
                 take(y + r, x + from, x + to);
+            stale[y + r] = 1;
+        }
     }
 };
 

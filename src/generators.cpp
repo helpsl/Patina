@@ -1,4 +1,5 @@
 #include "generators.hpp"
+#include "bands.hpp"
 #include "texel_hooks.hpp"
 
 namespace patina::detail {
@@ -133,7 +134,7 @@ std::vector<float> ValuesOf(const SurfaceMaps& surface, const Expr& source, Expr
             c.index = idx;
             c.position = FromFloat(surface.position[idx]);
             c.normal = FromFloat(surface.normal[idx]);
-            in[idx] = source.eval(c).v[0];
+            in[idx] = OverBands(source, c);
         }
     });
     if (gutter)
