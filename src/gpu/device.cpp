@@ -71,6 +71,7 @@ std::mutex s_mutex;
 std::shared_ptr<Device> s_device;
 std::string s_none;      // why there is no device ("": not tried, or there is one)
 int s_failures = 0;
+std::atomic<double> s_idle{-1};   // ns (Idle)
 std::atomic<Failure> s_next{Failure::None};   // (tests)
 bool Meets(Failure what) { return s_next.compare_exchange_strong(what, Failure::None); }
 
@@ -429,11 +430,6 @@ Slot& Device::take(uint64_t device, uint64_t upload, uint64_t readback) {
             VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
             pool.queueFamilyIndex = m_family;
             check(vk.CreateCommandPool(handle, &pool, nullptr, &slot->pool), "vkCreateCommandPool");
-            VkCommandBufferAllocateInfo commands{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-            commands.commandPool = slot->pool;
-            commands.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-            commands.commandBufferCount = 1;
-            check(vk.AllocateCommandBuffers(handle, &commands, &slot->commands), "vkAllocateCommandBuffers");
             VkQueryPoolCreateInfo queries{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
             queries.queryType = VK_QUERY_TYPE_TIMESTAMP;
             queries.queryCount = kQueries;
@@ -522,6 +518,8 @@ VkPipeline Device::pipeline(const uint32_t* code, size_t words) {
     return made.get();
 }
 
+void Device::Idle(double ns) { s_idle = ns; }
+
 void Device::submit(Slot& slot, double seconds) {
     {
         std::lock_guard<std::mutex> lock(m_queueMutex);
@@ -549,39 +547,50 @@ void Device::submit(Slot& slot, double seconds) {
 }
 
 void Device::wait(Slot& slot, double seconds) {
-    check(vk.ResetFences(handle, 1, &slot.fence), "vkResetFences");
-    VkSubmitInfo info{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    info.commandBufferCount = 1;
-    info.pCommandBuffers = &slot.commands;
-    {
-        std::lock_guard<std::mutex> lock(m_queueMutex);
-        check(vk.QueueSubmit(m_queue, 1, &info, slot.fence), "vkQueueSubmit");
-    }
     if (Meets(Failure::Slow))
         seconds = 0;
-    if (Meets(Failure::Lost)) {
-        vk.DeviceWaitIdle(handle);
-        check(VK_ERROR_DEVICE_LOST, "vkWaitForFences");
-    }
-    if (Meets(Failure::LostTogether)) {
-        for (int k = 0; k < 10000; ++k) {
-            {
-                std::lock_guard<std::mutex> lock(m_queueMutex);
-                if (slot.company)
-                    break;
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    for (uint32_t done = 0; done < slot.used;) {
+        // At a pace: one at a time, whichever bake's it is, and the card left alone after each.
+        const double idle = s_idle;
+        std::unique_lock<std::mutex> turn(m_turnMutex, std::defer_lock);
+        if (idle >= 0 && slot.used > 1)
+            turn.lock();
+        const uint32_t now = turn.owns_lock() ? 1 : slot.used - done;
+        check(vk.ResetFences(handle, 1, &slot.fence), "vkResetFences");
+        VkSubmitInfo info{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        info.commandBufferCount = now;
+        info.pCommandBuffers = slot.commands.data() + done;
+        {
+            std::lock_guard<std::mutex> lock(m_queueMutex);
+            check(vk.QueueSubmit(m_queue, 1, &info, slot.fence), "vkQueueSubmit");
         }
-        vk.DeviceWaitIdle(handle);
-        check(VK_ERROR_DEVICE_LOST, "vkWaitForFences");
+        if (Meets(Failure::Lost)) {
+            vk.DeviceWaitIdle(handle);
+            check(VK_ERROR_DEVICE_LOST, "vkWaitForFences");
+        }
+        if (Meets(Failure::LostTogether)) {
+            for (int k = 0; k < 10000; ++k) {
+                {
+                    std::lock_guard<std::mutex> lock(m_queueMutex);
+                    if (slot.company)
+                        break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            vk.DeviceWaitIdle(handle);
+            check(VK_ERROR_DEVICE_LOST, "vkWaitForFences");
+        }
+        const VkResult result = vk.WaitForFences(handle, 1, &slot.fence, VK_TRUE, static_cast<uint64_t>(seconds * 1e9));
+        if (result == VK_TIMEOUT) {
+            std::lock_guard<std::mutex> lock(m_slotMutex);
+            slot.abandoned = true;
+            throw DeviceFailed(std::format("a bake not done in {:.0f} s", seconds));
+        }
+        check(result, "vkWaitForFences");
+        done += now;
+        if (turn.owns_lock() && idle > 0)
+            std::this_thread::sleep_for(std::chrono::nanoseconds(static_cast<int64_t>(idle)));
     }
-    const VkResult result = vk.WaitForFences(handle, 1, &slot.fence, VK_TRUE, static_cast<uint64_t>(seconds * 1e9));
-    if (result == VK_TIMEOUT) {
-        std::lock_guard<std::mutex> lock(m_slotMutex);
-        slot.abandoned = true;
-        throw DeviceFailed(std::format("a bake not done in {:.0f} s", seconds));
-    }
-    check(result, "vkWaitForFences");
     if (!m_coherent) {
         VkMappedMemoryRange range{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
         range.memory = slot.readback.memory;

@@ -6,6 +6,7 @@ namespace patina::gpu {
 
 std::optional<Textures> Bake(const PartInput&, std::string&) { return std::nullopt; }
 void UseDevice(bool) { }
+void SetPace(double, double) { }
 void ReleaseMemory() { }
 void Close() { }
 uint32_t BakesAtOnce() { return 1; }

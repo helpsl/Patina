@@ -68,14 +68,15 @@ enum class Memory { Device, Upload, Readback };
 struct Slot {
     Buffer device, upload, readback;
     VkCommandPool pool = VK_NULL_HANDLE;
-    VkCommandBuffer commands = VK_NULL_HANDLE;
+    std::vector<VkCommandBuffer> commands;   // one for each submission; the last bake had `used` of them
+    uint32_t used = 0;
     VkQueryPool queries = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
     bool busy = false, abandoned = false;
     bool company = false;   // another bake was at work on the device while this one was
 };
 
-constexpr uint32_t kQueries = 128;
+constexpr uint32_t kQueries = 8192;
 
 class Device {
 public:
@@ -90,6 +91,9 @@ public:
     static void ReleaseMemory();
     // Closed, once the bakes at work are done with it; the next bake opens another.
     static void Close();
+    // How long the card is left alone between two submissions, in ns, the bakes' beside each other included; less than 0: a
+    // bake's submissions go all at once. Heeded from the next submission on.
+    static void Idle(double ns);
     // For the tests: forgets the failures so far and the device (if `forget`), and has the next bake meet `what`.
     static void FailNext(Failure what, bool forget);
 
@@ -113,7 +117,7 @@ public:
     void give(Slot& slot);
     // The pipeline of a shader (by what it is: made once, by whoever asks first; only those who need that one wait for it).
     VkPipeline pipeline(const uint32_t* code, size_t words);
-    // One command buffer, begun to its end: throws if it isn't done in `seconds` (the slot is then left as it is).
+    // Its command buffers, begun to their end: throws if one isn't done in `seconds` (the slot is then left as it is).
     void submit(Slot& slot, double seconds);
 
 private:
@@ -133,7 +137,7 @@ private:
     int m_memoryType[3] = {-1, -1, -1};
     bool m_coherent = true;   // the readback memory
     VkPipelineCache m_cache = VK_NULL_HANDLE;
-    std::mutex m_queueMutex, m_slotMutex, m_pipelineMutex;
+    std::mutex m_queueMutex, m_turnMutex, m_slotMutex, m_pipelineMutex;
     std::condition_variable m_slotFree;
     std::vector<std::unique_ptr<Slot>> m_slots;
     std::vector<Slot*> m_atWork;   // submitted and not yet over; with m_failed, under m_queueMutex

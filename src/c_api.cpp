@@ -695,6 +695,7 @@ const char* patina_baked_why(const PatinaBaked* baked) { return baked ? baked->t
 
 uint32_t patina_bakes_at_once(void) { return gpu::BakesAtOnce(); }
 void patina_use_device(int use) { gpu::UseDevice(use != 0); }
+void patina_card_pace(double submissionMs, double idleMs) { gpu::SetPace(submissionMs * 1e6, idleMs * 1e6); }
 void patina_release_memory(void) { gpu::ReleaseMemory(); }
 void patina_shutdown(void) { gpu::Close(); }
 

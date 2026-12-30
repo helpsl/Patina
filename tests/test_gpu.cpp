@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -121,6 +122,27 @@ int main(int argc, char** argv) {
             patina::gpu::DispatchGroups(groups);
         }
         patina::gpu::DispatchGroups(0);
+    }
+    // Nor what the host's pace cuts it into, in however many submissions, with others beside it and the pace changed meanwhile.
+    for (const double submission : {0.05, 1.0}) {
+        for (const std::string& material : {std::string("worn_paint"), std::string("fabric"), std::string("bare_metal")}) {
+            const Baked whole = Bake(smart(material), "", PATINA_SPLIT);
+            patina_card_pace(submission, 0.1);
+            Baked cut[3];
+            {
+                std::vector<std::thread> threads;
+                for (Baked& b : cut)
+                    threads.emplace_back([&] { b = Bake(smart(material), "", PATINA_SPLIT); });
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                patina_card_pace(0, 0);
+                patina_card_pace(submission, 0);
+                for (std::thread& t : threads)
+                    t.join();
+            }
+            patina_card_pace(0, 0);
+            for (const Baked& b : cut)
+                CHECK(b.baked && b.by() == "vulkan" && Same(whole, b));
+        }
     }
 
     // Each failure: told, where only the device will do; else the CPU's bake; and the next part is the device's again.

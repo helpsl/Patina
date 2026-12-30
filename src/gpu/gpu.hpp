@@ -29,6 +29,8 @@ struct PartInput {
 std::optional<Textures> Bake(const PartInput& part, std::string& why);   // (none: `why`, if there is a reason)
 // Whether the device is to be used where PATINA_DEVICE doesn't say (it is, until told).
 void UseDevice(bool use);
+// How long a submission may be and how long the card is left alone after each, in ns (0, 0: a bake is one submission).
+void SetPace(double submission, double idle);
 // The memory kept between bakes given back.
 void ReleaseMemory();
 // The device closed (see patina_shutdown).

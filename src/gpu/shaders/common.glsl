@@ -79,4 +79,5 @@ uint BucketStart(U1 ends, uint b) { return b == 0 ? 0 : ends.v[b - 1]; }
 
 // Texels a dispatch covers: tiles of 8 x 8 from its first row of them.
 #define TEXELS layout(local_size_x = 8, local_size_y = 8) in;
-uvec2 TexelHere() { return uvec2(gl_GlobalInvocationID.x, gl_GlobalInvocationID.y + push.firstGroup * 8); }
+// (its first group's place: how far down, and in the upper 16 bits how far across)
+uvec2 TexelHere() { return gl_GlobalInvocationID.xy + uvec2(push.firstGroup >> 16, push.firstGroup & 0xffffu) * 8; }

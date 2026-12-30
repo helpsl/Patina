@@ -31,6 +31,8 @@ using vec3 = Vec3;
 constexpr double kSeconds = 20;          // a bake that takes longer is given up (one is some hundredths)
 constexpr double kDispatch = 1.5e6;      // ns a dispatch should take at most, so a frame beside it never waits for long
 constexpr double kFirst = 131072;        // items in a dispatch of a stage not yet timed
+constexpr double kCopied = 0.2;          // ns a byte copied between two memories may take
+constexpr double kEmpty = 0.15;          // ns a texel no chart has takes
 constexpr uint32_t kIndirect = 1024;     // dispatches that hang on each condition, at most
 constexpr uint32_t kSlices = 64;         // dispatches of one conditional pass, at most
 enum Condition { Always = -1, Reached, Differs, Placed, kConditions };   // condition.comp's
@@ -55,21 +57,23 @@ static_assert(sizeof(shared::BranchKind) == 14 * 4 && sizeof(shared::FleckKind) 
 // How long each stage takes on this device, from the bakes before: what a dispatch of it may cover.
 class Pace {
 public:
-    double items(const std::string& stage, double first) {
+    // What an item takes, in ns; `first`: how many a dispatch of a stage not yet timed may have.
+    double each(const std::string& stage, double first) {
         std::lock_guard<std::mutex> lock(m_mutex);
         const auto at = m_ns.find(stage);
-        return at == m_ns.end() ? first : kDispatch / at->second;
+        return at == m_ns.end() ? kDispatch / first : at->second;
     }
-    void took(const std::string& stage, double items, double ns) {
+    void took(const std::string& stage, double each) {
         std::lock_guard<std::mutex> lock(m_mutex);
-        const double now = std::max(0.02, ns / items);
+        const double now = std::max(0.02, 1.25 * each);   // (a little in hand)
         const auto [at, added] = m_ns.try_emplace(stage, now);
         if (!added)
-            at->second = now > at->second ? std::min(now, 2 * at->second) : 0.7 * at->second + 0.3 * now;   // (a time may hold a wait for a frame)
+            at->second = std::min(now, 2 * at->second);   // (a time may hold a wait for a frame: longer, never shorter)
     }
     // The groups (or rows of them) of a dispatch.
     uint32_t groups(double most, double least) const { return fixed ? fixed.load() : static_cast<uint32_t>(std::clamp(most, least, 65535.0)); }
     std::atomic<uint32_t> fixed = 0;   // (the tests': whatever the pace)
+    std::atomic<double> submission = 0;   // ns (SetPace; 0: a bake is one)
 
 private:
     std::mutex m_mutex;
@@ -77,11 +81,12 @@ private:
 };
 Pace s_pace;
 
-// The bake written into a command buffer; or (no slot) only how much memory it takes: the same code runs twice.
+// The bake written into command buffers, one for each submission of the host's pace (all in one without); or (no slot) only
+// how much memory it takes: the same code runs twice.
 class Recording {
 public:
     Recording(Device& device, Slot* slot)
-      : g(device), m_slot(slot) { }
+      : g(device), m_slot(slot), m_submission(s_pace.submission), m_dispatch(m_submission > 0 ? std::min(m_submission, kDispatch) : kDispatch) { }
     ~Recording() {
         for (VkAccelerationStructureKHR s : m_structures)
             g.vk.DestroyAccelerationStructureKHR(g.handle, s, nullptr);
@@ -135,48 +140,69 @@ public:
     void begin(uint64_t uploadBytes) {
         if (!g.uploadIsLocal)
             m_uploadCopy = memory(uploadBytes, 256);
-        void* commands;
-        m_indirect = upload(sizeof(VkDispatchIndirectCommand) * kIndirect * kConditions, &commands);
-        m_indirectAt = static_cast<VkDispatchIndirectCommand*>(commands);
+        void* table;
+        m_indirect = upload(sizeof(VkDispatchIndirectCommand) * kIndirect * kConditions, &table);
+        m_indirectAt = static_cast<VkDispatchIndirectCommand*>(table);
         if (dry())
             return;
-        std::memset(commands, 0, sizeof(VkDispatchIndirectCommand) * kIndirect * kConditions);
+        std::memset(table, 0, sizeof(VkDispatchIndirectCommand) * kIndirect * kConditions);
         g.check(g.vk.ResetCommandPool(g.handle, m_slot->pool, 0), "vkResetCommandPool");
-        VkCommandBufferBeginInfo info{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-        info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        g.check(g.vk.BeginCommandBuffer(m_slot->commands, &info), "vkBeginCommandBuffer");
-        g.vk.CmdResetQueryPool(m_slot->commands, m_slot->queries, 0, kQueries);
-        if (!g.uploadIsLocal) {
-            const VkBufferCopy all{0, m_uploadCopy - m_slot->device.address, uploadBytes};
-            g.vk.CmdCopyBuffer(m_slot->commands, m_slot->upload.buffer, m_slot->device.buffer, 1, &all);
-        }
-        barrier();
+        m_slot->used = 0;
+        open();
+        g.vk.CmdResetQueryPool(commands(), m_slot->queries, 0, kQueries);
         stamp();
+        if (!g.uploadIsLocal)
+            copy(m_slot->upload.buffer, 0, m_slot->device.buffer, m_uploadCopy - m_slot->device.address, uploadBytes);
+        barrier();
+        lap("upload");
     }
     void end() {
         if (dry())
             return;
-        for (const Out& o : m_copies) {
-            const VkBufferCopy copy{o.address - m_slot->device.address, o.offset, o.size};
-            g.vk.CmdCopyBuffer(m_slot->commands, m_slot->device.buffer, m_slot->readback.buffer, 1, &copy);
-        }
+        for (const Out& o : m_copies)
+            copy(m_slot->device.buffer, o.address - m_slot->device.address, m_slot->readback.buffer, o.offset, o.size);
         VkMemoryBarrier seen{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_HOST_READ_BIT};
-        g.vk.CmdPipelineBarrier(m_slot->commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &seen, 0, nullptr, 0, nullptr);
-        g.check(g.vk.EndCommandBuffer(m_slot->commands), "vkEndCommandBuffer");
+        g.vk.CmdPipelineBarrier(commands(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &seen, 0, nullptr, 0, nullptr);
+        g.check(g.vk.EndCommandBuffer(commands()), "vkEndCommandBuffer");
     }
+
+    // What comes next takes about so long: into a submission of its own if this one would get longer than the pace allows.
+    // (What is recorded is done in the same order either way: a barrier holds for every submission before it.)
+    // Each stretch of one stage is timed by itself; `items`: of what it is told of next time (0: not told).
+    void about(const std::string& stage, double items, double ns) {
+        if (dry())
+            return;
+        if (m_submission <= 0 || m_filled <= 0 || m_filled + ns <= m_submission) {
+            if (m_stretch > 0 && (stage != m_stage || m_stretch + ns > m_dispatch))
+                stamp();
+        } else {
+            stamp();
+            g.check(g.vk.EndCommandBuffer(commands()), "vkEndCommandBuffer");
+            open();
+            if (m_stamps < kQueries)
+                m_opens.push_back(m_stamps);
+            stamp();
+        }
+        m_filled += ns, m_stretch += ns, m_items += items;
+        m_stage = stage;
+    }
+    // A step that can't be split and whose time isn't known: a submission of its own.
+    void whole() { about("", 0, std::max(m_submission, kDispatch)); }
 
     // Everything recorded so far is done before what comes next.
     void barrier() {
         if (dry())
             return;
         VkMemoryBarrier all{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT};
-        g.vk.CmdPipelineBarrier(m_slot->commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &all, 0, nullptr, 0, nullptr);
+        g.vk.CmdPipelineBarrier(commands(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &all, 0, nullptr, 0, nullptr);
     }
     // The stage recorded is over: its time is kept under the name.
     void lap(const std::string& name) {
+        if (dry())
+            return;
+        if (m_stamps < kQueries)
+            m_laps.push_back({name, m_stamps});
         stamp();
-        if (!dry() && m_stamps <= kQueries)
-            m_laps.push_back(name);
     }
 
     // One dispatch over groups.
@@ -184,47 +210,84 @@ public:
         if (dry())
             return;
         bind(shader, push);
-        g.vk.CmdDispatch(m_slot->commands, x, y, 1);
+        g.vk.CmdDispatch(commands(), x, y, 1);
     }
     // Over `count` items, 64 (or `local`) a group, in dispatches of what the stage's pace allows.
     void items(const std::string& stage, const Spirv& shader, Push push, uint64_t count, uint32_t local = 64) {
         if (dry() || !count)
             return;
-        const double most = s_pace.items(stage, kFirst);
+        const double each = s_pace.each(stage, kFirst);
         const uint32_t groups = static_cast<uint32_t>((count + local - 1) / local);
-        const uint32_t atOnce = s_pace.groups(most / local, 16);
+        const uint32_t atOnce = s_pace.groups(m_dispatch / each / local, 16);
         for (uint32_t from = 0; from < groups; from += atOnce) {
             push.firstGroup = from;
-            run(shader, push, std::min(atOnce, groups - from));
+            const uint32_t x = std::min(atOnce, groups - from);
+            about(stage, double(local) * x, each * local * x);
+            run(shader, push, x);
         }
-        m_work.push_back({stage, m_stamps, double(count), (groups + atOnce - 1) / atOnce});
+        m_dispatches[m_laps.size()] += (groups + atOnce - 1) / atOnce;
     }
-    // Over w x h texels, in rows of 8 x 8 groups.
+    // Which texels of the atlas a chart may have: the others take next to no time, and are most of some rows.
+    void covers(const Atlas& atlas) {
+        m_across = (atlas.width + 7) / 8, m_down = (atlas.height + 7) / 8, m_width = atlas.width, m_height = atlas.height;
+        m_covered.assign(size_t(m_across + 1) * m_down, 0);   // (before each group of its row)
+        for (const Atlas::Chart& c : atlas.charts)
+            for (int y = c.y0 / 8; y < std::min<int>((c.y1 + 7) / 8, m_down); ++y)
+                for (int x = c.x0 / 8; x < std::min<int>((c.x1 + 7) / 8, m_across); ++x)
+                    m_covered[size_t(y) * (m_across + 1) + x + 1] = 64;
+        for (uint32_t y = 0; y < m_down; ++y)
+            for (uint32_t x = 0; x < m_across; ++x)
+                m_covered[size_t(y) * (m_across + 1) + x + 1] += m_covered[size_t(y) * (m_across + 1) + x];
+    }
+    // Over w x h texels, in rows of 8 x 8 groups, or parts of a row.
     void texels(const std::string& stage, const Spirv& shader, Push push, uint32_t w, uint32_t h, Condition when = Always, double first = kFirst) {
         if (dry() || !w || !h)
             return;
-        const uint32_t x = (w + 7) / 8, rows = (h + 7) / 8;
-        uint32_t atOnce = s_pace.groups(s_pace.items(stage, first) / (x * 64.0), 1);
-        if (when != Always)
-            atOnce = std::max(atOnce, (rows + kSlices - 1) / kSlices);
-        for (uint32_t from = 0; from < rows; from += atOnce) {
-            push.firstGroup = from;
-            const uint32_t y = std::min(atOnce, rows - from);
-            if (when == Always) {
-                run(shader, push, x, y);
-                continue;
+        const uint32_t across = (w + 7) / 8, rows = (h + 7) / 8;
+        const double each = s_pace.each(stage, first);
+        const bool whole = w == m_width && h == m_height;
+        const auto covered = [&](uint32_t y, uint32_t x0, uint32_t x1) {
+            return whole ? double(m_covered[size_t(y) * (m_across + 1) + x1] - m_covered[size_t(y) * (m_across + 1) + x0]) : 64.0 * (x1 - x0);
+        };
+        const auto time = [&](double items, double groups) { return items * each + groups * 64 * kEmpty; };
+        const uint32_t least = when == Always ? 1 : (rows + kSlices - 1) / kSlices;
+        for (uint32_t from = 0; from < rows;) {
+            uint32_t y = 0, x = across;
+            double items = 0;
+            while (from + y < rows) {
+                const double row = covered(from + y, 0, across);
+                if (s_pace.fixed ? y == s_pace.fixed : y >= least && time(items + row, double(across) * (y + 1)) > m_dispatch)
+                    break;
+                items += row, ++y;
             }
-            if (m_counts[when] == kIndirect)
-                throw GpuError("too many dispatches");
-            const uint32_t at = when * kIndirect + m_counts[when]++;
-            m_indirectAt[at] = {x, y, 1};
-            bind(shader, push);
-            const uint64_t buffer = g.uploadIsLocal ? m_slot->upload.address : m_slot->device.address;
-            g.vk.CmdDispatchIndirect(m_slot->commands, g.uploadIsLocal ? m_slot->upload.buffer : m_slot->device.buffer,
-                                     m_indirect - buffer + at * sizeof(VkDispatchIndirectCommand));
+            if (when != Always) {
+                if (m_counts[when] == kIndirect)
+                    throw GpuError("too many dispatches");
+                push.firstGroup = from;
+                about("", 0, time(items, double(across) * y));
+                const uint32_t at = when * kIndirect + m_counts[when]++;
+                m_indirectAt[at] = {across, y, 1};
+                bind(shader, push);
+                const uint64_t buffer = g.uploadIsLocal ? m_slot->upload.address : m_slot->device.address;
+                g.vk.CmdDispatchIndirect(commands(), g.uploadIsLocal ? m_slot->upload.buffer : m_slot->device.buffer,
+                                         m_indirect - buffer + at * sizeof(VkDispatchIndirectCommand));
+                ++m_dispatches[m_laps.size()];
+            } else
+                for (uint32_t at = 0; at < across; at += x) {
+                    x = across - at;
+                    if (y == 1 && !s_pace.fixed && time(items, across) > m_dispatch) {   // (a row that is too much by itself)
+                        x = 1;
+                        while (at + x < across && time(covered(from, at, at + x + 1), x + 1) <= m_dispatch)
+                            ++x;
+                    }
+                    const double part = x == across ? items : covered(from, at, at + x);
+                    push.firstGroup = at << 16 | from;
+                    about(stage, part, time(part, double(x) * y));
+                    run(shader, push, x, y);
+                    ++m_dispatches[m_laps.size()];
+                }
+            from += y;
         }
-        if (when == Always)
-            m_work.push_back({stage, m_stamps, double(w) * h, (rows + atOnce - 1) / atOnce});
     }
     uint64_t indirect(Condition when) const { return m_indirect + when * kIndirect * sizeof(VkDispatchIndirectCommand); }
 
@@ -247,7 +310,7 @@ public:
         *reference = g.vk.GetAccelerationStructureDeviceAddressKHR(g.handle, &where);
         return out;
     }
-    VkCommandBuffer commands() const { return m_slot->commands; }
+    VkCommandBuffer commands() const { return m_slot->commands[m_slot->used - 1]; }
     const uint8_t* read(const Out& o) const { return m_slot->readback.mapped + o.offset; }
 
     // Once it is done: how long each stage took, for the next bake's dispatches and PATINA_STAGE_TIMES.
@@ -256,64 +319,116 @@ public:
         std::vector<uint64_t> at(count);
         if (count < 2 || g.vk.GetQueryPoolResults(g.handle, m_slot->queries, 0, count, count * 8, at.data(), 8, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
             return;
-        std::map<uint32_t, std::vector<const Work*>> of;
-        for (const Work& w : m_work)
-            of[w.lap].push_back(&w);
-        for (const auto& [lap, works] : of) {
-            if (lap == 0 || lap >= count)
+        const auto ns = [&](uint32_t from, uint32_t to) { return double(at[to] - at[from]) * g.nsPerTick; };
+        // A stage's items each took what they did in the middle one of its stretches: another program's turn on the card,
+        // which a stretch's time holds too, is only in some of them.
+        std::map<std::string, std::vector<std::pair<double, double>>> stretches;
+        for (const Stretch& s : m_stretches)
+            if (s.from + 1 < count)
+                stretches[s.stage].push_back({ns(s.from, s.from + 1) / s.items, s.items});
+        for (auto& [stage, each] : stretches) {
+            double all = 0, before = 0;
+            for (const auto& [time, items] : each)
+                all += items;
+            if (all <= 20000)
                 continue;
-            // (several stages in one lap: their share is not known; each its worst)
-            const double ns = double(at[lap] - at[lap - 1]) * g.nsPerTick;
-            std::map<std::string, double> items;
-            for (const Work* w : works)
-                items[w->stage] += w->items;
-            for (const auto& [stage, n] : items)
-                if (n > 20000)
-                    s_pace.took(stage, n, ns);
+            std::sort(each.begin(), each.end());
+            for (const auto& [time, items] : each)
+                if ((before += items) >= all / 2) {
+                    s_pace.took(stage, time);
+                    break;
+                }
         }
-        if (print)
-            for (uint32_t k = 1; k < count && k <= m_laps.size(); ++k) {
-                uint32_t dispatches = 0;
-                if (const auto works = of.find(k); works != of.end())
-                    for (const Work* w : works->second)
-                        dispatches += w->dispatches;
-                std::fprintf(stderr, "patina stage %s gpu.%s (%u dispatches) %.2f\n", part, m_laps[k - 1].c_str(),
-                             dispatches, double(at[k] - at[k - 1]) * g.nsPerTick * 1e-6);
+        if (print) {
+            const std::set<uint32_t> opens(m_opens.begin(), m_opens.end());   // (between two submissions the card was somebody else's)
+            std::vector<double> took;
+            double all = 0;
+            uint32_t from = 0;
+            for (uint32_t k = 1; k <= count; ++k)
+                if (k == count || opens.contains(k)) {
+                    took.push_back(ns(from, k - 1) * 1e-6), all += took.back(), from = k;
+                }
+            std::sort(took.begin(), took.end());
+            std::fprintf(stderr, "patina submissions %s %u: %.2f, half to %.2f, 9 of 10 to %.2f, longest %.2f\n", part, m_slot->used, all,
+                         took[took.size() / 2], took[took.size() * 9 / 10], took.back());
+            for (uint32_t k = 1, lap = 0; lap < m_laps.size(); ++lap) {
+                double took = 0;
+                for (; k <= m_laps[lap].second && k < count; ++k)
+                    took += opens.contains(k) ? 0 : ns(k - 1, k);
+                std::fprintf(stderr, "patina stage %s gpu.%s (%u dispatches) %.2f\n", part, m_laps[lap].first.c_str(), m_dispatches[lap], took * 1e-6);
             }
+        }
     }
 
 private:
     static constexpr uint64_t kNowhere = 1ull << 20;   // (an address for the dry run: not 0)
-    struct Work {
+    // Dispatches of one stage, from one stamp to the next.
+    struct Stretch {
         std::string stage;
-        uint32_t lap;
         double items;
-        uint32_t dispatches;
+        uint32_t from;
     };
+    // The next command buffer: nothing is bound in it yet.
+    void open() {
+        if (m_slot->used == m_slot->commands.size()) {
+            VkCommandBufferAllocateInfo more{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+            more.commandPool = m_slot->pool;
+            more.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+            more.commandBufferCount = 1;
+            VkCommandBuffer made = VK_NULL_HANDLE;
+            g.check(g.vk.AllocateCommandBuffers(g.handle, &more, &made), "vkAllocateCommandBuffers");
+            m_slot->commands.push_back(made);
+        }
+        ++m_slot->used;
+        VkCommandBufferBeginInfo info{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        g.check(g.vk.BeginCommandBuffer(commands(), &info), "vkBeginCommandBuffer");
+        m_bound = VK_NULL_HANDLE;
+        m_filled = 0;
+    }
+    void copy(VkBuffer from, uint64_t fromAt, VkBuffer to, uint64_t toAt, uint64_t bytes) {
+        const uint64_t atOnce = m_submission > 0 ? std::max<uint64_t>(1 << 16, static_cast<uint64_t>(m_submission / kCopied) / 16 * 16) : bytes;
+        for (uint64_t at = 0; at < bytes; at += atOnce) {
+            const VkBufferCopy piece{fromAt + at, toAt + at, std::min(atOnce, bytes - at)};
+            about("", 0, double(piece.size) * kCopied);
+            g.vk.CmdCopyBuffer(commands(), from, to, 1, &piece);
+        }
+    }
     void bind(const Spirv& shader, const Push& push) {
         VkPipeline& pipeline = m_pipelines[shader.code];
         if (!pipeline)
             pipeline = g.pipeline(shader.code, shader.words);
         if (pipeline != m_bound)
-            g.vk.CmdBindPipeline(m_slot->commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline), m_bound = pipeline;
-        g.vk.CmdPushConstants(m_slot->commands, g.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof push, &push);
+            g.vk.CmdBindPipeline(commands(), VK_PIPELINE_BIND_POINT_COMPUTE, pipeline), m_bound = pipeline;
+        g.vk.CmdPushConstants(commands(), g.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof push, &push);
     }
     void stamp() {
+        barrier();   // (without it a card may write the time before what comes ahead of it is done)
         if (!dry() && m_stamps < kQueries)
-            g.vk.CmdWriteTimestamp(m_slot->commands, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_slot->queries, m_stamps);
+            g.vk.CmdWriteTimestamp(commands(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_slot->queries, m_stamps);
+        if (m_items > 0)
+            m_stretches.push_back({m_stage, m_items, m_stamps - 1});
+        m_stretch = m_items = 0;
         ++m_stamps;
     }
 
     Device& g;
     Slot* m_slot;
+    double m_submission, m_dispatch, m_filled = 0;   // ns: a submission's and a dispatch's most, and what the open one has
     uint64_t m_top = 0, m_uploadCopy = 0, m_indirect = 0;
     VkDispatchIndirectCommand* m_indirectAt = nullptr;
     uint32_t m_counts[kConditions] = {}, m_stamps = 0;
     VkPipeline m_bound = VK_NULL_HANDLE;
     std::map<const uint32_t*, VkPipeline> m_pipelines;
     std::vector<Out> m_copies;
-    std::vector<std::string> m_laps;
-    std::vector<Work> m_work;
+    std::vector<std::pair<std::string, uint32_t>> m_laps;   // each with the stamp at its end
+    uint32_t m_across = 0, m_down = 0, m_width = 0, m_height = 0;   // the atlas, in groups and in texels
+    std::vector<uint32_t> m_covered;
+    std::vector<uint32_t> m_opens;   // the stamps that begin a submission
+    std::map<size_t, uint32_t> m_dispatches;   // of each lap
+    std::vector<Stretch> m_stretches;
+    std::string m_stage;   // the open stretch's, with its time and items so far
+    double m_stretch = 0, m_items = 0;
     std::vector<VkAccelerationStructureKHR> m_structures;
 };
 
@@ -739,6 +854,7 @@ private:
         if (r.dry())
             *reference = at;
         else {
+            r.whole();
             info.dstAccelerationStructure = r.structure(at, sizes.accelerationStructureSize, type, reference);
             const VkAccelerationStructureBuildRangeInfoKHR range{count, 0, 0, 0};
             const VkAccelerationStructureBuildRangeInfoKHR* ranges = &range;
@@ -1046,6 +1162,7 @@ Textures BakeWith(const std::shared_ptr<Device>& device, const PartInput& in) {
     } held{g, g.take(device0, upload0, readback0)};
     timer.lap("gpu:memory");
     Recording r(g, &held.slot);
+    r.covers(in.atlas);
     const Outputs out = Recorder(r, g, in, pre).record(upload0);
     timer.lap("gpu:record");
     g.submit(held.slot, kSeconds);
@@ -1224,6 +1341,10 @@ uint32_t BakesAtOnce() {
 }
 
 uint64_t BakesDone() { return s_done; }
+void SetPace(double submission, double idle) {
+    s_pace.submission = submission > 0 ? submission : 0;
+    Device::Idle(submission > 0 ? std::max(0.0, idle) : -1);
+}
 void DispatchGroups(uint32_t groups) { s_pace.fixed = groups; }
 void FailNext(Failure what, bool forget) {
     if (forget) {
