@@ -150,34 +150,51 @@ void Device::check(VkResult result, const char* what) const {
 }
 
 void Device::create() {
+    createInstance();
+    const char* priorityExtension = chooseCard();
+    openCard(priorityExtension);
+    chooseMemory();
+
+    VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, kPushSize};
+    VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    layoutInfo.pushConstantRangeCount = 1;
+    layoutInfo.pPushConstantRanges = &push;
+    check(vk.CreatePipelineLayout(handle, &layoutInfo, nullptr, &layout), "vkCreatePipelineLayout");
+    VkPipelineCacheCreateInfo cache{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+    check(vk.CreatePipelineCache(handle, &cache, nullptr, &m_cache), "vkCreatePipelineCache");
+}
+
+void Device::createInstance() {
     m_loader = OpenLoader();
     if (!m_loader || Meets(Failure::NoDevice))
         throw GpuError("no Vulkan loader");
     const auto instanceProc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(Symbol(m_loader, "vkGetInstanceProcAddr"));
-    const auto createInstance = instanceProc ? reinterpret_cast<PFN_vkCreateInstance>(instanceProc(nullptr, "vkCreateInstance")) : nullptr;
-    if (!createInstance)
+    const auto create = instanceProc ? reinterpret_cast<PFN_vkCreateInstance>(instanceProc(nullptr, "vkCreateInstance")) : nullptr;
+    if (!create)
         throw GpuError("no Vulkan loader");
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = app.pEngineName = "Patina";
     app.apiVersion = VK_API_VERSION_1_2;
     VkInstanceCreateInfo instance{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     instance.pApplicationInfo = &app;
-    check(createInstance(&instance, nullptr, &m_instance), "vkCreateInstance");
+    check(create(&instance, nullptr, &m_instance), "vkCreateInstance");
 #define X(name)                                                                                    \
     vk.name = reinterpret_cast<PFN_vk##name>(instanceProc(m_instance, "vk" #name));                \
     if (!vk.name)                                                                                  \
         throw GpuError("no vk" #name);
     PATINA_VK_INSTANCE(X)
 #undef X
+}
 
-    // The first of the best kind that has all it takes: a card of its own, else one in the processor; never a
-    // software one (the CPU's own path is faster).
+// The first of the best kind that has all it takes: a card of its own, else one in the processor; never a software one (the
+// CPU's own path is faster). The extension by which its queues have a priority, if there is one.
+const char* Device::chooseCard() {
     uint32_t count = 0;
     vk.EnumeratePhysicalDevices(m_instance, &count, nullptr);
     std::vector<VkPhysicalDevice> found(count);
     vk.EnumeratePhysicalDevices(m_instance, &count, found.data());
     int best = 0;
-    bool hasPriorityKhr = false, hasPriorityExt = false;
+    const char* priorityExtension = nullptr;
     for (VkPhysicalDevice candidate : found) {
         VkPhysicalDeviceAccelerationStructurePropertiesKHR structures{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
         VkPhysicalDeviceMaintenance3Properties limits{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_3_PROPERTIES};
@@ -231,23 +248,25 @@ void Device::create() {
             vk.GetPhysicalDeviceProperties2(candidate, &properties);
             scratchAlignment = std::max(256u, structures.minAccelerationStructureScratchOffsetAlignment);
         }
-        hasPriorityKhr = has("VK_KHR_global_priority");
-        hasPriorityExt = has("VK_EXT_global_priority");
+        priorityExtension = has("VK_KHR_global_priority") ? "VK_KHR_global_priority" : has("VK_EXT_global_priority") ? "VK_EXT_global_priority" : nullptr;
     }
     if (!best)
         throw GpuError("no Vulkan device with what the bakes need (64-bit integers, buffer addresses)");
+    return priorityExtension;
+}
 
+void Device::openCard(const char* priorityExtension) {
     // Its queue behind everything else's, where that can be asked for: the game's frame comes first.
     const float priority = 0;
     VkDeviceQueueGlobalPriorityCreateInfoKHR low{VK_STRUCTURE_TYPE_DEVICE_QUEUE_GLOBAL_PRIORITY_CREATE_INFO_KHR};
     low.globalPriority = VK_QUEUE_GLOBAL_PRIORITY_LOW_KHR;
-    VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, hasPriorityKhr || hasPriorityExt ? &low : nullptr};
+    VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, priorityExtension ? &low : nullptr};
     queue.queueFamilyIndex = m_family;
     queue.queueCount = 1;
     queue.pQueuePriorities = &priority;
     std::vector<const char*> extensions;
-    if (hasPriorityKhr || hasPriorityExt)
-        extensions.push_back(hasPriorityKhr ? "VK_KHR_global_priority" : "VK_EXT_global_priority");
+    if (priorityExtension)
+        extensions.push_back(priorityExtension);
     if (rays)
         extensions.insert(extensions.end(), {"VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_deferred_host_operations"});
     VkPhysicalDeviceRayQueryFeaturesKHR query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
@@ -280,9 +299,11 @@ void Device::create() {
     }
 #undef X
     vk.GetDeviceQueue(handle, m_family, 0, &m_queue);
+}
 
-    // The memory for each use: the device's own; what the CPU writes (the device's own too, if there is such); what
-    // it reads back (cached, or reading it takes longer than the bake).
+// The memory for each use: the device's own; what the CPU writes (the device's own too, if there is such); what it reads
+// back (cached, or reading it takes longer than the bake).
+void Device::chooseMemory() {
     vk.GetPhysicalDeviceMemoryProperties(m_physical, &m_memory);
     const auto pick = [&](VkMemoryPropertyFlags need, VkMemoryPropertyFlags like) {
         for (const VkMemoryPropertyFlags want : {need | like, need})
@@ -306,14 +327,6 @@ void Device::create() {
     const uint64_t heap = m_memory.memoryHeaps[m_memory.memoryTypes[m_memoryType[0]].heapIndex].size;
     budget = std::min(kBudget, heap / 4);
     largestBuffer = std::min(largestBuffer, heap / 3);
-
-    VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, kPushSize};
-    VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    layoutInfo.pushConstantRangeCount = 1;
-    layoutInfo.pPushConstantRanges = &push;
-    check(vk.CreatePipelineLayout(handle, &layoutInfo, nullptr, &layout), "vkCreatePipelineLayout");
-    VkPipelineCacheCreateInfo cache{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
-    check(vk.CreatePipelineCache(handle, &cache, nullptr, &m_cache), "vkCreatePipelineCache");
 }
 
 void Device::destroy() {

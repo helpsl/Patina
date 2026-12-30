@@ -122,6 +122,10 @@ public:
 
 private:
     void create();
+    void createInstance();
+    const char* chooseCard();
+    void openCard(const char* priorityExtension);
+    void chooseMemory();
     void wait(Slot& slot, double seconds);
     void destroy();
     void allocate(Buffer& b, uint64_t size, Memory kind);
