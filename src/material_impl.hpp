@@ -9,9 +9,15 @@
 #include "expr.hpp"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace patina {
+
+namespace detail {
+// What the second map of a stage that draws two is called, after the stage's name (null: it draws one).
+inline const char* SecondMap(std::string_view type) { return type == "flow" ? "Deposit" : type == "branches" ? "Cover" : nullptr; }
+} // namespace detail
 
 struct Material::Impl {
     std::string name;

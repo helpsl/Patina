@@ -181,8 +181,8 @@ Material::Impl Build(const json::Value& given) {
             } else
                 Fail(at, "a stage that draws a map expected");
             names.maps.push_back(gen.name);
-            if (gen.type == "flow")
-                names.maps.push_back(gen.name + "Deposit"); // the bake adds it next
+            if (const char* second = detail::SecondMap(gen.type))
+                names.maps.push_back(gen.name + second); // the bake adds it next
             m.generators.push_back(std::move(gen));
         }
     }

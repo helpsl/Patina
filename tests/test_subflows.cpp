@@ -127,13 +127,13 @@ int main() {
     CHECK(inNone == 0 && inHalf > 100 && inAll > inHalf && lost == 0);
     // Less where it is warmer, or dry; none forks where there is no imperfection and they rule.
     const auto covered = [&](const char* inputs) {
-        const Baked baked = BakeOf(R"({"name": "f", "stages": [{"type": "dendrites", "name": "it", "specks": 0, "many": 1, "from": "smooth(0.012, 0, position.x) * 1")" + std::string(inputs) +
+        const Baked baked = BakeOf(R"({"name": "f", "stages": [{"type": "dendrites", "name": "it", "specks": 0, "haze": 0, "rim": 0, "many": 1, "from": "smooth(0.012, 0, position.x) * 1")" + std::string(inputs) +
                                    R"(}, {"type": "layer", "albedo": "1 * vec(0.5, 0.5, 0.5) * 1", "roughness": 0.5, "metalness": "1 * it"}]})");
         const PatinaImage image = baked.image(PATINA_PBR);
         CHECK(image.rgba);
         size_t many = 0;
         for (size_t i = 0; image.rgba && i < size_t(image.width) * image.height; ++i)
-            many += image.rgba[4 * i + 2] > 0;
+            many += image.rgba[4 * i + 2];
         return many;
     };
     const size_t cold = covered(""), cool = covered(R"(, "cold": 0.4)"), warm = covered(R"(, "cold": 0)"), parched = covered(R"(, "wet": 0)");

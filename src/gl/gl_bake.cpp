@@ -94,7 +94,7 @@ public:
         g.DeleteFramebuffers(1, &m_framebuffer);
         for (const unsigned t : m_textures)
             g.DeleteTextures(1, &t);
-        g.Disable(SCISSOR_TEST), g.Disable(DEPTH_TEST);
+        g.Disable(SCISSOR_TEST), g.Disable(DEPTH_TEST), g.Disable(BLEND);
         g.UseProgram(0), g.BindVertexArray(0);
     }
 
@@ -119,6 +119,7 @@ private:
         switch (internal) {
         case RG32F: return {RG, FLOAT};
         case R32F: return {RED, FLOAT};
+        case R16F: return {RED, HALF_FLOAT};
         case RGB32F: return {RGB, FLOAT};
         case R8: return {RED, UNSIGNED_BYTE};
         case R8UI: return {RED_INTEGER, UNSIGNED_BYTE};
@@ -303,6 +304,7 @@ private:
             g.TexSubImage3D(TEXTURE_2D_ARRAY, 0, 0, 0, layer, W, H, 1, RED, FLOAT, values->data());
     }
     // What was just drawn (its image `from`), as a map.
+    bool kept(int map, bool neutral) const { return m_layers[2 * map + neutral] >= 0; }   // (a later stage reads it)
     void keep(int map, bool neutral, unsigned from = 0) {
         const int layer = m_layers[2 * map + neutral];
         if (layer < 0)
@@ -501,6 +503,13 @@ private:
         // (32 bits for how early, and its depth: held against others' to the last bit, as on the processor)
         Texture reached = image(R32F, W, H), reachedDepth = image(DEPTH_COMPONENT32F, W, H);
         clearTo(reached, reachedDepth);
+        Texture covers;
+        if (kept(s.map + 1, neutral)) {
+            covers = image(R16F, W, H);
+            const float none[4] = {0, 0, 0, 0};
+            into({covers});
+            g.ClearBufferfv(COLOR, 0, none);
+        }
         if (many) {
             Texture which = list(RGB32UI, std::move(strokes)), lines = image(R32F, W, H), linesDepth = image(DEPTH_COMPONENT32F, W, H);
             Strokes listed{image(RGBA32F, which.w, which.h), image(RGBA32F, which.w, which.h), image(RGBA32UI, which.w, which.h)};
@@ -521,10 +530,6 @@ private:
                 set("tSpeeds", speeds.id ? speeds : m_charts), set("uSpeeds", speeds.id != 0);
             };
             listBranches(s, neutral, all, kind, which, many, listed, surface);
-            float scale = 0;
-            for (const Atlas::Chart& c : in.atlas.charts)
-                scale = std::max(scale, c.scale);
-            const int lanes = std::min(24, static_cast<int>(0.5f * std::max(1.0f, kind.width / in.surface.texel * scale) + 1.5f));
             // Their nodes, of so many strokes at a time.
             const auto nodesOf = [&](const BranchRun& run) {   // (steps are 1.5 texels or fewer apart: strokes.steps)
                 return std::min<uint32_t>(shared::kMostLegs, uint32_t(float(run.steps) / (1.5f + 3 * kind.jagged) * 0.25f) + 2) + 1;
@@ -557,9 +562,10 @@ private:
             const auto told = [&](const BranchRun& part) {
                 set(listed, kind), set("tNodes", nodes), set("uStride", nodesOf(part)), set("uFirst", part.first);
             };
-            const auto points = [&](const BranchRun& part, int across) {
+            // (the earliest over a texel is kept)
+            const auto earliest = [&](unsigned what, int vertices, const BranchRun& part) {
                 g.Enable(DEPTH_TEST), g.DepthFunc(GREATER);
-                g.DrawArraysInstanced(POINTS, 0, (part.steps + 1) * across, static_cast<int>(part.count));
+                g.DrawArraysInstanced(what, 0, vertices, static_cast<int>(part.count));
                 g.Disable(DEPTH_TEST);
             };
             for (int level = 0; level < 3; ++level) {
@@ -577,7 +583,7 @@ private:
                     use(g.program("", texts({{"gl/branch_line.vert"}}), {{"gl/scratches.frag"}}));
                     told(part), set("tSteps", free);
                     into({lines}, &linesDepth);
-                    points(part, 1);
+                    earliest(POINTS, part.steps + 1, part);
                 });
                 each([&](const BranchRun& part) {
                     use("", {{"branch_kind.glsl"}, {"branch.glsl"}, {"gl/branch_nodes.glsl"}, {"branch_path.glsl"}, {"gl/taken.glsl"}, {"branch_walk.glsl"}, {"gl/branch_list.glsl"}, {"gl/branch_stops.frag"}});
@@ -586,17 +592,37 @@ private:
                     rowsOf(part);
                 });
                 each([&](const BranchRun& part) {
-                    use(g.program("", texts({{"gl/branch_wide.vert"}}), {{"gl/scratches.frag"}}));
-                    told(part), set("tSteps", steps), set("uLanes", lanes), set("uWidth", kind.width);
+                    const auto pieces = [&](const char* defines) {
+                        use(g.program(defines, texts({{"gl/branch_piece.vert"}}), texts({{"gl/branch_piece.frag"}})));
+                        told(part), set("tSteps", steps), set("uWidth", kind.width);
+                    };
+                    const int vertices = 6 * (part.steps + 1);
+                    pieces("");
                     into({reached}, &reachedDepth);
-                    points(part, 2 * lanes + 1);
+                    earliest(TRIANGLES, vertices, part);
+                    if (!covers.id)
+                        return;
+                    pieces("#define COVERS\n");
+                    into({covers});
+                    g.Enable(BLEND), g.BlendFunc(ONE, ONE);
+                    g.DrawArraysInstanced(TRIANGLES, 0, vertices, static_cast<int>(part.count));
+                    g.Disable(BLEND);
                 });
             }
             for (Texture* t : {&which, &lines, &linesDepth, &listed.from, &listed.rest, &listed.whole, &free, &steps, &nodes, &flaws, &speeds})
                 drop(*t);
-            into({reached});
         }
+        into({reached});
         keep(s.map, neutral);
+        if (covers.id) {
+            Texture map = image(R32F, W, H);
+            use("", {{"gl/branch_covered.frag"}});
+            set("tSum", covers);
+            into({map});
+            coverAll(map);
+            keep(s.map + 1, neutral);
+            drop(map), drop(covers);
+        }
         drop(reached), drop(reachedDepth);
     }
     // The branches' strokes, worked out (gl/branch_list.glsl).

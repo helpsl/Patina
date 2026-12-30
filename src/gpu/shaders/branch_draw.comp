@@ -1,8 +1,8 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "branch_here.glsl"
-// Each stroke's steps, as wide as it is: the earliest over a texel kept.
-#include "branch_wide.glsl"
+// Each stroke's steps, as wide as it is: the earliest over a texel kept, and how much of it they cover added up.
+#include "branch_piece.glsl"
 void main() {
     const uint n = push.by.first + Number();
     if (Number() >= push.by.count || U1(push.by.steps).v[n] == 0)
@@ -10,11 +10,23 @@ void main() {
     const BranchKind kind = Kind();
     const Branch k = BranchOf(n % push.by.trees, int(n / push.by.trees), push.by.stream, kind);
     Trace(k, kind.follow, kMostLegs);
-    const int drawn = int(U1(push.by.steps).v[n]), lanes = BranchLanes(k, kind.width);
-    for (int i = 0; i < drawn; ++i)
-        for (int lane = -lanes; lane <= lanes; ++lane) {
-            const Reached r = BranchAt(k, i, lane, drawn, kind.width);
-            if (r.at >= 0)
-                atomicMax(U1(push.by.reached).v[r.at], floatBitsToUint(r.early));
-        }
+    const int drawn = int(U1(push.by.steps).v[n]);
+    const float end = Div(float(drawn), float(k.steps));
+    Piece p;
+    p.to = SidesAt(k, 0, end, kind.width);
+    for (int i = 0; i < drawn; ++i) {
+        p.from = p.to;
+        p.to = SidesAt(k, Div(float(i + 1), float(k.steps)), end, kind.width);
+        const uint early = floatBitsToUint(max(0.02f, EarlyAt(k, i)));
+        const int right = PieceTo(p.from.ax, p.from.bx, p.to.ax, p.to.bx, P.width), bottom = PieceTo(p.from.ay, p.from.by, p.to.ay, p.to.by, P.height2);
+        for (int y = PieceFrom(p.from.ay, p.from.by, p.to.ay, p.to.by); y <= bottom; ++y)
+            for (int x = PieceFrom(p.from.ax, p.from.bx, p.to.ax, p.to.bx); x <= right; ++x) {
+                const uint at = uint(y) * P.width + uint(x);
+                const uint covers = ChartOf(at) == k.face ? CoverOf(p, x, y) : 0;
+                if (covers == 0)
+                    continue;
+                atomicMax(U1(push.by.reached).v[at], early);
+                atomicAdd(U1(push.by.covers).v[at], covers);
+            }
+    }
 }

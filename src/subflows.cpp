@@ -167,8 +167,8 @@ std::shared_ptr<const Definition> Read(const std::string& name, const std::strin
                     maps.insert(inner->called(i, own));
         } else if (type != "value") {
             maps.insert(own);
-            if (type == "flow")
-                maps.insert(own + "Deposit");
+            if (const char* second = detail::SecondMap(type))
+                maps.insert(own + second);
         }
     }
     for (Definition::Output& o : d->outputs)
@@ -399,8 +399,8 @@ private:
                         names.once.erase(as);
                 };
                 call(n);
-                if (std::holds_alternative<stage::Flow>(s.does))
-                    call(n + "Deposit");
+                if (const char* second = detail::SecondMap(s.type()))
+                    call(n + second);
             }
         }
         m_out.stages.push_back(std::move(s));

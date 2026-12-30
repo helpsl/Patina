@@ -40,9 +40,9 @@ struct BranchRun {
 };
 std::vector<BranchRun> BranchList(const SurfaceMaps& surface, const Atlas& atlas, const BranchOptions& o, const BranchSet& set, std::vector<std::array<uint32_t, 3>>& list);
 // Stems that start where `source` (0..1, per texel) says and branch, each on its own face: how early each texel is reached,
-// 1 at a start to 0 at an end, 0 where none goes.
+// 1 at a start to 0 at an end, 0 where none goes; and how often it is covered, 0 to 2: lines finer than a texel by their share.
 void DrawBranches(const SurfaceMaps& surface, const Atlas& atlas, const Expr& source, ExprContext context, const BranchOptions& o,
-                  std::vector<float>& out);
+                  std::vector<float>& out, std::vector<float>& cover);
 
 // The rays an exposure looks along: evenly over a cone round `direction` (scene space), or, aroundNormal, over a
 // hemisphere round z, to be turned to each texel's normal.

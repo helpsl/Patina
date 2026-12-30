@@ -21,7 +21,7 @@ struct Branches : TexelHooks {
 #include "gpu/shaders/branch_path.glsl"
 #include "gpu/shaders/branch_tree.glsl"
 #include "gpu/shaders/branch_walk.glsl"
-#include "gpu/shaders/branch_wide.glsl"
+#include "gpu/shaders/branch_piece.glsl"
 };
 
 // (as if they started everywhere, and forked wherever they may: their lengths, which no imperfection or growth changes)
@@ -174,13 +174,14 @@ std::vector<BranchRun> BranchList(const SurfaceMaps& surface, const Atlas& atlas
 }
 
 void DrawBranches(const SurfaceMaps& surface, const Atlas& atlas, const Expr& source, ExprContext context, const BranchOptions& o,
-                  std::vector<float>& out) {
+                  std::vector<float>& out, std::vector<float>& cover) {
     const size_t N = size_t(surface.width) * surface.height;
     if (N == 0 || surface.chart.size() < N || atlas.charts.empty() || !std::isfinite(surface.texel))
         return;
     context.maps = &surface;
     const BranchSet set = BranchesOf(context.seed, o, N, surface.texel);
     shared::Most most(N), lines(N);
+    std::vector<std::atomic<uint32_t>> covers(N);
     const shared::BranchKind& kind = o.kind;
     std::vector<int> stops(size_t(set.trees) * set.strokes);   // how many of a stroke's steps are drawn
     const std::vector<float> flaws = o.imperfections ? ValuesOf(surface, *o.imperfections, context) : std::vector<float>(),
@@ -236,14 +237,30 @@ void DrawBranches(const SurfaceMaps& surface, const Atlas& atlas, const Expr& so
         });
         each(level, [&](auto& draw, const auto& k, int& stop, int) { if (stop) stop = draw.StepsTaken(k); });
         each(level, [&](auto& draw, const auto& k, int& stop, int) {
-            const int lanes = draw.BranchLanes(k, kind.width);
-            for (int i = 0; i < stop; ++i)
-                for (int lane = -lanes; lane <= lanes; ++lane)
-                    if (const auto r = draw.BranchAt(k, i, lane, stop, kind.width); r.at >= 0)
-                        most.cover(static_cast<uint32_t>(r.at), r.early);
+            if (!stop)
+                return;
+            const float end = shared::Div(float(stop), float(k.steps));
+            const auto sides = [&](int i) { return draw.SidesAt(k, shared::Div(float(i), float(k.steps)), end, kind.width); };
+            auto next = sides(0);
+            for (int i = 0; i < stop; ++i) {
+                const auto was = next;
+                next = sides(i + 1);
+                const typename std::remove_reference_t<decltype(draw)>::Piece p{was, next};
+                const float early = std::max(0.02f, draw.EarlyAt(k, i));
+                const int right = draw.PieceTo(was.ax, was.bx, next.ax, next.bx, surface.width), bottom = draw.PieceTo(was.ay, was.by, next.ay, next.by, surface.height);
+                for (int y = draw.PieceFrom(was.ay, was.by, next.ay, next.by); y <= bottom; ++y)
+                    for (int x = draw.PieceFrom(was.ax, was.bx, next.ax, next.bx); x <= right; ++x) {
+                        const uint32_t at = uint32_t(y) * surface.width + uint32_t(x);
+                        const uint32_t much = surface.chart[at] == k.face ? draw.CoverOf(p, x, y) : 0;
+                        if (much)
+                            most.cover(at, early), covers[at].fetch_add(much, std::memory_order_relaxed);
+                    }
+            }
         });
     }
     most.into(out);
+    for (size_t i = 0; i < N; ++i)
+        cover[i] = shared::Covered(covers[i].load(std::memory_order_relaxed));
 }
 
 std::vector<Vec3> RaysOf(const Vec3& direction, bool aroundNormal, float cone, int rays) {

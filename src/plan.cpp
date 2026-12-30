@@ -22,7 +22,7 @@ BakePlan PlanOf(const Material::Impl& m, const BakeOptions& options, bool contac
         s.generator = &g;
         s.name = "gen:" + g.type + ":" + g.name;
         s.map = static_cast<int>(plan.maps.size());
-        s.maps = g.type == "flow" ? 2 : 1;
+        s.maps = SecondMap(g.type) ? 2 : 1;
         s.placed = Material::Impl::Placed(g);
         const bool drawsOver = g.type == "scratches" || g.type == "flecks" || g.type == "blur" || g.type == "flow" || g.type == "branches";
         if (drawsOver) {
@@ -40,8 +40,8 @@ BakePlan PlanOf(const Material::Impl& m, const BakeOptions& options, bool contac
         if (options.split && (s.placed || readsPlaced))
             s.neutral = g.type == "flecks" || (drawsOver && !s.placed) ? PlannedStage::Again : PlannedStage::Zero;
         plan.maps.push_back(g.name);
-        if (g.type == "flow")
-            plan.maps.push_back(g.name + "Deposit");
+        if (const char* second = SecondMap(g.type))
+            plan.maps.push_back(g.name + second);
         plan.neutral.resize(plan.maps.size(), s.neutral);
         plan.stages.push_back(std::move(s));
     }

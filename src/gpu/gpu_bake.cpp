@@ -497,7 +497,7 @@ public:
             const std::string& type = m.generators[i].type;
             const Prepared::Generator& gen = pre.generators[i];
             const bool again = gen.tainted && (type == "scratches" || type == "flecks" || type == "blur" || ((type == "flow" || type == "branches") && !gen.placed));
-            for (int k = 0; again && k < (type == "flow" ? 2 : 1); ++k)
+            for (int k = 0; again && k < (SecondMap(type) ? 2 : 1); ++k)
                 p.neutral[gen.map + k] = r.memory(N * 4);
         }
         Outputs out;
@@ -775,12 +775,12 @@ private:
                     blur(gen, p, neutral, true);
             } else if (options.neutral && p.placed) {
                 r.clear(kClear, part, own, N());
-                if (gen.type == "flow")
+                if (SecondMap(gen.type))
                     r.clear(kClear, part, data.maps[p.map + 1], N());
             } else if (gen.type == "branches") {
-                branches(p, own, false);
+                branches(p, own, data.maps[p.map + 1], false);
                 if (neutral)
-                    branches(p, neutral, true);
+                    branches(p, neutral, data.neutral[p.map + 1], true);
             } else if (gen.type == "flow") {
                 flow(gen, p, own, data.maps[p.map + 1], false);
                 if (neutral)
@@ -805,15 +805,15 @@ private:
         r.barrier();
         r.items("scratches", spirv(p.shader), With(partFor(p.shader), ScratchParameters{to, set.stream, set.sweep, set.candidates, neutral}), set.candidates, 16);
     }
-    void branches(const Prepared::Generator& p, uint64_t to, bool neutral) {
+    void branches(const Prepared::Generator& p, uint64_t to, uint64_t covers, bool neutral) {
         // (generators.cpp's DrawBranches)
         const shared::BranchKind& kind = p.branches.kind;
         const BranchSet set = BranchesOf(data.seed, p.branches, N(), texel);
-        r.clear(kClear, part, to, N());
+        r.clear(kClear, part, to, N()), r.clear(kClear, part, covers, N());
         if (!set.trees)
             return;
         BranchParameters by{};
-        by.kind = r.upload(std::vector<shared::BranchKind>{kind}), by.stream = set.stream, by.reached = to;
+        by.kind = r.upload(std::vector<shared::BranchKind>{kind}), by.stream = set.stream, by.reached = to, by.covers = covers;
         by.steps = r.memory(uint64_t(set.trees) * set.strokes * 4), by.lines = r.memory(N() * 4);
         by.trees = set.trees, by.neutral = neutral;
         for (const auto& [shader, map] : {std::pair{&p.flaws, &by.flaws}, {&p.speeds, &by.speeds}})
@@ -836,6 +836,7 @@ private:
                 r.barrier();
             }
         }
+        r.texels("branches' cover", kBranch_covered, with(CoveredParameters{covers}), W(), H());
     }
     void flecks(const Material::Impl::Generator& gen, const Prepared::Generator& p, uint64_t to, bool neutral, bool still) {
         const Vec3 d = still ? Vec3{} : Normalised(DirectionOf(gen, in.options));

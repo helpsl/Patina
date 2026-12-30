@@ -133,7 +133,7 @@ const std::vector<Kind>& Kinds() {   // (in the variant's order)
         {"flow", "map", "Water running over the surface: where it was wet, and what it left (NAMEDeposit)", stage::Flow{}},
         {"flecks", "map", "Flecks and splashes, round or smeared", stage::Flecks{}},
         {"blur", "map", "The mean of an expression round each texel, over the solid", stage::Blur{}},
-        {"branches", "map", "Stems that start somewhere and branch: frost, cracks, roots, veins. 1 where one starts, falling to 0 at its ends, so a threshold makes them grow", stage::Branches{}},
+        {"branches", "map", "Stems that start somewhere and branch: frost, cracks, roots, veins. 1 where one starts, falling to 0 at its ends, so a threshold makes them grow; and how often each texel is covered (NAMECover), 0 to 2, lines finer than a texel by their share", stage::Branches{}},
         {"value", "value", "A value worked out at each texel", stage::Value{}},
         {"layer", "layer", "A layer painted over those before it", stage::Layer{}},
         {"mask", "layer", "The last layer, drawn by the renderer over a bake that a part's copies share", stage::Mask{}},
@@ -504,8 +504,8 @@ std::vector<std::string> OutputsOf(const MaterialChain& c, const Stage& s) {
             out.push_back(d->called(i, s.name));
         return out;
     }
-    if (std::holds_alternative<stage::Flow>(s.does))
-        return {s.name, s.name + "Deposit"};
+    if (const char* second = detail::SecondMap(s.type()))
+        return {s.name, s.name + second};
     return std::holds_alternative<stage::Value>(s.does) ? detail::Listed(s.name) : DrawsMap(s) ? std::vector<std::string>{s.name} : std::vector<std::string>{};
 }
 bool Paints(const MaterialChain& c, const Stage& s) {

@@ -170,7 +170,9 @@ struct BranchParameters {
     uint64_t steps;           // uint a stroke: how many are drawn
     uint64_t lines;           // float a texel: how early this level's get there, their lines alone
     uint64_t reached;         // float a texel: how early, all that are drawn
+    uint64_t covers;          // uint a texel: how much of it they cover, in 1024ths (added up by many at once)
     uint64_t flaws, speeds;   // float a texel: how imperfect, and how fast it grows there (0: sound; as fast everywhere)
     uint trees, first, count;
     uint neutral;             // the maps with the placement neutral
 };
+struct CoveredParameters { uint64_t covers; };                  // BranchParameters' covers; then a float each in its place

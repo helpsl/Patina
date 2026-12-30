@@ -59,6 +59,7 @@ inline float uintBitsToFloat(uint x) { return std::bit_cast<float>(x); }
 #include "gpu/shaders/cells.glsl"
 #include "gpu/shaders/noise.glsl"
 #include "gpu/shaders/branch_kind.glsl"
+#include "gpu/shaders/branch_covered.glsl"
 #include "gpu/shaders/fleck_kind.glsl"
 #include "gpu/shaders/flow_kind.glsl"
 #undef UNROLL

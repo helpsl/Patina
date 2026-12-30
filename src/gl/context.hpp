@@ -27,17 +27,17 @@ enum : unsigned {
     TEXTURE_2D = 0x0DE1, UNSIGNED_BYTE = 0x1401, UNSIGNED_INT = 0x1405, FLOAT = 0x1406, DEPTH = 0x1801, COLOR = 0x1800,
     DEPTH_COMPONENT = 0x1902, RED = 0x1903, RGBA = 0x1908, RG = 0x8227, RED_INTEGER = 0x8D94, NEAREST = 0x2600,
     TEXTURE_MAG_FILTER = 0x2800, TEXTURE_MIN_FILTER = 0x2801, TEXTURE_WRAP_S = 0x2802, TEXTURE_WRAP_T = 0x2803, CLAMP_TO_EDGE = 0x812F,
-    TEXTURE0 = 0x84C0, TEXTURE_2D_ARRAY = 0x8C1A, RGBA32F = 0x8814, RGBA32UI = 0x8D70, RGB32UI = 0x8D71, RG32UI = 0x823C, RG_INTEGER = 0x8228, RGB_INTEGER = 0x8D98, RGBA_INTEGER = 0x8D99, RGBA16F = 0x881A, RGBA8 = 0x8058, RG32F = 0x8230, R32F = 0x822E, RGB = 0x1907, RGB32F = 0x8815, R8 = 0x8229, R8UI = 0x8232,
+    TEXTURE0 = 0x84C0, TEXTURE_2D_ARRAY = 0x8C1A, RGBA32F = 0x8814, RGBA32UI = 0x8D70, RGB32UI = 0x8D71, RG32UI = 0x823C, RG_INTEGER = 0x8228, RGB_INTEGER = 0x8D98, RGBA_INTEGER = 0x8D99, RGBA16F = 0x881A, RGBA8 = 0x8058, RG32F = 0x8230, R32F = 0x822E, R16F = 0x822D, RGB = 0x1907, RGB32F = 0x8815, R8 = 0x8229, R8UI = 0x8232,
     R32UI = 0x8236, HALF_FLOAT = 0x140B, DEPTH_COMPONENT32F = 0x8CAC, FRAMEBUFFER = 0x8D40, COLOR_ATTACHMENT0 = 0x8CE0,
     DEPTH_ATTACHMENT = 0x8D00, FRAMEBUFFER_COMPLETE = 0x8CD5, VERTEX_SHADER = 0x8B31, FRAGMENT_SHADER = 0x8B30, COMPILE_STATUS = 0x8B81,
-    LINK_STATUS = 0x8B82, POINTS = 0, TRIANGLES = 4, MAX_TEXTURE_SIZE = 0x0D33, MAX_ARRAY_TEXTURE_LAYERS = 0x88FF, BLEND = 0x0BE2,
+    LINK_STATUS = 0x8B82, POINTS = 0, TRIANGLES = 4, MAX_TEXTURE_SIZE = 0x0D33, MAX_ARRAY_TEXTURE_LAYERS = 0x88FF, BLEND = 0x0BE2, ONE = 1,
     DEPTH_TEST = 0x0B71, SCISSOR_TEST = 0x0C11, CULL_FACE = 0x0B44, GREATER = 0x0204, NUM_EXTENSIONS = 0x821D, EXTENSIONS = 0x1F03,
     UNPACK_ALIGNMENT = 0x0CF5, PACK_ALIGNMENT = 0x0D05,
 };
 
 #define PATINA_GL(X)                                                                                                  \
     X(void, ActiveTexture, unsigned) X(void, AttachShader, unsigned, unsigned) X(void, BindFramebuffer, unsigned, unsigned) \
-    X(void, BindTexture, unsigned, unsigned) X(void, BindVertexArray, unsigned) X(unsigned, CheckFramebufferStatus, unsigned) \
+    X(void, BindTexture, unsigned, unsigned) X(void, BindVertexArray, unsigned) X(void, BlendFunc, unsigned, unsigned) X(unsigned, CheckFramebufferStatus, unsigned) \
     X(void, ClearBufferfv, unsigned, int, const float*) X(void, CompileShader, unsigned)                                 \
     X(void, CopyTexSubImage3D, unsigned, int, int, int, int, int, int, int, int)                                          \
     X(unsigned, CreateProgram) X(unsigned, CreateShader, unsigned)                                                        \

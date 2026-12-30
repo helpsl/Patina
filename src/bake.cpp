@@ -479,7 +479,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
             if (g.type == "scratches")
                 DrawScratches(surface, atlas, g.amount.eval(base).v[0], g.density, ctx, out);
             else if (g.type == "branches")
-                DrawBranches(surface, atlas, g.density, ctx, BranchesOf(g, options, base), out);
+                DrawBranches(surface, atlas, g.density, ctx, BranchesOf(g, options, base), out, *second);
             else if (g.type == "blur")
                 DrawBlur(surface, g.density, ctx, g.radius, out);
             else if (g.type == "flecks")
