@@ -268,7 +268,7 @@ private:
         const Value more = m_in.more.empty() ? Value::object() : json::parse(m_in.more);
         Value kept = Value::object();
         for (const auto& [key, v] : more.o)
-            if (key == "stock" || (key == "film" && !m_growthOnly))
+            if (key == "stock" || key == "images" || (key == "film" && !m_growthOnly))
                 kept.set(key, v), m_film = m_film || key == "film";
         if (m_growthOnly) {
             Value map = Value::object();

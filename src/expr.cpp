@@ -1,6 +1,7 @@
 #include "expr_program.hpp"
 
 #include "bands.hpp"
+#include "images.hpp"
 #include "shared_shaders.hpp"
 #include "surface.hpp"
 
@@ -63,6 +64,10 @@ constexpr FnInfo kFunctions[] = {
     {"grainPoint", Node::GrainPoint, 3, 8},
     // grainEdge(the same): metres to the grain's border, along the surface (GrainEdge, noise.glsl)
     {"grainEdge", Node::GrainEdge, 3, 8},
+    // image(name, x, y, width): the colour of an image of the host's, `width` metres across, x and y metres from its middle
+    // (y up); imageCover(the same): its alpha, 0 outside it (ImageOver, image.glsl)
+    {"image", Node::Image, 3, 3},
+    {"imageCover", Node::ImageCover, 3, 3},
 };
 
 bool Solid(Node::Fn fn) { return fn >= Node::Vec; }
@@ -291,6 +296,11 @@ private:
         auto n = std::make_shared<Node>();
         n->kind = Node::Call;
         n->fn = info->fn;
+        if (n->fn == Node::Image || n->fn == Node::ImageCover) {
+            n->index = imageNamed(name);
+            if (!eat(','))
+                Fail(m_text, m_at, name + " takes an image's name, then x, y and its width");
+        }
         if (!eat(')')) {
             do
                 n->args.push_back(sum());
@@ -325,6 +335,15 @@ private:
         n->size = size;
         return Folded(std::move(n));
     }
+    int imageNamed(const std::string& function) {
+        skip();
+        const size_t at = m_at;
+        const std::string name = ident();
+        for (size_t i = 0; i < m_names.images.size(); ++i)
+            if (m_names.images[i] == name)
+                return static_cast<int>(i);
+        Fail(m_text, at, function + ": no \"" + name + "\" in the material's \"images\"");
+    }
     // The solid nodes' arguments: points (3) and numbers, each in its place.
     NodeP solid(std::shared_ptr<Node> n, const std::string& name, size_t at) {
         const size_t count = n->args.size();
@@ -336,9 +355,10 @@ private:
             if (n->args[i]->size != (i < points ? 3 : 1))
                 Fail(m_text, at, name + ": a " + (i < points ? "point (3 numbers)" : "number") + " expected as argument " +
                                      std::to_string(i + 1));
-        if ((n->fn == Node::Noise || n->fn == Node::Wave || n->fn == Node::Inside || n->fn == Node::Line || n->fn == Node::GrainEdge) && !m_names.texel)
+        if ((n->fn == Node::Noise || n->fn == Node::Wave || n->fn == Node::Inside || n->fn == Node::Line || n->fn == Node::GrainEdge ||
+             n->fn == Node::Image || n->fn == Node::ImageCover) && !m_names.texel)
             Fail(m_text, at, name + " needs a texel: not here");
-        n->size = n->fn == Node::Vec || n->fn == Node::Layers || (grains && n->fn != Node::GrainEdge) ? 3 : 1;
+        n->size = n->fn == Node::Vec || n->fn == Node::Layers || n->fn == Node::Image || (grains && n->fn != Node::GrainEdge) ? 3 : 1;
         if (n->fn == Node::GrainEdge) {   // (last, unwritten: the surface it is cut by)
             auto normal = std::make_shared<Node>();
             normal->kind = m_names.stock ? Node::StockNormal : Node::Normal;
@@ -548,6 +568,16 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot, size_t first =
                 out.v[0] = shared::GrainEdge(g, At3(a(own)));
             else
                 Put(out, n.fn == Node::Grains ? g.at : g.local);
+            continue;
+        }
+        case Node::Image:
+        case Node::ImageCover: {
+            shared::Images images{c.maps->images.data()};
+            const shared::vec4 pixel = images.ImageOver(n.index, a(0).v[0], a(1).v[0], a(2).v[0], TexelOf(c));
+            if (n.fn == Node::Image)
+                Put(out, images.ImageColour(pixel));
+            else
+                out.v[0] = pixel.w;
             continue;
         }
         default:

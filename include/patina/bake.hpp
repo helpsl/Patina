@@ -35,6 +35,8 @@ struct Look {
     const Material* material = nullptr; // nullptr: the built-in worn_paint
     // overrides of the material's parameters, by name: 1 value or 3 (a colour)
     std::map<std::string, std::vector<double>> params;
+    // The images the material names ("images"), by name: RGBA rows top to bottom. One that isn't given is clear all over.
+    std::map<std::string, Image> images;
     uint32_t seed = 1;
     // The material's runtime detail layer (if it has one): its chip layers
     // left to the renderer, their fields baked into the pbr texture's R and A.

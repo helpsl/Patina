@@ -9,9 +9,9 @@ namespace patina::detail {
 
 struct Expr::Node {
     enum Kind { Const, Param, Map, Position, Normal, Stock, StockNormal, Uv, Let, Below, Under, Neg, Add, Sub, Mul, Div, Member, Call } kind;
-    enum Fn { Smooth, Mix, Clamp01, Min, Max, Abs, Sqrt, Pow, Floor, Sin, Cos, Fbm, Specks, Vec, Dot, Atan2, Rand, Layers, Noise, Wave, Inside, Line, Grains, GrainPoint, GrainEdge } fn = Smooth;
+    enum Fn { Smooth, Mix, Clamp01, Min, Max, Abs, Sqrt, Pow, Floor, Sin, Cos, Fbm, Specks, Vec, Dot, Atan2, Rand, Layers, Noise, Wave, Inside, Line, Grains, GrainPoint, GrainEdge, Image, ImageCover } fn = Smooth;
     double value = 0;
-    int index = 0; // param, map, let, channel (Under); the component of a Member
+    int index = 0; // param, map, let, channel (Under), image; the component of a Member
     uint8_t size = 1;
     std::vector<std::shared_ptr<const Node>> args;
 };
@@ -45,7 +45,8 @@ struct Expr::Program {
 // Whether a call hangs on the texel even if all its arguments are parameters.
 inline bool ReadsTexel(const Expr::Program::Step& step) {
     using Node = Expr::Node;
-    return step.kind == Node::Call && (step.fn == Node::Fbm || step.fn == Node::Specks || step.fn == Node::Noise || step.fn == Node::Wave || step.fn == Node::Inside || step.fn == Node::Line);
+    return step.kind == Node::Call && (step.fn == Node::Fbm || step.fn == Node::Specks || step.fn == Node::Noise || step.fn == Node::Wave || step.fn == Node::Inside || step.fn == Node::Line ||
+                                         step.fn == Node::Image || step.fn == Node::ImageCover);
 }
 
 // One step's value from its arguments', for one that reads nothing of the texel.

@@ -97,6 +97,8 @@ private:
     void use(unsigned program) {
         start(program);
         set("tPosition", m_position), set("tNormal", m_normal), set("tUv", m_uv), set("tMaps", m_maps), set("tCharts", m_charts);
+        if (m_images.id)
+            set("tImages", m_images);
         set("P.width", in.surface.width), set("P.height2", in.surface.height);
         set("P.split", uint32_t(in.options.split)), set("P.samples", uint32_t(in.m.samples)), set("P.maskOn", uint32_t(in.m.mask.on));
         set("P.seed", in.seed), set("P.texel", in.surface.texel);
@@ -110,10 +112,11 @@ private:
         std::vector<float> uniforms = text.uniforms;
         uniforms.resize(std::max<size_t>(4, (uniforms.size() + 3) / 4 * 4));
         const bool tile = in.options.tile.pixels;
+        // (a tile is flat: nothing measured round its texels is over 0, and only the last band has anything in it)
         const std::string defines = std::format("#define kMapCount {}\n#define kUniformCount {}\n#define kNoiseCount {}\n{}{}", in.plan.maps.size(),
                                                 uniforms.size() / 4, std::max<size_t>(1, text.noises.size()),
-                                                in.surface.wide[0] < 1 ? "" : "#define ONE_BAND\n", tile ? "#define REPEAT\n" : "");
-        own.insert(own.begin(), {{tile ? "repeat.glsl" : "gl/none.glsl"}, {"noise.glsl"}, {"gl/read_material.glsl"}, {"bands.glsl"}, {"nodes.glsl"}});
+                                                in.surface.wide[0] < 1 && !tile ? "" : "#define ONE_BAND\n", tile ? "#define REPEAT\n" : "");
+        own.insert(own.begin(), {{tile ? "repeat.glsl" : "gl/none.glsl"}, {"noise.glsl"}, {"gl/read_material.glsl"}, {"bands.glsl"}, {"image.glsl"}, {"nodes.glsl"}});
         use(defines, std::move(own));
         g.Uniform2iv(uniform("uLayers[0]"), static_cast<int>(m_layers.size() / 2), m_layers.data());
         g.Uniform4fv(uniform("uUniforms[0]"), static_cast<int>(uniforms.size() / 4), uniforms.data());
@@ -203,6 +206,8 @@ private:
         for (const Atlas::Chart& c : in.atlas.charts)
             charts.push_back({c.scale, c.angle});
         m_charts = newList(RG32F, std::move(charts));
+        if (!s.images.empty())
+            m_images = newList(R32UI, s.images);
     }
 
     // ---- the stages
@@ -792,7 +797,7 @@ private:
 
     const Input& in;
     const int W, H;
-    Texture m_position, m_normal, m_uv, m_charts, m_maps, m_nodes, m_tris, m_out;
+    Texture m_position, m_normal, m_uv, m_charts, m_images, m_maps, m_nodes, m_tris, m_out;
     bool m_anything = false;
     std::vector<int> m_layers;      // each map's layer, and its layer with the placement neutral (-1: 0 everywhere)
     std::vector<char> m_drawn;      // stages

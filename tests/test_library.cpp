@@ -82,6 +82,65 @@ int TileKey(const PatinaTileDesc& tile, char* key, char* error = nullptr, uint32
 
 } // namespace
 
+// A host's images: in the pixels where the material puts them, and in the key; one not named changes neither.
+void TestInputImages() {
+    const std::string smart = R"j({"material": {"name": "sign", "images": {"sign": {}}, "layers": [{"albedo": "vec(0.5, 0.5, 0.5)", "roughness": 1, "metalness": 0},
+        {"albedo": {"to": "image(sign, position.x, position.z, 0.1)", "mask": "imageCover(sign, position.x, position.z, 0.1)"}}]}})j";
+    // (its top left red, its top right green, its lower half blue)
+    const uint8_t R[] = {255, 0, 0, 255}, G[] = {0, 255, 0, 255}, B[] = {0, 0, 255, 255};
+    std::vector<uint8_t> pixels;
+    for (int i = 0; i < 64; ++i)
+        pixels.insert(pixels.end(), i >= 32 ? B : i % 8 < 4 ? R : G, (i >= 32 ? B : i % 8 < 4 ? R : G) + 4);
+    const float positions[] = {-0.1f, 0, -0.1f, 0.1f, 0, -0.1f, 0.1f, 0, 0.1f, -0.1f, 0, 0.1f};
+    const float normals[] = {0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0}, uvs[] = {0, 0, 0.2f, 0, 0.2f, 0.2f, 0, 0.2f};
+    const uint32_t indices[] = {0, 2, 1, 0, 3, 2}, faces[] = {0, 6};
+    const auto partWith = [&](const PatinaInputImage* images, uint32_t count) {
+        PatinaPartDesc d{};
+        d.name = "sign";
+        d.mesh = {positions, normals, uvs, 4, indices, 6, faces, 1};
+        d.pose.rotation[0] = d.pose.rotation[4] = d.pose.rotation[8] = d.pose.scale = 1;
+        d.smart = smart.c_str();
+        d.images = images, d.imageCount = count;
+        return d;
+    };
+    const auto keyOf = [](const PatinaPartDesc& d) {
+        char key[65] = "", error[256] = "";
+        return patina_part_key(&d, key, error, sizeof error) ? std::string(key) : std::string(error);
+    };
+    const PatinaInputImage sign[] = {{"sign", {8, 8, pixels.data()}}, {"other", {8, 8, pixels.data()}}};
+    const PatinaPartDesc with = partWith(sign, 1), without = partWith(nullptr, 0);
+    char error[256] = "";
+    PatinaBaked* baked = patina_bake_part(&with, error, sizeof error);
+    PatinaBaked* bare = patina_bake_part(&without, error, sizeof error);
+    CHECK(baked && bare);
+    if (baked && bare) {
+        // The texel over a point of the plate: by its corners' uvs, x and z running evenly between them.
+        const auto at = [&](const PatinaBaked* b, float x, float z) {
+            const float* uv = patina_baked_uvs(b);
+            const float s = (x + 0.1f) / 0.2f, t = (z + 0.1f) / 0.2f;
+            const PatinaImage image = patina_baked_image(b, PATINA_ALBEDO);
+            const float u = uv[0] + s * (uv[2] - uv[0]) + t * (uv[6] - uv[0]), v = uv[1] + s * (uv[3] - uv[1]) + t * (uv[7] - uv[1]);
+            const uint8_t* p = image.rgba + 4 * (size_t(v * image.height) * image.width + size_t(u * image.width));
+            return std::array<int, 3>{p[0], p[1], p[2]};
+        };
+        const std::array<int, 3> red{255, 0, 0}, green{0, 255, 0}, blue{0, 0, 255}, bareGrey = at(bare, 0, 0);
+        CHECK(at(baked, -0.025f, 0.025f) == red && at(baked, 0.025f, 0.025f) == green && at(baked, 0, -0.025f) == blue);
+        CHECK(at(baked, 0.08f, 0.08f) == bareGrey && at(baked, 0, -0.08f) == bareGrey && bareGrey[0] > 180);
+    }
+    patina_baked_free(baked), patina_baked_free(bare);
+    const std::string key = keyOf(with);
+    CHECK(key.size() == 64 && key != keyOf(without) && key == keyOf(partWith(sign, 2)));
+    pixels[0] = 254;
+    CHECK(key != keyOf(with));
+    const PatinaInputImage none[] = {{"sign", {0, 8, pixels.data()}}};
+    CHECK(keyOf(partWith(none, 1)).find("pixels") != std::string::npos);
+    for (const char* wrong : {R"j({"material": {"layers": [{"albedo": "image(sign, 0, 0, 1)"}]}})j", R"j({"material": {"images": {"a b": {}}, "layers": []}})j"}) {
+        PatinaPartDesc d = partWith(nullptr, 0);
+        d.smart = wrong;
+        CHECK(keyOf(d).find("images") != std::string::npos);
+    }
+}
+
 int main() {
     Use("cpu");
     const Value catalogue = patina::json::parse(patina_catalogue());
@@ -263,6 +322,7 @@ int main() {
     }
     CHECK(patina_detail_look(R"({"material": "titanium_heat", "detail": true})", "", &detail) && detail.fine && detail.fineScratchFilm == 0.1f);
     TestDetailOverSubflows();
+    TestInputImages();
     CHECK(!Heights(Bake(R"({"material": "worn_paint", "normals": true, "texel": 0.004})", "", PATINA_POSED), 0).values);   // (not asked for)
     CHECK(!Bake(R"({"material": {"arrival": {"most": 0.01}, "fineDetail": {}, "layers": [{"arrival": 1}]}})", "", PATINA_POSED).baked);
 

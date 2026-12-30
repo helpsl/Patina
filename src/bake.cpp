@@ -7,6 +7,7 @@
 #ifdef PATINA_WEBGL2
 #include "gl/gl_bake.hpp"
 #endif
+#include "images.hpp"
 #include "material_impl.hpp"
 #include "plan.hpp"
 #include "shared_shaders.hpp"
@@ -106,10 +107,11 @@ namespace {
 class PartMaps {
 public:
     PartMaps(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Material::Impl& material, const std::vector<Val>& params,
-             const PointCloud& scene, const std::vector<Contact>& contacts, const BakeOptions& options, uint64_t seed, StageTimer& timer)
+             const PointCloud& scene, const std::vector<Contact>& contacts, const BakeOptions& options, std::vector<uint32_t> images, uint64_t seed, StageTimer& timer)
       : surface(TraceSurface(mesh, atlas, pose)), plan(PlanOf(material, options, !contacts.empty())), m_atlas(atlas), m_scene(scene),
         m_contacts(contacts), m_options(options), m_timer(timer) {
         surface.tile = options.tile;
+        surface.images = std::move(images);
         timer.lap(std::format("trace {}x{}", atlas.width, atlas.height));
         for (size_t i = surface.maps.size(); i < plan.maps.size(); ++i)
             surface.add(plan.maps[i]);
@@ -370,7 +372,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
     const DrawnParts parts = DrawnPartsOf(m, look, options);
     const uint64_t seed = Mix64(look.seed);
     StageTimer timer{options.name ? options.name : ""};
-    PartMaps maps(mesh, atlas, pose, m, params, scene, contacts, options, seed, timer);
+    PartMaps maps(mesh, atlas, pose, m, params, scene, contacts, options, ImageWords(m, look), seed, timer);
     std::string why;
 #ifdef PATINA_WEBGL2
     if (gl::Ready() && atlas.width && atlas.height && !options.masksAsAlbedo)

@@ -20,6 +20,7 @@ struct SurfaceMaps {
     uint32_t width = 0, height = 0;
     float texel = 0; // metres per texel, at the finest charts
     BakeOptions::Tile tile;
+    std::vector<uint32_t> images;   // the host's (images.hpp)
     // Per texel: where it is on the solid and its normal (scene space), the
     // chart it belongs to (-1: none) and how far outside that chart's
     // triangles it lies, in texels (0 inside; the gutter beyond).

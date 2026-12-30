@@ -3,6 +3,8 @@ uniform ivec2 uLayers[kMapCount];      // each map's layer, and its layer with t
 uniform vec4 uUniforms[kUniformCount];
 uniform vec4 uNoises[2 * kNoiseCount]; // frequency and scales; octaves and stretch
 uniform uvec2 uSalts[kNoiseCount];
+uniform highp usampler2D tImages;     // the host's (image.glsl)
+uint ImageWord(uint i) { return texelFetch(tImages, ListAt(i), 0).x; }
 
 vec3 cPosition;
 vec3 cNormal;

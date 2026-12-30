@@ -41,7 +41,8 @@ EXPORT(webgl2_bakes) double WebGL2Bakes() { return static_cast<double>(patina::g
 // radius, strength); doubles.
 EXPORT(bake) PatinaBaked* BakePart(const char* name, const float* positions, const float* normals, const float* uvs, uint32_t vertexCount,
                                    const uint32_t* indices, uint32_t indexCount, const uint32_t* faces, uint32_t faceCount, const double* place,
-                                   const double* contacts, uint32_t contactCount, const char* smart, int mode, char* error, uint32_t errorSize) {
+                                   const double* contacts, uint32_t contactCount, const char* smart, int mode, const PatinaInputImage* images, uint32_t imageCount,
+                                   char* error, uint32_t errorSize) {
     PatinaPartDesc d{};
     d.name = name;
     d.mesh = {positions, normals, uvs, vertexCount, indices, indexCount, faces, faceCount};
@@ -55,11 +56,13 @@ EXPORT(bake) PatinaBaked* BakePart(const char* name, const float* positions, con
     d.smart = smart;
     d.materialDir = "";
     d.mode = mode;
+    d.images = images, d.imageCount = imageCount;
     return patina_bake_part(&d, error, errorSize);
 }
 // `up`: 3 numbers, or null.
-EXPORT(bake_repeating) PatinaBaked* BakeRepeating(const char* smart, double metres, uint32_t pixels, int facing, const double* up, char* error, uint32_t errorSize) {
-    const PatinaTileDesc tile{smart, "", metres, pixels, facing, up};
+EXPORT(bake_repeating) PatinaBaked* BakeRepeating(const char* smart, double metres, uint32_t pixels, int facing, const double* up, const PatinaInputImage* images, uint32_t imageCount,
+                                                       char* error, uint32_t errorSize) {
+    const PatinaTileDesc tile{smart, "", metres, pixels, facing, up, images, imageCount};
     return patina_bake_repeating(&tile, error, errorSize);
 }
 // Its width, its height and where its texels are.

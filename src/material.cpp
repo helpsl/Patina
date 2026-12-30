@@ -62,7 +62,7 @@ public:
     Material::Impl read() {
         if (root.type != json::Value::Object)
             Fail("material", "an object expected");
-        OnlyKeys(root, {"name", "description", "params", "generators", "let", "layers", "mask", "debug", "detail", "fineDetail", "samples", "stock", "film", "arrival"}, "material");
+        OnlyKeys(root, {"name", "description", "params", "generators", "let", "layers", "mask", "debug", "detail", "fineDetail", "samples", "stock", "images", "film", "arrival"}, "material");
         if (const json::Value* name = root.get("name"); name && name->type == json::Value::String)
             m.name = name->s;
         where = m.name.empty() ? "material" : m.name;
@@ -72,6 +72,7 @@ public:
         for (const char* map : detail::kSurfaceMaps)
             names.maps.push_back(map);
         readIfGiven("samples", &MaterialReader::readSamples);
+        readIfGiven("images", &MaterialReader::readImages);
         readIfGiven("stock", &MaterialReader::readStock);
         readIfGiven("generators", &MaterialReader::readGenerators);
         readIfGiven("let", &MaterialReader::readLets);
@@ -141,6 +142,30 @@ private:
         if (samples.type != json::Value::Number || !(samples.n == 1 || samples.n == 2 || samples.n == 3 || samples.n == 4))
             Fail(where + ": samples", "1, 2, 3 or 4 expected");
         m.samples = static_cast<int>(samples.n);
+    }
+
+    void readImages(const json::Value& images) {
+        const std::string at = where + ": images";
+        if (images.type != json::Value::Object)
+            Fail(at, "an object expected: {\"name\": {}, ...}");
+        for (const auto& [name, given] : images.o) {
+            const std::string here = at + "." + name;
+            const bool word = !name.empty() && !std::isdigit(static_cast<unsigned char>(name[0])) &&
+                              std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isalnum(c) || c == '_'; });
+            if (!word)
+                Fail(here, "a name of letters, digits and _ expected");
+            if (given.type != json::Value::Object)
+                Fail(here, "an object expected");
+            OnlyKeys(given, {"description", "linear", "repeats"}, here);
+            const auto isOn = [&](const char* key) {
+                const json::Value* v = given.get(key);
+                if (v && v->type != json::Value::Bool)
+                    Fail(here + "." + key, "true or false expected");
+                return v && v->b;
+            };
+            m.images.push_back({name, isOn("linear"), isOn("repeats")});
+            names.images.push_back(name);
+        }
     }
 
     // The solid the part was cut from: its frame becomes four more parameters.

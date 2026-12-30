@@ -48,6 +48,13 @@ void AddLook(Sha256& sha, const SmartBlock& smart) {
         sha.add(key);
         sha.add(values);
     }
+    for (const auto& [name, image] : smart.look.images) {
+        sha.add(std::string("image"));
+        sha.add(name);
+        sha.add(image.width);
+        sha.add(image.height);
+        AddArray(sha, image.rgba.data(), image.rgba.size());
+    }
     if (smart.look.detail)
         sha.add(std::string("detail"));
     if (smart.height)
@@ -125,7 +132,7 @@ std::string PartKey(const PatinaPartDesc& part) {
 
 std::string PartKeyWith(const PatinaPartDesc& part, const std::string& meshKey, const Box& posedBounds) {
     CheckPart(part);
-    const SmartBlock smart = ParseSmartBlock(part.smart, part.materialDir);
+    const SmartBlock smart = SmartBlockOf(part);
 
     Sha256 sha;
     sha.add(std::string("patina part 3"));

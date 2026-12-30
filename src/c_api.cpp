@@ -32,7 +32,7 @@
 
 using namespace patina;
 using detail::Box, detail::PartFrame, detail::SmartBlock;
-using detail::BoundsOf, detail::Grow, detail::ParseSmartBlock, detail::ToMesh, detail::ToPose, detail::ToVec;
+using detail::BoundsOf, detail::Grow, detail::ParseSmartBlock, detail::SmartBlockOf, detail::ToMesh, detail::ToPose, detail::ToVec;
 
 struct PatinaBaked {
     std::vector<float> uvs;
@@ -124,7 +124,7 @@ void DropNormals(Textures& t) {
 PatinaBaked* BakePart(const PatinaPartDesc& part) {
     detail::CheckPart(part);
     const std::string name = part.name ? part.name : "";
-    SmartBlock smart = ParseSmartBlock(part.smart, part.materialDir);
+    SmartBlock smart = SmartBlockOf(part);
     const bool normals = part.normals || smart.normals;
     // Baked in its own frame, only its scale kept, and with a seed of its mesh and material, not its name: identical parts
     // come out the same. (Not of the parameters: changing one doesn't redraw the pattern.)
@@ -267,7 +267,7 @@ extern "C" {
 PatinaBaked* patina_bake_repeating(const PatinaTileDesc* tile, char* error, uint32_t errorSize) {
     return Guarded(error, errorSize, [&] {
         const RepeatingTile square = RepeatingTileOf(tile);
-        SmartBlock block = ParseSmartBlock(tile->smart ? tile->smart : "{}", tile->materialDir);
+        SmartBlock block = SmartBlockOf(*tile);
         block.look.seed = static_cast<uint32_t>(detail::NameHash("tile|" + block.materialName));
         auto out = std::make_unique<PatinaBaked>();
         out->textures = BakeRepeating(block.look, square, block.normals, block.height);
@@ -285,7 +285,7 @@ int patina_repeating_key(const PatinaTileDesc* tile, char key[65], char* error, 
     }
     return Guarded(error, errorSize, [&] {
         const RepeatingTile square = RepeatingTileOf(tile);
-        const SmartBlock block = ParseSmartBlock(tile->smart ? tile->smart : "{}", tile->materialDir);
+        const SmartBlock block = SmartBlockOf(*tile);
         CopyKey(key, detail::RepeatingKey(block, *tile, square));
         return 1;
     });

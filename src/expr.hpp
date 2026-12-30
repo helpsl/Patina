@@ -40,6 +40,7 @@ struct ExprNames {
     std::vector<std::string> maps;        // scalar surface maps, in SurfaceMaps order
     std::vector<std::string> lets;        // earlier lets, with their sizes
     std::vector<uint8_t> letSizes;
+    std::vector<std::string> images = {}; // the host's, for image() and imageCover()
     bool stock = false;                   // the material has a stock: `stock` and `stockNormal` are available
     bool texel = true;                    // false: maps, lets, position and noise are not available
     int belowSize = 0;                    // > 0: `below` (the layer's channel so far) is available, and underAlbedo, ...

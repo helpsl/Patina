@@ -11,6 +11,7 @@ struct PartData {
     uint64_t position, normal, uv, dist, chart;   // the texels' measures (surface.hpp)
     uint64_t uniforms;        // what the material's expressions make of its parameters alone: float
     uint64_t noises;          // NoiseCall each of its fbm()'s
+    uint64_t images;          // the host's (image.glsl): uint
     uint64_t contacts;        // ContactMark each
     uint64_t height, vHeight;
     uint64_t albedo16, rough16, vAlbedo16, vRough16;   // what the fill reads: four halves

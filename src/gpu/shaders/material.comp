@@ -6,6 +6,7 @@
 #include "repeat.glsl"
 #endif
 #include "noise.glsl"
+#include "image.glsl"
 #include "nodes.glsl"
 #include "keep.glsl"
 #include "material.glsl"

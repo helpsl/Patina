@@ -4,6 +4,7 @@
 #include "repeat.glsl"
 #endif
 #include "noise.glsl"
+#include "image.glsl"
 #include "nodes.glsl"
 #include "keep.glsl"
 float expression_() { return KeepNodes(); }

@@ -22,6 +22,7 @@ struct Prepared {
     uint64_t tileTrianglePairs = 0;      // at most so many (bin.comp)
     std::vector<float> triArea;          // square metres
     std::vector<float> contacts;         // ContactMark each
+    std::vector<uint32_t> images;        // the host's (images.hpp)
     std::vector<Occluders::Node> nodes;   // for a device with no rays, if the material needs them
     std::vector<Occluders::Tri> tris;
 

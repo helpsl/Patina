@@ -321,6 +321,10 @@ private:
         case Node::Grains:
         case Node::GrainPoint:
         case Node::GrainEdge: return rewriteGrains(c);
+        case Node::Image:
+        case Node::ImageCover:
+            needFixed(c, 0, "an image, which goes on over the tile");
+            return add(c);
         default:
             for (const TileDrift& arg : c.args)
                 if (arg.drifts())

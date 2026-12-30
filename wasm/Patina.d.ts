@@ -73,7 +73,12 @@ export type Presets = Record<string, { description: string, params: Record<strin
 
 export type Vector = readonly [number, number, number];
 
+/** An image for a material that names it in its `images`: RGBA rows top to bottom, colours in sRGB unless it says `linear`. */
+export interface InputImage { width: number; height: number; rgba: Uint8Array | Uint8ClampedArray }
+
 export interface BakeOptions {
+  /** By name. Those the material doesn't name are passed over; one it does that isn't here is clear. */
+  images?: Record<string, InputImage>;
   /** The part's: its pattern is drawn from it (in "posed"). */
   name?: string;
   /**
@@ -143,6 +148,8 @@ export interface Material {
   conditions?: Conditions;
   /** Up to three values, shown in the masks image. */
   debug?: string[];
+  /** Images that its expressions read, by name: image(name, x, y, width) and imageCover(...). */
+  images?: Record<string, { description?: string, /** Numbers, not colours. */ linear?: boolean, repeats?: boolean }>;
   samples?: number;
   [more: string]: unknown;
 }
@@ -217,5 +224,5 @@ export declare class Patina {
    * `up`, a direction in the part's frame, dust and moss settle on what faces it. Throws
    * for a material with something that can't repeat, as rings round an axis.
    */
-  bakeRepeating(smart: SmartBlock, options?: { metres?: number, pixels?: number, facing?: 'x' | 'y' | 'z', up?: Vector }): Pick<BakedPart, 'images' | 'height' | 'mmPerTexel' | 'webgl2' | 'fallbackReason'>;
+  bakeRepeating(smart: SmartBlock, options?: { metres?: number, pixels?: number, facing?: 'x' | 'y' | 'z', up?: Vector, images?: Record<string, InputImage> }): Pick<BakedPart, 'images' | 'height' | 'mmPerTexel' | 'webgl2' | 'fallbackReason'>;
 }

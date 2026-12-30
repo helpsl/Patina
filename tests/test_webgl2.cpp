@@ -105,7 +105,7 @@ int main(int argc, char** argv) {
                 CHECK(cpu.baked && gl.baked && patina::gl::Bakes() == baked_);   // (not left to the CPU)
                 CHECK(patina::gl::Reads() == baked_);   // (read back once each, at the end)
                 CHECK(Same(gl, again));
-                Compare(c.what() + ", mode " + std::to_string(mode) + ", detail " + detail, cpu, gl, 400, 40, mode == tile ? 100 : 400);   // (all of a tile can cross fine layers, a few faces of a part do)
+                Compare(c.what() + ", mode " + std::to_string(mode) + ", detail " + detail, cpu, gl, mode == tile ? 300 : 400, mode == tile ? 20 : 40, mode == tile ? 100 : 400);   // (all of a tile can cross fine layers, a few faces of a part do)
             }
     }
 

@@ -140,6 +140,20 @@ void ReadSetting(SmartBlock& smart, const std::string& key, const json::Value& v
     }
 }
 
+void TakeImages(SmartBlock& smart, const PatinaInputImage* images, uint32_t count) {
+    if (count && !images)
+        throw std::runtime_error("images counted but not given");
+    for (const Material::Impl::InputImage& wanted : smart.look.material->impl().images)
+        for (uint32_t i = 0; i < count; ++i) {
+            const auto& [name, image] = images[i];
+            if (!name || name != wanted.name || !image.rgba)
+                continue;
+            if (!image.width || !image.height || image.width > 8192 || image.height > 8192)
+                throw std::runtime_error("the image \"" + wanted.name + "\": 1 to 8192 pixels along a side expected");
+            smart.look.images[wanted.name] = {image.width, image.height, std::vector<uint8_t>(image.rgba, image.rgba + 4 * size_t(image.width) * image.height)};
+        }
+}
+
 } // namespace
 
 std::string SmartBlock::writtenText() const {
@@ -177,6 +191,18 @@ SmartBlock ParseSmartBlock(const std::string& text, const char* materialDir) {
         const Material::Impl& grown = smart.ownMaterial->impl();
         smart.look.detail = smart.look.detail && (!grown.detailLayers.empty() || grown.fineDetail.on);
     }
+    return smart;
+}
+
+SmartBlock SmartBlockOf(const PatinaPartDesc& part) {
+    SmartBlock smart = ParseSmartBlock(part.smart, part.materialDir);
+    TakeImages(smart, part.images, part.imageCount);
+    return smart;
+}
+
+SmartBlock SmartBlockOf(const PatinaTileDesc& tile) {
+    SmartBlock smart = ParseSmartBlock(tile.smart ? tile.smart : "{}", tile.materialDir);
+    TakeImages(smart, tile.images, tile.imageCount);
     return smart;
 }
 

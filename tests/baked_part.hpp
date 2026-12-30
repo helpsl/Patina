@@ -82,6 +82,21 @@ struct Baked {
     std::string by() const { return patina_baked_backend(baked.get()); }
     std::string why() const { return patina_baked_fallback_reason(baked.get()); }
 };
+// What pictures.json names: a badge with a soft edge, and a weave to repeat.
+struct Pictures {
+    std::vector<uint8_t> badge, weave;
+    PatinaInputImage images[2];
+    Pictures() {
+        for (int y = 0; y < 23; ++y)
+            for (int x = 0; x < 37; ++x) {
+                const float out = std::hypot((x - 18) / 18.0f, (y - 11) / 11.0f);
+                badge.insert(badge.end(), {uint8_t(7 * x), uint8_t(11 * y), uint8_t(x * y % 256), uint8_t(255 * std::clamp(3 - 3 * out, 0.0f, 1.0f))});
+            }
+        for (int i = 0; i < 16 * 12; ++i)
+            weave.insert(weave.end(), {uint8_t(i * 37 % 256), uint8_t(i % 16 < 8 ? 220 : 40), uint8_t(i / 16 * 20), 255});
+        images[0] = {"badge", {37, 23, badge.data()}}, images[1] = {"weave", {16, 12, weave.data()}};
+    }
+};
 // Beside PatinaBakeMode's: as a texture that repeats, facing y; and those that face x and z, with an up aslant.
 constexpr int kTile = 3, kTileX = 4, kTileZ = 5;
 // One of the three, for a list of materials to have them all in turn.
@@ -89,6 +104,7 @@ inline int TileInTurn(size_t i) { return kTile + int(i % 3); }
 inline Baked Bake(const std::string& smart, const std::string& dir, int mode, const char* name = "gpu_test",
                   const Part* other = nullptr, const PatinaPose* pose = nullptr) {
     static const Part block;
+    static const Pictures pictures;
     const Part& part = other ? *other : block;
     static const PatinaContact contact{{0.15, 0.1, 0.05}, 0.05, 0.9};
     PatinaPartDesc d{};
@@ -106,14 +122,15 @@ inline Baked Bake(const std::string& smart, const std::string& dir, int mode, co
         char error[512] = "";
         Baked out;
         static const double up[3] = {0, 0.6, 0.8};
-        const PatinaTileDesc tile{smart.c_str(), dir.c_str(), 0.21, 200, mode == kTile ? PATINA_FACING_Y : mode == kTileX ? PATINA_FACING_X : PATINA_FACING_Z,
-                                  mode == kTile ? nullptr : up};
+        const PatinaTileDesc tile{smart.c_str(), dir.c_str(), 0.21, 240, mode == kTile ? PATINA_FACING_Y : mode == kTileX ? PATINA_FACING_X : PATINA_FACING_Z,
+                                  mode == kTile ? nullptr : up, pictures.images, 2};
         out.baked.reset(patina_bake_repeating(&tile, error, sizeof error));
         out.error = error;
         return out;
     }
     d.mode = mode;
     d.contacts = &contact, d.contactCount = 1;
+    d.images = pictures.images, d.imageCount = 2;
     char error[512] = "";
     Baked out;
     out.baked.reset(patina_bake_part(&d, error, sizeof error));
@@ -216,10 +233,15 @@ inline void Compare(const std::string& what, const Baked& cpu, const Baked& othe
         const size_t n = size_t(a.width) * a.height;
         size_t any = 0, over = 0;
         int worst = 0;
+        // (a flat normal is 127.5, which the least rounding makes 127 or 128)
+        const bool flatTies = oneMask && (kind == PATINA_NORMAL || kind == PATINA_VARIANT_NORMAL);
         for (size_t i = 0; i < n; ++i) {
             int d = 0;
-            for (int c = 0; c < 4; ++c)
-                d = std::max(d, std::abs(int(a.rgba[4 * i + c]) - int(b.rgba[4 * i + c])));
+            for (int c = 0; c < 4; ++c) {
+                const int ours = a.rgba[4 * i + c], theirs = b.rgba[4 * i + c];
+                if (!(flatTies && ours + theirs == 255 && std::abs(ours - theirs) == 1))
+                    d = std::max(d, std::abs(ours - theirs));
+            }
             worst = std::max(worst, d);
             // (what no face covers is filled in flat squares, each from one value: one that differs counts once)
             const auto as = [&](size_t j) { return std::equal(a.rgba + 4 * i, a.rgba + 4 * i + 4, a.rgba + 4 * j) && std::equal(b.rgba + 4 * i, b.rgba + 4 * i + 4, b.rgba + 4 * j); };

@@ -76,6 +76,14 @@ assert(patina.bake(mesh, { material: 'titanium_heat', texel: 0.004 }).images.fil
   assert(height.least < height.most && Math.max(...height.values) === 65535 && Math.min(...height.values) === 0);
   assert(!patina.bake(mesh, { material: 'worn_paint', texel: 0.004 }).height);
 }
+{
+  const material = { name: 'sign', images: { sign: {} }, stages: [{ type: 'layer', albedo: 'image(sign, 0, 0, 1)', roughness: 'imageCover(sign, 0, 0, 1)', metalness: 0 }] };
+  const red = { width: 2, height: 2, rgba: Uint8Array.from([255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255]) };
+  const first = ({ albedo, pbr }) => [...albedo.rgba.subarray(0, 3), pbr.rgba[1]];
+  assert.deepEqual(first(patina.bake(mesh, { material, texel: 0.004 }, { images: { sign: red, other: red } }).images), [255, 0, 0, 255]);
+  assert.deepEqual(first(patina.bake(mesh, { material, texel: 0.004 }).images), [0, 0, 0, 0]);
+  assert.throws(() => patina.bake(mesh, { material }, { images: { sign: { ...red, width: 3 } } }), /sign/);
+}
 assert.equal(patina.filmLook({ material: 'titanium_heat', thickest: 90 }).most, 90);
 assert.equal(patina.filmLook({ material: 'worn_paint' }), null);
 for (const [growth, { sample }] of Object.entries(growths)) {

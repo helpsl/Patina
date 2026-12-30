@@ -121,6 +121,14 @@ Drips are a `flow` started where paint gathers (a top edge, from `convex` and a 
 
   The frame is the part's own, not the scene's: moved, a part keeps its pattern, and identical parts share a bake unless they ask for different places in the stock. Nothing in it reads the part's seed.
 - **`samples`**: 1 (the default) to 4: the lets and layers are worked out at that many points across each texel, each way, and averaged. For a pattern finer than the texels. The time goes up with its square.
+- **`images`**: images the host gives, by name, for the expressions to read: a decal, a mask, a scan. `{"logo": {}}` is of colours in sRGB, clear all round; `"linear": true` has numbers, not colours, and `"repeats": true` goes on over and over. They are averaged over the texel, however far they are shrunk. A decal on the faces that look along z:
+
+  ```json
+  "images": {"logo": {}},
+  "layers": [{"albedo": {"to": "image(logo, position.x, position.y, 0.06)", "mask": "imageCover(logo, position.x, position.y, 0.06) * smooth(0.5, 0.9, normal.z)"}}]
+  ```
+
+  The host gives the pixels with the part (`PatinaPartDesc`'s `images`, `Look::images` in C++, `images` in JavaScript's options), and they are in its key. One that isn't given is clear. An image can't go on across a texture that repeats.
 - **`debug`**: up to three lets, shown in the masks texture as R, G and B.
 
 The expressions can use:
@@ -133,7 +141,8 @@ The expressions can use:
 - `+ - * /` and parentheses;
 - `smooth(e0, e1, x)`, `mix(a, b, t)`, `clamp01`, `min`, `max`, `abs`, `sqrt`, `pow`, `floor`, `sin` and `cos` (radians);
 - `fbm(frequency, octaves, salt [, sx, sy, sz])`, value noise at the texel's position with the axes optionally scaled;
-- `specks(cell, density, salt)`, scattered chips as a pair (depth, big).
+- `specks(cell, density, salt)`, scattered chips as a pair (depth, big);
+- `image(name, x, y, width)`, the colour of an image of the host's laid `width` metres across, at `x` and `y` metres from its middle (y up), and `imageCover(...)`, the same arguments, its alpha, 0 outside it (see `images`).
 
 With a `stock` there are also `stock` (the texel's point in it, metres) and `stockNormal` (its normal there). These functions take any point, so what happened to the stuff last is undone first: a fault is a shift of the point by a value of its own per side, a fold is a shift that varies smoothly, and what is older is looked up at the shifted point. `salt` is a number that tells one pattern from another.
 

@@ -66,6 +66,19 @@ typedef struct PatinaContact {
   double strength;
 } PatinaContact;
 
+typedef struct PatinaImage {
+  uint32_t width, height;
+  const uint8_t* rgba;         /* rows top to bottom; NULL: none */
+} PatinaImage;
+
+/* (C API 15) An image of the host's for a material that names it ("images"), as a decal, a mask or a scan. Its expressions
+ * sample it with image() and imageCover(). Colours in sRGB, unless the material has it as "linear"; the alpha is how much
+ * of it there is. Those a material doesn't name are passed over, and one that isn't given is clear. Its pixels are in the key. */
+typedef struct PatinaInputImage {
+  const char* name;
+  PatinaImage image;
+} PatinaInputImage;
+
 typedef struct PatinaPartDesc {
   const char* name;            /* seeds the noise: the same name, the same wear */
   PatinaMeshDesc mesh;
@@ -88,12 +101,9 @@ typedef struct PatinaPartDesc {
                                   whole bake with the placement, below the mask; only where some texel differs) and
                                   the mask's placement (half the texels). Its key reads the placement as the part
                                   sees it: turned copies with the weather the same way up share it. */
+  const PatinaInputImage* images;   /* (C API 15) */
+  uint32_t imageCount;
 } PatinaPartDesc;
-
-typedef struct PatinaImage {
-  uint32_t width, height;
-  const uint8_t* rgba;         /* rows top to bottom; NULL: none */
-} PatinaImage;
 
 enum PatinaImageKind {
   PATINA_ALBEDO = 0,           /* sRGB */
@@ -129,6 +139,8 @@ typedef struct PatinaTileDesc {
   uint32_t pixels;           /* along a side */
   int facing;                /* the part's axis it faces */
   const double* up;          /* 3 numbers, in the part's frame: so that dust and moss lie on a floor and not on a ceiling; NULL: nothing settles on it */
+  const PatinaInputImage* images;
+  uint32_t imageCount;
 } PatinaTileDesc;
 /* (C API 14; until 15 with its arguments one by one) Bakes one, for a surface too large to have a texture of its own: each
  * edge goes on from the opposite one. The images are read as a part's (patina_baked_image, patina_baked_height); there are

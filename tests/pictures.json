@@ -1,0 +1,15 @@
+{
+  "name": "pictures",
+  "images": {"badge": {}, "weave": {"linear": true, "repeats": true}},
+  "generators": [{"type": "scratches", "name": "scuffs", "amount": 40, "density": "0.3 + imageCover(badge, position.x - 0.08, position.y - 0.05, 0.1)"}],
+  "let": {
+    "near": "image(weave, position.x + 0.3 * position.z, position.y, 0.08)",
+    "far": "image(weave, position.x, position.y + position.z, 0.0051)",
+    "on": "imageCover(badge, position.x - 0.1, position.y - 0.06, 0.11)"
+  },
+  "layers": [
+    {"name": "cloth", "albedo": "0.2 + 0.4 * near", "roughness": "0.4 + 0.5 * far.y", "metalness": 0, "height": "0.0003 * near.x"},
+    {"name": "badge", "albedo": {"to": "image(badge, position.x - 0.1, position.y - 0.06, 0.11)", "mask": "on"}},
+    {"name": "small", "albedo": {"to": "image(badge, position.x - 0.03, position.y - 0.02, 0.012)", "mask": "imageCover(badge, position.x - 0.03, position.y - 0.02, 0.012)"}, "metalness": {"to": 1, "mask": "scuffs"}}
+  ]
+}

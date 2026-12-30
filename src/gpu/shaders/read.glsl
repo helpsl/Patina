@@ -28,4 +28,5 @@ float MapAt(const int i) {
 bool PlacementAt(uint i, uint idx) {
     return F1(P.maps[i]).v[idx] != (P.neutral[i] == 0UL ? 0 : F1(P.neutral[i]).v[idx]);
 }
+uint ImageWord(uint i) { return U1(P.images).v[i]; }
 #define NoiseAt(i) NoiseRef(P.noises).v[i]

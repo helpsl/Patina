@@ -1,4 +1,5 @@
 #include "prepared.hpp"
+#include "images.hpp"
 
 #include "../detail.hpp"
 #include "../generators.hpp"
@@ -122,6 +123,7 @@ Prepared Prepare(const Device& device, const PartInput& in) {
     out.triArea = AreasOf(in.mesh, in.pose);
     for (const Contact& c : in.contacts)
         out.contacts.insert(out.contacts.end(), {c.centre.x, c.centre.y, c.centre.z, c.radius, c.strength});
+    out.images = ImageWords(m, in.look);
 
     const BakeOptions& options = in.options;
     const bool fine = in.look.detail && m.fineDetail.on;

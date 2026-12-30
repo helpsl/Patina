@@ -4,6 +4,7 @@
 
 #include <patina/bake.hpp>
 #include <patina/growth.hpp>
+#include <patina/patina.h>
 #include <patina/stages.hpp>
 
 #include "json.hpp"
@@ -30,6 +31,9 @@ struct SmartBlock {
 
 // `materialDir`: where files are looked for (null: the current folder). Throws std::exception.
 SmartBlock ParseSmartBlock(const std::string& text, const char* materialDir);
+// A part's, or a tile's, with the host's images that its material names. Throws for one that is no image.
+SmartBlock SmartBlockOf(const PatinaPartDesc& part);
+SmartBlock SmartBlockOf(const PatinaTileDesc& tile);
 
 // What the block's material is called ("worn_paint" if it has none).
 std::string MaterialNameOf(const json::Value& block);

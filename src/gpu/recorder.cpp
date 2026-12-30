@@ -56,6 +56,8 @@ void Recorder::uploadPart() {
     data.chartTexel = recording.upload(prepared.chartTexel);
     data.chartAngle = recording.upload(prepared.chartAngle);
     data.contacts = recording.upload(prepared.contacts);
+    if (!prepared.images.empty())
+        data.images = recording.upload(prepared.images);
     data.contactCount = static_cast<uint32_t>(in.contacts.size());
     data.triCount = static_cast<uint32_t>(in.mesh.indices.size() / 3);
 }

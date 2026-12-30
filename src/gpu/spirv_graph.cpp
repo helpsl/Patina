@@ -107,7 +107,7 @@ public:
             {"position_", m_vec3}, {"normal_", m_vec3}, {"uv_", m_vec3}, {"stock_", m_vec3}, {"stockNormal_", m_vec3},
             {"uniform_", m_float}, {"map_", m_float}, {"div_", m_float}, {"sqrt_", m_float}, {"smooth_", m_float}, {"pow_", m_float}, {"sin_", m_float}, {"cos_", m_float},
             {"atan2_", m_float}, {"noiseMade_", m_float}, {"fbm_", m_float}, {"fbm6_", m_float}, {"noise_", m_float}, {"noiseBy_", m_float}, {"randEvery_", m_float}, {"layersEvery_", m_vec3}, {"grainsBy_", grain},
-            {"wave_", m_float}, {"inside_", m_float}, {"line_", m_float}, {"specks_", m_vec2}, {"rand_", m_float}, {"layers_", m_vec3}, {"grains_", grain}, {"grainEdge_", m_float},
+            {"wave_", m_float}, {"inside_", m_float}, {"line_", m_float}, {"specks_", m_vec2}, {"rand_", m_float}, {"layers_", m_vec3}, {"grains_", grain}, {"grainEdge_", m_float}, {"image_", m_vec3}, {"imageCover_", m_float},
             {"out1_", nothing}, {"out3_", nothing}};
         for (const auto& [name, type] : functions)
             m_functions[name] = {m_next, type}, m_byId[m_next++] = name;
@@ -537,6 +537,8 @@ private:
         case Node::Wave: return single(call("wave_", {point(a[0]), component(a[1]), component(a[2]), component(a[3])}));
         case Node::Inside: return single(call("inside_", {component(a[0]), component(a.size() > 1 ? a[1] : number(1))}));
         case Node::Line: return single(call("line_", {component(a[0]), component(a[1]), component(a.size() > 2 ? a[2] : number(1))}));
+        case Node::Image: return parts(call("image_", {integer(s.index), component(a[0]), component(a[1]), component(a[2])}), 3);
+        case Node::ImageCover: return single(call("imageCover_", {integer(s.index), component(a[0]), component(a[1]), component(a[2])}));
         case Node::Grains:
         case Node::GrainPoint:
         case Node::GrainEdge: {

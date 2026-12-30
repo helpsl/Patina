@@ -104,6 +104,13 @@ struct Material::Impl {
     // The lets and layers worked out at samples x samples points of each texel and averaged ("samples", 1 to 4):
     // for a pattern finer than the texels, of which one point a texel would draw noise.
     int samples = 1;
+    // The host's images that it reads (Look::images), as image(name, ...) counts them.
+    struct InputImage {
+        std::string name;
+        bool linear = false;    // numbers, not colours in sRGB
+        bool repeats = false;   // over and over, else clear round it
+    };
+    std::vector<InputImage> images;
     bool hasHeight = false; // a layer sets the height: a normal map is baked
     bool readsUnder = false; // a layer reads underAlbedo, underRoughness, underMetalness or underHeight
     // What the Extra channels are, if anything: a clear film whose colour goes with the angle ("film": layers set "film" 0 to
