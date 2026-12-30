@@ -1,5 +1,5 @@
 // How wide a scratch is (piece.glsl). Over scratches.glsl.
-// Its sides `t` (0 to 1) along: `width` metres where it is deepest, narrower to its ends.
+// The two sides of a scratch at `t` of its length (0 to 1): `width` metres apart where it is deepest, closer to its ends.
 Sides StrokeSides(Stroke k, float t, float width) {
     const float turned = k.bend * t, far = k.len * t, a = k.angle + turned, x = k.x + 0.5f + Cos(a) * far, y = k.y + 0.5f + Sin(a) * far;
     const float half_ = 0.5f * Div(width, TexelSize()) * ChartScale(k.face) * max(0.0f, SinTurns(0.5f * t)) * (0.5f + 0.5f * k.depth);

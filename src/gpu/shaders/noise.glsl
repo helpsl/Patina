@@ -102,7 +102,7 @@ SHARED float SpotOver(float d, float inner, float outer, float texel) {
     const float wide = max(outer - inner, 1.5f * texel), middle = 0.5f * (inner + outer), from = max(0.0f, middle - 0.5f * wide), to = middle + 0.5f * wide;
     return d >= to ? 0.0f : Div(SpotArea(inner, outer - inner), SpotArea(from, to - from)) * (1.0f - Smooth(from, to, d));
 }
-// It where a surface cuts a ball, `high` off its middle.
+// SpotOver for a ball that a surface cuts `high` off its middle.
 SHARED float BallOver(float d, float high, float inner, float outer, float texel) {
     if (high >= outer)
         return 0.0f;

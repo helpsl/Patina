@@ -128,7 +128,7 @@ The expressions can use:
 - numbers and `$parameters`;
 - the maps `convex`, `crease`, `broadConvex`, `occlusion`, `contact` and the generators' maps (a `flow` adds `<name>` and `<name>Deposit`, `branches` `<name>` and `<name>Cover`);
 - `position` and `normal` (scene space, metres), with `.x .y .z`;
-- `uv`, the distance over the texel's face in metres, with `.u .v`: the mesh's own UVs, before the atlas (measured over each face; a sweep's v runs along its whole path, so bands round a cable line up face to face);
+- `uv`, the distance over the texel's face in metres, with `.u .v`: the mesh's own UVs, before the atlas (with v along a cable's whole length, bands round it line up from face to face);
 - `below`, the channel so far, in a layer;
 - `+ - * /` and parentheses;
 - `smooth(e0, e1, x)`, `mix(a, b, t)`, `clamp01`, `min`, `max`, `abs`, `sqrt`, `pow`, `floor`, `sin` and `cos` (radians);
@@ -274,7 +274,7 @@ A stage that draws a map can read maps and parameters, not values: maps are draw
 
 ## One part, from the command line
 
-`patina_bake` bakes a single part with no scene around it. It reads an OBJ: a group per face of the solid, with UVs measured as distance over the face. It writes the textures as PAM, plus the mesh again with the atlas's UVs.
+`patina_bake` bakes a single part with no scene around it. It reads an OBJ with a group per face of the solid, with UVs measured as distance over the face. It writes the textures as PAM, plus the mesh again with the atlas's UVs.
 
 ```sh
 patina_bake part.obj out/part --scale 0.001 --texel 0.0025 --paint 0.56 0.54 0.49

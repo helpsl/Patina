@@ -119,10 +119,6 @@ struct Reach {
 // How enclosed a texel is: a bake reads only `scene`'s points within this radius of the part's texels (`texel`: metres).
 Reach EnclosureReach(float texel);
 
-// The mesh's UVs must be the atlas's (LayOut). `scene` is everything round
-// the part (for enclosure); `contacts` where hands rest. Throws
-// std::runtime_error for a parameter the material does not have, or of the
-// wrong size.
 // The renderer's half of a material's detail layer (empty if it has none):
 // the noise to tile over the part (octave groups: frequency, octaves, amount)
 // and each chip layer as drawn, from the look's parameters.
@@ -175,6 +171,10 @@ Image FineDetail(const DetailLook& look, uint32_t size, float tile, uint64_t see
 // octaves rounded to whole cycles over the tile so it repeats seamlessly.
 Image DetailNoise(const DetailLook& look, uint32_t size, float tile, uint64_t seed = 0x5eed);
 
+// The mesh's UVs must be the atlas's (LayOut). `scene` is everything round
+// the part (for enclosure); `contacts` where hands rest. Throws
+// std::runtime_error for a parameter the material does not have, or of the
+// wrong size.
 Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look& look, const PointCloud& scene,
               const std::vector<Contact>& contacts, const BakeOptions& options = {});
 

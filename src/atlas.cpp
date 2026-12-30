@@ -480,15 +480,10 @@ Atlas LayOut(Mesh& mesh, const Pose& pose, float texelsPerUnit, const LayOutOpti
         mask.order();
     };
 
-    // (the first 24 attempts shrink by the square root of the overflow and the 24th takes any
-    // packing that placed every chart: area-bound parts. A long thin part, a 6 m tube, can still
-    // place nothing by then, and used to come out empty (0 x 0: a crash in the scratch generator,
-    // 2026-11-27); it goes on shrinking linearly. Parts that laid out before lay out the same.)
-    // A part still not laid out after those 48 goes on (attempts 48-95: no part that laid out
-    // before gets there, so every layout before is the same): a packing that left a chart out
-    // counts as overflowing by a quarter, 21 % less density each time. The HF lights cable (4 m, 0.5 mm
-    // texel: 8,000-texel strips) widened 8 times without reaching the cap, its overflow stayed 1,
-    // and 2 % less each attempt left it 0 x 0 after 48: never baked, baked again every pass.
+    // Each attempt that doesn't fit is followed by one at a lower density: by the square root of the overflow at first, which
+    // suits a part bound by its area; the 24th takes any size that places every chart. A long thin part may place nothing
+    // by then: it goes on by the whole overflow, and after 48 a chart left out counts as a quarter over, at least.
+    // Up to the 48th they must not change, or parts laid out before would get another layout.
     const int kAttempts = 96;
     for (int attempt = 0; attempt < kAttempts; ++attempt) {
         // both turns of every chart at this density

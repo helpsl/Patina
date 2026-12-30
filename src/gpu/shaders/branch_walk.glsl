@@ -1,6 +1,6 @@
 // How far a branch gets. Over branch_path.glsl and Taken: how early another was at a texel (0: none).
-// How many of its steps there are before it comes to where another was before it, or leaves its face. The first few are
-// let be: they are on what it leaves.
+// How many steps a branch takes before it meets one that was there earlier, or leaves its face. Its first few always
+// count: they still lie on the branch it forks from.
 int StepsTaken(Branch k) {
     int i = 0;
     for (; k.steps > 0 && i <= k.steps; ++i) {

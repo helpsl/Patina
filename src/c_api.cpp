@@ -295,22 +295,17 @@ Spec ParseSpec(const std::string& text, const char* materialDir) {
 
 using detail::Sha256;
 
-// What a bake makes from what it reads: bump it whenever that changes (the
-// look, the layout, an encoding), so every part keyed before is baked again.
-// A version, not the code's own hash: a key must be the same on every
-// platform and build (a scene's wear baked on a desktop is a headset's too),
-// and a rebuild that changes nothing must not bake everything again.
-// bake 2 (2026-12-09): per-candidate scratch / fleck / drop streams, built-in materials' text keyed,
-// the intrinsic seed from the mesh and material, the wear split's placement rule
-// bake 3 (2026-12-09): the wear split everywhere (the intrinsic and placement bakes as fixed in a8fdeba:
-// part-frame flow, no normal-only variant, no empty mask), one version for the full rebake
-// bake 4 (2026-12-09): the surface sums a bucket of texels at a time in float SIMD lanes (that stage 1.6-3.3x
-// faster on 6 cores; the low bits differ, and a cell counted twice through a shared hash key now counts once)
-// bake 5 (2026-12-29): the whole bake in float with the shaders' own text, so the CPU and Vulkan give the same bytes; the
-// fill reads halves on the CPU too; tape_wrap's shades by rand()
+// Part of every key: bump it when a bake gives something else from the same input, so that all are baked again. Not a
+// hash of the code: a key must be the same on every platform and build.
+// 2: a random stream for each scratch, fleck and drop; built-in materials' text in keys; the wear split's placement rule.
+// 3: the wear split in every bake.
+// 4: surface sums a bucket of texels at a time in float, each point counted once.
+// 5: all in float with the shaders' own text: the same bytes on the CPU and Vulkan.
+// 6: scratches and flecks cover texels by exact area, scratches with a width in metres; specks finer than a texel spread.
 constexpr const char* kBakeVersion = "patina bake 6";
 
-// A name's hash, the same on every platform (std::hash isn't): the look's seeds.
+// A name's hash, the same on every platform (std::hash isn't): the look's seeds. FNV-1a, but its start lacks a digit of
+// the usual one (14695981039346656037): to correct it would change every seed.
 uint64_t NameHash(const std::string& name) {
     uint64_t h = 1469598103934665603ull;
     for (unsigned char c : name)

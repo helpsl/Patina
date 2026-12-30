@@ -514,6 +514,7 @@ Prepared Prepare(const Device& g, const PartInput& in) {
     const bool fine = in.look.detail && m.fine.on;
     out.masked = (options.split || options.neutral) && m.mask.on;
     out.extra = m.extra.what != Material::Impl::Extra_::None;
+    // (bake.cpp keeps heights it isn't asked for as well: only time is lost there)
     out.hasHeight = m.hasHeight && (in.normals || options.height) && !(fine && !m.fine.normals);
     out.graph = {.detailed = in.look.detail && !m.detailLayers.empty(), .fine = fine, .masked = out.masked, .height = out.hasHeight};
     const auto written = [](auto&& write) {
@@ -665,7 +666,7 @@ public:
         const BakeOptions::Tile& tile = in.options.tile;
         p.tile = tile.metres, p.tilePixels = tile.pixels, p.tileMargin = tile.margin, p.tileImages = tile.images;
         p.width = W, p.height2 = H, p.triCount = static_cast<uint32_t>(triangles), p.mapCount = static_cast<uint32_t>(pre.maps);
-        p.split = pre.split, p.samples = static_cast<uint32_t>(m.samples), p.hasHeight = pre.hasHeight, p.wantNormal = pre.hasHeight;
+        p.split = pre.split, p.samples = static_cast<uint32_t>(m.samples), p.hasHeight = pre.hasHeight;
         p.maskOn = pre.split && m.mask.on, p.placedMaps = pre.placedMaps;
         part = partFor({});
 
@@ -940,7 +941,7 @@ private:
         r.texels(name, kCovered, with(CoveredParameters{covers, most}), W(), H());
     }
     void scratches(const Material::Impl::Generator& gen, const Prepared::Generator& p, uint64_t to, bool neutral) {
-        // (generators.cpp's DrawScratches)
+        // The same steps as DrawScratches (generators.cpp).
         const ScratchSet set = ScratchesOf(data.seed, p.amount, N(), texel, in.options.tile);
         r.clear(kClear, part, to, N());
         r.barrier();
@@ -948,7 +949,7 @@ private:
         keepCover("scratches' cover", to, 1024);
     }
     void branches(const Prepared::Generator& p, uint64_t to, uint64_t covers, bool neutral) {
-        // (generators.cpp's DrawBranches)
+        // The same steps as DrawBranches (generators.cpp).
         const shared::BranchKind& kind = p.branches.kind;
         const BranchSet set = BranchesOf(data.seed, p.branches, N(), texel);
         r.clear(kClear, part, to, N()), r.clear(kClear, part, covers, N());

@@ -133,13 +133,9 @@ void MeasureRound(SurfaceMaps& out, OwnPoints& points, const PointCloud& scene) 
     // Enclosure: how much of what is round the texel within a few centimetres
     // is over it.
     //
-    // A bucket of texels at a time (bake 4, 2026-12-09: per texel through 27
-    // hashed cells this took two thirds of a bake): the texels a radius-sized
-    // cell of space holds share one gather of their neighbours as float arrays,
-    // and each texel sums them four at a time (simd4.hpp) as whole numbers of
-    // 2^-20: the same whatever their order, so what else is in a cloud, how
-    // many lanes there are, or that neighbours.comp hashes them otherwise. (Each point counts once:
-    // the old walk counted a cell twice when two of its 27 shared a hash key.)
+    // A bucket of texels at a time: those in a radius-sized cell of space share one gather of their neighbours as float
+    // arrays, summed four at a time (simd4.hpp). The sums are whole numbers of 2^-20, so that they are the same in any
+    // order: whatever else is in the cloud, and as neighbours.comp has them.
     constexpr size_t Lanes = PointCloud::kBinLanes;
     static_assert(Lanes == 8);
     struct Sums {

@@ -25,7 +25,7 @@ struct SurfaceMaps {
     // triangles it lies, in texels (0 inside; the gutter beyond).
     std::vector<std::array<float, 3>> position, normal;
     // and the distance over its face (the mesh's own UVs, before the atlas),
-    // in metres: sweeps run v along the whole path.
+    // in metres.
     std::vector<std::array<float, 2>> uv;
     float wide[3] = {1, 1, 1}; // the Reach::share of convex and crease, of broadConvex and of occlusion (bands.glsl)
     std::vector<float> chartTexel; // metres per texel, chart by chart (coarser away from the focus)
@@ -44,15 +44,9 @@ struct SurfaceMaps {
         maps.push_back({name, std::vector<float>(size_t(width) * height, 0.0f)});
         return maps.back().values;
     }
-    int find(const std::string& name) const {
-        for (size_t i = 0; i < maps.size(); ++i)
-            if (maps[i].name == name)
-                return static_cast<int>(i);
-        return -1;
-    }
 };
 
-// The maps MeasureSurface makes, in order.
+// The maps MeasureRound and MeasureContacts make, in order.
 constexpr const char* kSurfaceMaps[] = {"convex", "crease", "broadConvex", "occlusion", "contact"};
 
 // Where each texel is on the solid, and those maps, 0 yet. The mesh's UVs must be the atlas's.

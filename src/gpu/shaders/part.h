@@ -27,7 +27,7 @@ struct PartData {
     float stockTurn[9], stockFrom[3], stockAt[3], stockScale;
     uint width, height2, triCount, mapCount;
     uint contactCount;
-    uint split, samples, hasHeight, wantNormal, maskOn;
+    uint split, samples, hasHeight, maskOn;
     uint placedMaps;          // a bit each map that reads the placement
     uint noiseCount;
     float tile;               // a texture that repeats (repeat.glsl): metres (0: none)

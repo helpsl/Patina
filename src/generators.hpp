@@ -65,7 +65,8 @@ void DrawScratches(const SurfaceMaps& surface, const Atlas& atlas, float amount,
 void DrawExposure(const SurfaceMaps& surface, const Occluders* occluders, const Vec3& direction, bool aroundNormal,
                   float cone, float reach, int rays, std::vector<float>& out);
 
-// How much each texel faces a direction: the cosine between them, -1 to 1.
+// How much each texel faces a direction: the cosine between them, -1 to 1; with `side`, how much it is side on to it,
+// 1 - |cosine|.
 void DrawFacing(const SurfaceMaps& surface, const Vec3& direction, bool side, std::vector<float>& out);
 
 // Flecks: dots `amount` per square centimetre where `density` (per texel)
