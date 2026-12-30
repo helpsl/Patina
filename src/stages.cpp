@@ -20,7 +20,7 @@ namespace {
 
 using json::Value;
 
-[[noreturn]] void Fail(const std::string& where, const std::string& what) { throw std::runtime_error(where + ": " + what); }
+using detail::Fail;
 
 // ---- What each stage's properties are: the one place that says so. A visitor reads, writes or lists them.
 

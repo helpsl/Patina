@@ -2,12 +2,13 @@
 
 // A material compiled: its expressions parsed, its names resolved to indices.
 
-#include <optional>
 #include <patina/bake.hpp>
 #include <patina/material.hpp>
 
 #include "expr.hpp"
 
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -15,6 +16,7 @@
 namespace patina {
 
 namespace detail {
+[[noreturn]] inline void Fail(const std::string& where, const std::string& what) { throw std::runtime_error(where + ": " + what); }
 // What the second map of a stage that draws two is called, after the stage's name (null: it draws one).
 inline const char* SecondMap(std::string_view type) { return type == "flow" ? "Deposit" : type == "branches" ? "Cover" : nullptr; }
 } // namespace detail

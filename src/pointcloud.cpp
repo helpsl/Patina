@@ -15,9 +15,7 @@ void PointCloud::add(const Mesh& mesh, const Pose& pose, float spacing, uint64_t
     auto meets = [&](const Vec3& a, const Vec3& b, const Vec3& c, std::vector<const Box*>& boxes) {
         boxes.clear();
         for (const Box& box : *clip)
-            if (!(std::max({a.x, b.x, c.x}) < box.lo.x || std::min({a.x, b.x, c.x}) > box.hi.x ||
-                  std::max({a.y, b.y, c.y}) < box.lo.y || std::min({a.y, b.y, c.y}) > box.hi.y ||
-                  std::max({a.z, b.z, c.z}) < box.lo.z || std::min({a.z, b.z, c.z}) > box.hi.z))
+            if (detail::BoundsMeet(a, b, c, box))
                 boxes.push_back(&box);
         return !boxes.empty();
     };

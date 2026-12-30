@@ -431,8 +431,7 @@ private:
         default: break;
         }
         // Of numbers and parameters alone: worked out here, as the CPU does.
-        const bool texel = s.kind == Node::Call && (s.fn == Node::Fbm || s.fn == Node::Specks || s.fn == Node::Noise || s.fn == Node::Wave || s.fn == Node::Inside || s.fn == Node::Line);
-        bool all = !texel, uniform = false;
+        bool all = !ReadsTexel(s), uniform = false;
         for (const Value& v : a) {
             all = all && v.known >= 0;
             uniform = uniform || (v.known >= 0 && m_known[v.known].uniform);

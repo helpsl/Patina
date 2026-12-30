@@ -20,10 +20,7 @@ namespace {
 
 using detail::Expr;
 using detail::ExprNames;
-
-[[noreturn]] void Fail(const std::string& where, const std::string& what) {
-    throw std::runtime_error(where + ": " + what);
-}
+using detail::Fail;
 
 // An expression from a string, or a number written as one.
 Expr Compile(const json::Value& v, const ExprNames& names, const std::string& where) {

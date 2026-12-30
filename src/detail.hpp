@@ -23,6 +23,14 @@ namespace patina::detail {
 using shared::Clamp01, shared::Cross, shared::Dot, shared::Length, shared::Mix, shared::Mix64, shared::Normalised, shared::Smooth;
 inline Vec3 FromFloat(const std::array<float, 3>& a) { return {a[0], a[1], a[2]}; }
 
+// Whether the bounds of the triangle a, b, c meet a box (lo, hi).
+template <class Box>
+bool BoundsMeet(const Vec3& a, const Vec3& b, const Vec3& c, const Box& box) {
+    return !(std::max({a.x, b.x, c.x}) < box.lo.x || std::min({a.x, b.x, c.x}) > box.hi.x ||
+             std::max({a.y, b.y, c.y}) < box.lo.y || std::min({a.y, b.y, c.y}) > box.hi.y ||
+             std::max({a.z, b.z, c.z}) < box.lo.z || std::min({a.z, b.z, c.z}) > box.hi.z);
+}
+
 // A stream of draws, 0..1.
 struct Rng {
     uint64_t state;

@@ -43,10 +43,6 @@ struct PatinaBaked {
     double mmPerTexel = 0;
 };
 
-namespace patina {
-Textures BakeAnywhere(const Mesh& mesh, const Atlas& atlas, const Look& look, const BakeOptions& options, bool normals);
-}
-
 namespace {
 
 using Box = PointCloud::Box;
@@ -1112,8 +1108,7 @@ char* patina_material_graph(const char* material, const char* materialDir, char*
 
 } // extern "C"
 
-// (repeating.cpp's bake)
-Textures patina::BakeAnywhere(const Mesh& mesh, const Atlas& atlas, const Look& look, const BakeOptions& options, bool normals) {
+Textures patina::detail::BakeLaidOut(const Mesh& mesh, const Atlas& atlas, const Look& look, const BakeOptions& options, bool normals) {
     const Pose pose;
     const Box bounds = BoundsOf(mesh, pose);
     const std::vector<Box> clip = {bounds};

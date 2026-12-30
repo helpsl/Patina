@@ -125,6 +125,10 @@ Vec3 detail::DirectionOf(const Material::Impl::Generator& g, const BakeOptions& 
                                           r[6] * v.x + r[7] * v.y + r[8] * v.z};
 }
 
+const Material::Impl& detail::MaterialOf(const Look& look) {
+    return (look.material ? look.material : Material::Builtin("worn_paint"))->impl();
+}
+
 BranchOptions detail::BranchesOf(const Material::Impl::Generator& g, const BakeOptions& options, const ExprContext& once) {
     const Vec3 way = g.direction.empty() ? Vec3{} : Normalised(DirectionOf(g, options));
     return {g.amount.eval(once).v[0],
@@ -134,8 +138,7 @@ BranchOptions detail::BranchesOf(const Material::Impl::Generator& g, const BakeO
 }
 
 MaskLook GetMaskLook(const Look& look) {
-    const Material* material = look.material ? look.material : Material::Builtin("worn_paint");
-    const Material::Impl& m = material->impl();
+    const Material::Impl& m = MaterialOf(look);
     MaskLook out;
     if (!m.mask.on)
         return out;
@@ -155,8 +158,7 @@ MaskLook GetMaskLook(const Look& look) {
 }
 
 DetailLook GetDetailLook(const Look& look) {
-    const Material* material = look.material ? look.material : Material::Builtin("worn_paint");
-    const Material::Impl& m = material->impl();
+    const Material::Impl& m = MaterialOf(look);
     DetailLook out;
     if (m.detailLayers.empty() && !m.fine.on)
         return out;
@@ -433,8 +435,7 @@ void detail::KeepHeights(Textures& t, const std::vector<float>& own, const std::
 }
 
 FilmLook GetFilmLook(const Look& look) {
-    const Material* material = look.material ? look.material : Material::Builtin("worn_paint");
-    const Material::Impl& m = material->impl();
+    const Material::Impl& m = MaterialOf(look);
     if (m.extra.what != Material::Impl::SecondLook::Film)
         return {};
     const std::vector<Val> params = ParamsOf(m, look);
@@ -443,8 +444,7 @@ FilmLook GetFilmLook(const Look& look) {
 
 Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look& look, const PointCloud& scene,
               const std::vector<Contact>& contacts, const BakeOptions& options) {
-    const Material* material = look.material ? look.material : Material::Builtin("worn_paint");
-    const Material::Impl& m = material->impl();
+    const Material::Impl& m = MaterialOf(look);
     const std::vector<Val> params = ParamsOf(m, look);
     const uint32_t W = atlas.width, H = atlas.height;
     const size_t N = size_t(W) * H;

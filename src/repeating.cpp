@@ -23,9 +23,6 @@ namespace patina {
 
 using namespace detail;
 
-// (in c_api.cpp)
-Textures BakeAnywhere(const Mesh& mesh, const Atlas& atlas, const Look& look, const BakeOptions& options, bool normals);
-
 namespace {
 
 using Node = Expr::Node;
@@ -226,9 +223,7 @@ private:
     }
 
     static bool dependsOnParametersAlone(const Call& c) {
-        const Node::Fn fn = c.step.fn;
-        const bool readsTexel = c.step.kind == Node::Call && (fn == Node::Fbm || fn == Node::Specks || fn == Node::Noise || fn == Node::Wave || fn == Node::Inside || fn == Node::Line);
-        return !readsTexel && !c.args.empty() && std::all_of(c.args.begin(), c.args.end(), [](const TileDrift& arg) { return arg.known.has_value(); });
+        return !ReadsTexel(c.step) && !c.args.empty() && std::all_of(c.args.begin(), c.args.end(), [](const TileDrift& arg) { return arg.known.has_value(); });
     }
     int rewriteKnown(Call& c) {
         std::vector<Val> values;
@@ -490,8 +485,7 @@ void LayFlat(uint32_t side, uint32_t pixels, float metres, float marginMetres, M
 Textures BakeRepeating(const Look& given, float metres, uint32_t pixels, bool normals, bool height) {
     if (!(metres > 0) || !std::isfinite(metres) || pixels < 4 || pixels > 8192)
         throw std::runtime_error("a tile is metres over 0, and 4 to 8192 pixels");
-    const Material* material = given.material ? given.material : Material::Builtin("worn_paint");
-    auto rewritten = std::make_shared<Material::Impl>(material->impl());
+    auto rewritten = std::make_shared<Material::Impl>(MaterialOf(given));
     // The corrections hold for these parameters only: they become the material's defaults, and the look sets none.
     const std::vector<Val> params = ParamsOf(*rewritten, given);
     rewritten->defaults = params;
@@ -512,7 +506,7 @@ Textures BakeRepeating(const Look& given, float metres, uint32_t pixels, bool no
 
     BakeOptions options;
     options.neutral = true, options.tile = tile, options.height = height, options.name = "tile";
-    Textures out = BakeAnywhere(mesh, atlas, look, options, normals);
+    Textures out = BakeLaidOut(mesh, atlas, look, options, normals);
     for (Image* image : {&out.albedo, &out.pbr, &out.masks, &out.normal, &out.extra})
         if (!image->rgba.empty())
             CutMargin(image->rgba, side, tile, 4), image->width = image->height = pixels;

@@ -11,6 +11,7 @@
 
 namespace patina::detail {
 
+const Material::Impl& MaterialOf(const Look& look);
 // The material's parameters, as the look overrides them.
 std::vector<Val> ParamsOf(const Material::Impl& m, const Look& look);
 // Where the part is in its stock (m.stock >= 0).
@@ -19,5 +20,8 @@ StockFrame StockOf(const Material::Impl& m, const std::vector<Val>& params, cons
 Vec3 DirectionOf(const Material::Impl::Generator& g, const BakeOptions& options);
 // A `branches` generator's, `once`: the parameters.
 BranchOptions BranchesOf(const Material::Impl::Generator& g, const BakeOptions& options, const ExprContext& once);
+
+// Bakes a mesh whose UVs are the atlas's already, with nothing round it: on whichever device bakes parts.
+Textures BakeLaidOut(const Mesh& mesh, const Atlas& atlas, const Look& look, const BakeOptions& options, bool normals);
 
 } // namespace patina::detail

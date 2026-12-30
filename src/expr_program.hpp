@@ -42,6 +42,12 @@ struct Expr::Program {
     }
 };
 
+// Whether a call hangs on the texel even if all its arguments are parameters.
+inline bool ReadsTexel(const Expr::Program::Step& step) {
+    using Node = Expr::Node;
+    return step.kind == Node::Call && (step.fn == Node::Fbm || step.fn == Node::Specks || step.fn == Node::Noise || step.fn == Node::Wave || step.fn == Node::Inside || step.fn == Node::Line);
+}
+
 // One step's value from its arguments', for one that reads nothing of the texel.
 Val EvalStep(const Expr::Program::Step& step, const std::vector<Val>& args);
 

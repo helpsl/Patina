@@ -9,7 +9,14 @@
 
 #include <patina/occluders.hpp>
 
+#include <algorithm>
+
 namespace patina::detail {
+
+// How far off the surface a ray starts, metres, so that it doesn't meet the texel's own triangle.
+inline float RayLift(float texel) { return std::max(0.0003f, texel * 0.5f); }
+// A blur no narrower than the texels can show.
+inline float BlurRadius(float radius, float texel) { return std::max(radius, texel * 0.75f); }
 
 // Which way most scratches go, and how many there are to draw, for a part of so many texels of so many metres (or a tile).
 struct ScratchSet {

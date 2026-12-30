@@ -469,8 +469,7 @@ struct Prepared {
 };
 
 Prepared Prepare(const Device& g, const PartInput& in) {
-    const Material* material = in.look.material ? in.look.material : Material::Builtin("worn_paint");
-    Prepared out{.m = material->impl()};
+    Prepared out{.m = MaterialOf(in.look)};
     const Material::Impl& m = out.m;
     out.params = ParamsOf(m, in.look);
     const Mesh& mesh = in.mesh;
@@ -1014,7 +1013,7 @@ private:
         const uint64_t values = r.memory(N() * 4);
         r.texels("blur source " + pre.m.name, spirv(p.shader), With(partFor(p.shader), SourceParameters{values, neutral}), W(), H());
         r.barrier();
-        const float radius = std::max(gen.radius, texel * 0.75f);
+        const float radius = BlurRadius(gen.radius, texel);
         const Cloud grid = texelGrid(radius, values, true);
         r.lap("blur grid");
         r.texels(std::format("blur {:.4f}", radius / texel), kBlur, with(BlurParameters{grid.ends, grid.points, grid.normals, values, to, grid.perCell, radius, grid.mask}),
@@ -1035,7 +1034,7 @@ private:
     void exposure(const Material::Impl::Generator& gen, uint64_t to) {
         const Vec3 direction = Normalised(DirectionOf(gen, in.options));
         const bool round = gen.direction == "normal";
-        const float lift = std::max(0.0003f, texel * 0.5f);
+        const float lift = RayLift(texel);
         r.texels(std::format("exposure {}", gen.rays), g.rays && rayScene ? kExposure_RAYS : kExposure,
                  with(ExposureParameters{to, rayScene, rayTris, r.upload(RaysOf(direction, round, gen.cone, gen.rays)), lift, gen.reach, static_cast<uint32_t>(gen.rays), round}), W(), H(), Always, 65536);
     }

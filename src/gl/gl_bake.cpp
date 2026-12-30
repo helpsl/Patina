@@ -442,7 +442,7 @@ private:
         use("", {{"tree.glsl"}, {"gl/tree_read.glsl"}, {"exposure.glsl"}, {"gl/exposure.frag"}});
         set("tNodes", m_nodes), set("tTris", m_tris), set("tWays", rays), set("uAnything", m_anything);
         set("uRays", uint32_t(ways.size())), set("uAround", around);
-        set("uLift", std::max(0.0003f, in.surface.texel * 0.5f)), set("uReach", gen.reach);
+        set("uLift", RayLift(in.surface.texel)), set("uReach", gen.reach);
         into({map});
         coverAll(map, kLongRows);
         keep(s.map, false);
@@ -665,7 +665,7 @@ private:
 
     void blur(const PlannedStage& s, bool neutral) {
         const SurfaceMaps& t = in.surface;
-        const float radius = std::max(s.generator->radius, t.texel * 0.75f);
+        const float radius = BlurRadius(s.generator->radius, t.texel);
         Cells c = cells(Hash(size_t(W) * H, radius, [&](size_t i, Four& at, Four& normal) {
             if (t.chart[i] < 0 || t.dist[i] >= kInside)
                 return false;

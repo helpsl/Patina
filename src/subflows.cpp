@@ -20,8 +20,6 @@ using json::Value;
 namespace detail {
 namespace {
 
-[[noreturn]] void Fail(const std::string& where, const std::string& what) { throw std::runtime_error(where + ": " + what); }
-
 std::string In(const std::string& s) { return "(" + s + ")"; }
 
 // Magnus's formula (over water; over ice below 0): the temperature at which air with this much water in it is full of it.

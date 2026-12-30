@@ -305,7 +305,7 @@ void DrawExposure(const SurfaceMaps& surface, const Occluders* occluders, const 
     const uint32_t W = surface.width, H = surface.height;
     const std::vector<Vec3> ways = RaysOf(direction, aroundNormal, cone, rays);
     // off the surface by half a texel (at least 0.3 mm), past the facets round it
-    const float lift = std::max(0.0003f, surface.texel * 0.5f);
+    const float lift = RayLift(surface.texel);
     ParallelRows(H, [&](uint32_t y) {
         shared::Open open{ways, occluders};
         for (uint32_t x = 0; x < W; ++x) {
@@ -345,7 +345,7 @@ void DrawBlur(const SurfaceMaps& surface, const Expr& source, ExprContext contex
     const uint32_t W = surface.width, H = surface.height;
     context.maps = &surface;
     const std::vector<float> in = ValuesOf(surface, source, context, false);
-    const float r = std::max(radius, surface.texel * 0.75f);
+    const float r = BlurRadius(radius, surface.texel);
     const TexelGrid grid(surface, r);
     ParallelRows(H, [&](uint32_t y) {
         shared::Blur blur{{surface}, grid, in};

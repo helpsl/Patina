@@ -16,9 +16,7 @@ void Occluders::add(const Mesh& mesh, const Pose& pose, const std::vector<PointC
         if (clip) {
             bool meets = false;
             for (const PointCloud::Box& box : *clip)
-                meets = meets || !(std::max({a.x, b.x, c.x}) < box.lo.x || std::min({a.x, b.x, c.x}) > box.hi.x ||
-                                   std::max({a.y, b.y, c.y}) < box.lo.y || std::min({a.y, b.y, c.y}) > box.hi.y ||
-                                   std::max({a.z, b.z, c.z}) < box.lo.z || std::min({a.z, b.z, c.z}) > box.hi.z);
+                meets = meets || detail::BoundsMeet(a, b, c, box);
             if (!meets)
                 continue;
         }
