@@ -3,7 +3,7 @@
 // Four floats at a time: SSE on x86-64, NEON on arm64, plain C++ elsewhere.
 // Every operation is IEEE single precision, rounded once (no fused
 // multiply-adds, square roots and divisions correctly rounded), so the three
-// give the same bits: a bake on a headset matches the desktop's.
+// give the same bits: a bake on a headset or a phone matches the desktop's.
 
 #include <cmath>
 #include <cstdint>
