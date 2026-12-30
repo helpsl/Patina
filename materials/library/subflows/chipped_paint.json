@@ -1,0 +1,25 @@
+{
+  "name": "chipped_paint",
+  "description": "Paint chipped down to primer and metal, over whatever is below: along edges, and wherever it is told.",
+  "inputs": {
+    "paint": {"default": [0.42, 0.4, 0.36], "description": "its colour"},
+    "primer": {"default": [0.2, 0.09, 0.05], "description": "the primer's"},
+    "metal": {"default": [0.6, 0.58, 0.55], "description": "the bare metal's"},
+    "roughness": {"default": 0.5, "description": "the paint's", "least": 0, "most": 1},
+    "amount": {"default": 1, "description": "how chipped", "least": 0, "most": 2},
+    "where": {"default": 0, "description": "more chips here, 0 to 1: any mask"},
+    "depth": {"default": 0.00015, "description": "of the paint, metres", "least": 0, "most": 0.001}
+  },
+  "stages": [
+    {"type": "value", "name": "medium", "expression": "fbm(45, 3, 2)"},
+    {"type": "value", "name": "fine", "expression": "fbm(380, 3, 3)"},
+    {"type": "edge_wear", "name": "edges", "amount": "$amount", "noise": "medium"},
+    {"type": "value", "name": "cut", "expression": "edges_edge * $amount * (0.5 + medium) + 0.9 * clamp01(where) + 0.35 * (fine - 0.5)"},
+    {"type": "value", "name": "toPrimer", "expression": "smooth(0.5, 0.54, cut)"},
+    {"type": "value", "name": "toMetal", "expression": "smooth(0.62, 0.66, cut)"},
+    {"type": "layer", "name": "paint", "albedo": "$paint * (1 + 0.12 * (medium - 0.5))", "roughness": "$roughness", "metalness": 0, "height": "below + $depth"},
+    {"type": "layer", "name": "primer", "albedo": {"to": "$primer", "mask": "toPrimer"}, "roughness": {"to": 0.8, "mask": "toPrimer"}, "height": {"to": "below - 0.75 * $depth", "mask": "toPrimer"}},
+    {"type": "layer", "name": "metal", "albedo": {"to": "$metal", "mask": "toMetal"}, "roughness": {"to": 0.4, "mask": "toMetal"}, "metalness": {"to": 1, "mask": "toMetal"}, "height": {"to": "below - 0.25 * $depth", "mask": "toMetal"}}
+  ],
+  "outputs": {"chips": "toPrimer", "bare": "toMetal"}
+}

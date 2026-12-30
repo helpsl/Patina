@@ -1,9 +1,9 @@
 #pragma once
 
-// What grows on a surface: mould, frost, limescale, moss. A growth is not a material but a definition of its own (JSON, as
-// materials/library/growths has them), put over any material: its maps, values and one layer are added after the material's,
-// under names of their own. How far it has got, and where it starts, it works out from the conditions the part is in; with
-// none given nothing grows. The README's "Growths" has the format.
+// What grows on a surface: mould, frost, limescale, moss. Each is a sub-flow (materials/library/subflows) that ends in a
+// `growth` stage, so a material can have any number of them, told where; and here a host puts them over a material it doesn't
+// change. How far one has got, and where it starts, it works out from the conditions the part is in; with none given nothing
+// grows. The README's "Growths" has more.
 
 #include <string>
 #include <vector>
@@ -18,8 +18,8 @@ struct Condition {
 const std::vector<Condition>& Conditions();
 
 struct GrowthRequest {
-    std::string definition;   // the growth's JSON
-    std::string settings;     // a JSON object: its parameters' values, and "amount" (0 to 1) in place of what the conditions make of it
+    std::string definition;   // the sub-flow's name, or its JSON
+    std::string settings;     // a JSON object: its inputs
 };
 
 // What a renderer needs to draw a growth baked by itself: with t the image's R (patina.h's PATINA_GROWTH) and a the amount,

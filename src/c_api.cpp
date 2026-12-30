@@ -14,6 +14,7 @@
 #endif
 #include "gpu/gpu.hpp"
 #include "json.hpp"
+#include "stages_impl.hpp"
 #include "material_impl.hpp"
 #include "sha256.hpp"
 
@@ -177,19 +178,20 @@ struct Spec {
     GrowthLook growth;        // of one baked by itself
 };
 
-// A growth's definition: a built-in's name, a file's, or its JSON.
+// What grows on a part: a built-in sub-flow's name, or the JSON of one, or of a file.
 std::string GrowthText(const json::Value& v, const char* materialDir) {
     if (v.type == json::Value::Object)
         return json::write(v);
     if (v.type != json::Value::String)
         throw std::runtime_error("\"growth\": a name or a definition expected");
-    for (size_t i = 0; i < detail::kBuiltinGrowthCount; ++i)
-        if (v.s == detail::kBuiltinGrowths[i].name)
-            return detail::kBuiltinGrowths[i].json;
+    for (size_t i = 0; i < detail::kBuiltinSubflowCount; ++i)
+        if (v.s == detail::kBuiltinSubflows[i].name)
+            return v.s;
     return FileContents((std::filesystem::path(materialDir ? materialDir : ".") / v.s).lexically_normal().string());
 }
-// The block's material with what the block says grows on it ("" if it says nothing).
-std::string Grown(const json::Value& block, const std::string& material, const char* materialDir, GrowthLook* look = nullptr) {
+// The block's material as the plain stages it stands for, with what the block says grows on it and what it is in ("" if it
+// is as plain as it was written).
+std::string Grown(const json::Value& block, const std::string& material, const char* materialDir, GrowthLook* look = nullptr, bool* grows = nullptr) {
     const json::Value *growths = block.get("growths"), *alone = block.get("growth"), *conditions = block.get("conditions");
     if (growths && growths->type != json::Value::Array)
         throw std::runtime_error("\"growths\": a list expected");
@@ -210,7 +212,19 @@ std::string Grown(const json::Value& block, const std::string& material, const c
         add(growths->a[i]);
     if (alone)
         add(*alone);
-    return requests.empty() ? std::string() : WithGrowths(material, requests, conditions ? json::write(*conditions) : std::string(), alone, look);
+    if (requests.empty()) {
+        if (material.find("\"stages\"") == std::string::npos)
+            return {};
+        const MaterialChain c = MaterialChain::Parse(material);
+        const bool plain = c.conditions.empty() && std::none_of(c.stages.begin(), c.stages.end(), [](const Stage& s) {
+            return std::holds_alternative<stage::Subflow>(s.does) || std::holds_alternative<stage::Growth>(s.does);
+        });
+        if (plain && (!conditions || WithGrowths(material, {}, json::write(*conditions)) == WithGrowths(material, {}, "")))
+            return {};
+    }
+    if (grows)
+        *grows = true;
+    return WithGrowths(material, requests, conditions ? json::write(*conditions) : std::string(), alone, look);
 }
 
 Spec ParseSpec(const std::string& text, const char* materialDir) {
@@ -263,11 +277,12 @@ Spec ParseSpec(const std::string& text, const char* materialDir) {
         else
             throw std::runtime_error(name + ": \"" + key + "\" is not a number or a colour");
     }
-    spec.grown = Grown(block, spec.own ? spec.text : !spec.path.empty() ? FileContents(spec.path) : BuiltinText(spec.name), materialDir, &spec.growth);
+    bool grows = false;
+    spec.grown = Grown(block, spec.own ? spec.text : !spec.path.empty() ? FileContents(spec.path) : BuiltinText(spec.name), materialDir, &spec.growth, &grows);
     if (!spec.grown.empty()) {
         spec.own = std::make_shared<const Material>(Material::Parse(spec.grown));
         spec.look.material = spec.own.get();
-        spec.look.detail = false;   // (the renderer would draw it over them)
+        spec.look.detail = spec.look.detail && !grows;   // (none with a growth: the renderer would draw it over it)
     }
     return spec;
 }
@@ -600,6 +615,28 @@ char* Copied(const std::string& s) {
     return out;
 }
 
+// A type of stage, as JSON.
+json::Value TypeValue(const StageType& t) {
+    json::Value v = json::Value::object();
+    v.set("type", t.type), v.set("makes", t.makes), v.set("description", t.description);
+    json::Value& list = v.set("properties", json::Value::array());
+    for (const StageType::Property& p : t.properties) {
+        json::Value& q = list.push(json::Value::object());
+        q.set("name", p.name), q.set("kind", p.kind), q.set("description", p.description), q.set("needed", p.needed);
+        if (!p.standard.empty())
+            q.set("default", json::parse(p.standard));
+        if (p.limited)
+            q.set("least", double(std::strtod(std::format("{}", p.least).c_str(), nullptr))),
+                q.set("most", double(std::strtod(std::format("{}", p.most).c_str(), nullptr)));
+        if (!p.choices.empty()) {
+            json::Value& c = q.set("choices", json::Value::array());
+            for (const std::string& s : p.choices)
+                c.push(s);
+        }
+    }
+    return v;
+}
+
 // A text made of a material: a built-in's name, a file's, or its JSON itself.
 char* OfMaterial(const char* material, const char* dir, char* error, uint32_t errorSize, std::string (*make)(const MaterialChain&)) {
     try {
@@ -850,20 +887,30 @@ int patina_growth_look(const char* smart, const char* materialDir, PatinaGrowthL
     }
 }
 
-const char* patina_growths(void) {
-    static const std::string text = [] {
+char* patina_subflows(const char* material, char* error, uint32_t errorSize) {
+    try {
+        MaterialChain own;
+        if (material && *material)
+            own = MaterialChain::Parse(material);
         json::Value out = json::Value::object();
         json::Value& conditions = out.set("conditions", json::Value::array());
         for (const Condition& c : Conditions()) {
             json::Value& v = conditions.push(json::Value::object());
             v.set("name", c.name), v.set("description", c.description), v.set("default", c.standard), v.set("least", c.least), v.set("most", c.most);
         }
-        json::Value& growths = out.set("growths", json::Value::array());
-        for (size_t i = 0; i < detail::kBuiltinGrowthCount; ++i)
-            growths.push(json::parse(detail::kBuiltinGrowths[i].json));
-        return json::write(out);
-    }();
-    return text.c_str();
+        json::Value& list = out.set("subflows", json::Value::array());
+        for (const SubflowType& f : SubflowTypes(&own)) {
+            json::Value& v = list.push(TypeValue(f.type));
+            json::Value& outputs = v.set("outputs", json::Value::array());
+            for (const std::string& o : f.outputs)
+                outputs.push(o);
+            v.set("growth", f.growth), v.set("builtin", f.builtin), v.set("definition", json::parse(f.definition));
+        }
+        return Copied(json::write(out));
+    } catch (const std::exception& e) {
+        Report(error, errorSize, e.what());
+        return nullptr;
+    }
 }
 
 const char* patina_catalogue(void) { return detail::kCatalogue; }
@@ -977,31 +1024,13 @@ void patina_free(void* p) { std::free(p); }
 char* patina_stage_types(void) {
     try {
         json::Value out = json::Value::array();
-        for (const StageType& t : StageTypes()) {
-            json::Value& v = out.push(json::Value::object());
-            v.set("type", t.type), v.set("makes", t.makes), v.set("description", t.description);
-            json::Value& list = v.set("properties", json::Value::array());
-            for (const StageType::Property& p : t.properties) {
-                json::Value& q = list.push(json::Value::object());
-                q.set("name", p.name), q.set("kind", p.kind), q.set("description", p.description), q.set("needed", p.needed);
-                if (!p.standard.empty())
-                    q.set("default", json::parse(p.standard));
-                if (p.limited)
-                    q.set("least", double(std::strtod(std::format("{}", p.least).c_str(), nullptr))),
-                        q.set("most", double(std::strtod(std::format("{}", p.most).c_str(), nullptr)));
-                if (!p.choices.empty()) {
-                    json::Value& c = q.set("choices", json::Value::array());
-                    for (const std::string& s : p.choices)
-                        c.push(s);
-                }
-            }
-        }
+        for (const StageType& t : StageTypes())
+            out.push(TypeValue(t));
         return Copied(json::write(out));
     } catch (...) {
         return nullptr;
     }
 }
-
 char* patina_material_stages(const char* material, const char* materialDir, char* error, uint32_t errorSize) {
     return OfMaterial(material, materialDir, error, errorSize, [](const MaterialChain& c) { return c.json(); });
 }

@@ -110,7 +110,7 @@ int main() {
     CHECK(Has(Error([] { Material::Parse(R"({"stages": [], "layers": []})"); }), "one or the other"));
 
     // What a host learns of each type: a stage of its defaults is written with none of them.
-    CHECK(StageTypes().size() == std::variant_size_v<decltype(Stage::does)>);
+    CHECK(StageTypes().size() + 1 == std::variant_size_v<decltype(Stage::does)>);   // (a sub-flow is listed by SubflowTypes)
     char* types = patina_stage_types();
     CHECK(types && json::parse(types).a.size() == StageTypes().size());
     patina_free(types);

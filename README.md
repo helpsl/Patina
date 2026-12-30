@@ -155,19 +155,63 @@ A film a few hundred nanometres thick over a surface colours what it reflects, a
 
 The film travels in the pbr image's R and A while it is baked, where the runtime `detail` also goes: a material can't have both.
 
-### Growths
+### Sub-flows
 
-Mould, frost, limescale, moss, lichen and dust grow *on* a material, whichever it is, so each is a definition of its own (`materials/library/growths`). A part's settings name them, beside its material:
+A pattern worth having twice is a sub-flow: stages with inputs and outputs, used by its name wherever a stage's type goes. The built-in ones are in `materials/library/subflows`; a material can have its own beside its `stages`, which go before a built-in of the same name:
 
 ```json
-{"material": "marble",
- "growths": [{"growth": "limescale", "hardness": 0.8}],
- "conditions": {"wetness": 0.6, "surfaceTemperature": 30, "days": 400,
-                "spots": [{"at": [0, 0.1, 0], "radius": 0.05, "wetness": 1}]}}
+{"name": "bench",
+ "subflows": {
+   "rubbed": {
+     "description": "Worn where it is handled.",
+     "inputs": {"amount": {"default": 1, "description": "how much", "least": 0, "most": 2}, "noise": "fbm(45, 3, 2)"},
+     "stages": [{"type": "value", "name": "hand", "expression": "contact * $amount"}],
+     "outputs": {"mask": "smooth(0.15, 0.7, hand) * (0.6 + 0.4 * noise)", "raw": "hand"}}},
+ "stages": [
+   {"type": "chipped_paint", "name": "coat", "paint": [0.1, 0.2, 0.3], "where": "0.5 * contact"},
+   {"type": "rubbed", "name": "worn", "amount": 1.4},
+   {"type": "layer", "name": "shine", "roughness": {"to": 0.3, "mask": "worn"}}]}
 ```
 
-- **`conditions`** are plain numbers; where they come from is the host's affair. `patina_growths` lists them, with their limits: `surfaceTemperature` and `airTemperature` (degrees C), `humidity`, `wetness`, `light` and `nutrient` (0 to 1), `days`, `airflow` (m/s). With none given `days` is 0, and nothing grows. Inside a spot some of them differ, fading out to its radius.
-- **`amount`** in a growth's settings, 0 to 1, takes the place of what the conditions make of it.
+- **Inputs** are numbers, colours (`[r, g, b]`) or expressions, given or left at their default. Inside, `amount` and `$amount` are the same. A stage's own number (a blur's `radius`) can be `"$name"` if that input is a number.
+- **Outputs** are read by the stage's name: the first is `worn`, the others `worn_raw`. Its layers are painted where it stands in the list.
+- Sub-flows can use others, but not themselves, and the same one can be used many times: each has stages of its own.
+- They cost nothing by themselves. Before it is baked a material is written out as plain stages (`patina_material_stages` keeps it as it was written), and what nothing reads is left out.
+
+`patina_subflows` lists them as `patina_stage_types` lists the stages, and `SubflowTypes()` in C++.
+
+There are looks (`chipped_paint`), wear (`edge_wear`, `hand_wear`, `grime`, `scratched`), masks that say where (`tops`, `corners`, `runs`, `patches`, `spot`) and growths.
+
+### Growths
+
+Mould, frost, limescale, moss, lichen and dust are sub-flows that end in a `growth` stage. So a material can have any number of them, each told where:
+
+```json
+{"conditions": {"wetness": 0.6, "light": 0.6, "days": 1500, "surfaceTemperature": 14,
+                "spots": [{"at": [0, 0.1, 0], "radius": 0.05, "wetness": 1}]},
+ "stages": [
+   {"type": "layer", "name": "stone", "albedo": "vec(0.4, 0.4, 0.38)", "roughness": 0.8},
+   {"type": "tops", "name": "up"},
+   {"type": "runs", "name": "water"},
+   {"type": "moss", "name": "above", "where": "up"},
+   {"type": "moss", "name": "below", "where": "1 - up", "amount": 0.3, "seed": 2},
+   {"type": "limescale", "name": "marks", "where": "water_left", "wetness": 1}]}
+```
+
+- **`where`** is any mask, 0 to 1: the lower it is, the later it gets there, and at 0 never.
+- **`amount`**, 0 to 1, is how far it has got. Left out, the conditions say.
+- **`seed`** gives another pattern, for two of the same.
+- **`conditions`** are plain numbers; where they come from is the host's affair: `surfaceTemperature` and `airTemperature` (degrees C), `humidity`, `wetness`, `light` and `nutrient` (0 to 1), `days`, `airflow` (m/s). With none given `days` is 0, and nothing grows. Inside a spot some of them differ, fading out to its radius (metres, in the frame the part is baked in). A growth can be told its own, as `marks` is told its `wetness`.
+- Any stage can read a condition by its name, and `dewPoint`, `frostPoint` (from the air's temperature and humidity) and `surfaceHumidity` (the air's, at the surface's temperature).
+
+A `growth` stage takes `arrival` (at each texel, the amount at which it gets there; 1: never), `where`, `amount`, `soft` (how gradually), its `albedo`, `roughness` and `metalness`, `thickness` and `thickest` (metres). It can read `grown`, how long ago it arrived, and how the material under it is: `underAlbedo`, `underRoughness`, `underMetalness`, `underHeight`.
+
+A part's settings can add them to any material without changing it:
+
+```json
+{"material": "marble", "growths": [{"growth": "limescale", "hardness": 0.8}], "conditions": {"wetness": 0.6, "days": 400}}
+```
+
 - **`growths`** are baked into the part's own images, one over the other.
 - **`growth`** (one) is baked by itself instead, over everything else the block says, for an amount that changes while it is watched. Its albedo, pbr and normal are the growth's own look everywhere, and `PATINA_GROWTH` says when it arrives (R) and how thick it gets (G). `patina_growth_look` gives `amount`, `soft` and `thickest`. The renderer covers the part with it, and needs no other bake to change the amount:
 
@@ -177,14 +221,7 @@ albedo = mix(albedo, growthAlbedo, cover);                   // and so roughness
 float raised = cover * thickness * thickest;                 // metres, for a host that adds shape
 ```
 
-A part without growths has the key it always had, and a condition none of its growths reads changes nothing.
-
-A definition has `params`, `generators` and `let` as a material has, and can read the conditions by name, `dewPoint` and `frostPoint` (from the air's temperature and humidity), `surfaceHumidity` (the air's, at the surface's temperature) and how the material under it is: `underAlbedo`, `underRoughness`, `underMetalness`, `underHeight`. Then:
-
-- `amount`: how far it has got, 0 to 1, from the conditions and parameters alone;
-- `arrival`: at each texel, the amount at which it gets there (1 or more: never);
-- `soft`: how gradually, `thickest` (metres), and `thickness`;
-- `look`: its albedo, roughness and metalness. It can read `grown`, how long ago it arrived.
+A part without growths has the key it always had, and a condition nothing reads changes nothing. The runtime `detail` is left out of a part that something grows on, since the renderer would draw it over the growth.
 
 ## A material as stages
 

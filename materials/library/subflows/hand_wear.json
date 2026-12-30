@@ -1,0 +1,12 @@
+{
+  "name": "hand_wear",
+  "description": "Where hands rest: `rubbed`, polished in the middle, and `grease`, the ring round it.",
+  "inputs": {
+    "amount": {"default": 1, "description": "how much it is handled", "least": 0, "most": 2},
+    "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"}
+  },
+  "stages": [
+    {"type": "value", "name": "hand", "expression": "contact * $amount"}
+  ],
+  "outputs": {"rubbed": "smooth(0.15, 0.7, hand) * (0.6 + 0.4 * noise)", "grease": "clamp01(smooth(0.05, 0.4, hand) * (1 - smooth(0.55, 0.9, hand)) * (0.5 + noise))"}
+}

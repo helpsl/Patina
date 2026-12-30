@@ -1,0 +1,11 @@
+{
+  "name": "tops",
+  "description": "What looks up (or any other way), softened at its edge. A mask, 0 to 1.",
+  "inputs": {
+    "direction": {"default": [0, 1, 0], "description": "which way: x, y, z in the scene"},
+    "from": {"default": 0.3, "description": "how squarely it must face it to begin", "least": -1, "most": 1},
+    "to": {"default": 0.8, "description": "and to be whole", "least": -1, "most": 1}
+  },
+  "stages": [],
+  "outputs": {"mask": "smooth($from, $to, dot(normal, $direction))"}
+}

@@ -1,0 +1,13 @@
+{
+  "name": "runs",
+  "description": "Where water runs down, from the edges or from where it is told: `wet` and what it leaves, `left`.",
+  "inputs": {
+    "from": {"default": "0.25 + 0.75 * convex", "description": "where drops start, 0 to 1: of maps, not of values"},
+    "length": {"default": 0.12, "description": "metres", "least": 0.001, "most": 10},
+    "width": {"default": 0.0016, "description": "metres", "least": 0, "most": 0.05}
+  },
+  "stages": [
+    {"type": "flow", "name": "water", "source": "clamp01(from)", "seeds": 2.5, "length": "$length", "width": "$width", "meander": 0.25}
+  ],
+  "outputs": {"wet": "water", "left": "waterDeposit"}
+}

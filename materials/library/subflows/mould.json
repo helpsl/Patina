@@ -1,0 +1,29 @@
+{
+  "name": "mould",
+  "description": "Mould and mildew: round colonies from scattered spores, each spreading until they meet, older and darker in the middle with a pale growing rim. It wants a surface damp for weeks (above a critical humidity that falls as it gets warmer, to 80 % at 20 C and up: Hukka and Viitanen), dark, still air and something to live on. It starts in creases, pores and scratches; hands rub it away. rate: 1 as slow as on painted wood.",
+  "inputs": {
+    "where": {"default": 1, "description": "where it may grow, 0 to 1: any mask"},
+    "colour": [0.035, 0.042, 0.034],
+    "young": [0.33, 0.35, 0.3],
+    "size": 0.011,
+    "rate": 1,
+    "fuzz": 1,
+    "crowd": 1,
+    "amount": {"default": "clamp01(rate * days / (days + 120)) * smooth(0, 1, days)", "description": "how far it has got, 0 to 1: of the conditions, unless it is told"},
+    "seed": {"default": 0, "description": "another number, another pattern"}
+  },
+  "stages": [
+    {"type": "value", "name": "place", "expression": "position + $seed * vec(0.37, 0.53, 0.71)"},
+    {"type": "value", "name": "critical", "expression": "clamp01(max(80, (1 - smooth(20, 21, airTemperature)) * (100 - 3.13 * airTemperature + 0.16 * airTemperature * airTemperature - 0.00267 * airTemperature * airTemperature * airTemperature) + 80 * smooth(20, 21, airTemperature)) / 100)"},
+    {"type": "value", "name": "damp", "expression": "max(smooth(critical - 0.03, 1, surfaceHumidity), 0.9 * smooth(0.15, 0.6, wetness))"},
+    {"type": "value", "name": "alive", "expression": "damp * smooth(0, 8, surfaceTemperature) * (1 - smooth(38, 48, surfaceTemperature))"},
+    {"type": "value", "name": "still", "expression": "1 - 0.7 * smooth(0.3, 4, airflow)"},
+    {"type": "value", "name": "dim", "expression": "1 - 0.55 * light"},
+    {"type": "value", "name": "wander", "expression": "place + 0.0012 * (vec(noise(place, 350, 3, 31), noise(place, 350, 3, 32), noise(place, 350, 3, 33)) - 0.5)"},
+    {"type": "value", "name": "colony", "expression": "grains(wander, $size, 34, 1.2)"},
+    {"type": "value", "name": "shelter", "expression": "clamp01(0.55 * occlusion + 0.8 * crease)"},
+    {"type": "value", "name": "likes", "expression": "clamp01(alive * still * dim * (0.25 + nutrient) * (0.75 + 0.8 * shelter) * (0.55 + 0.9 * noise(place, 22, 3, 35)))"},
+    {"type": "value", "name": "out", "expression": "clamp01(colony.y / ($size * 1.35))"},
+    {"type": "growth", "name": "mould", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(0.06 + 0.62 * out * (1.35 - likes) + 0.62 * (1 - likes) - 0.12 * smooth(0.00002, 0.0002, 0 - underHeight) - 0.2 * ($crowd - 1)), smooth(0.02, 0.12, likes)) + contact", "soft": "0.04", "albedo": "mix($young, $colour, smooth(0.03, 0.3, grown)) * (0.75 + 0.5 * noise(place, 1900, 3, 37))", "roughness": 0.97, "metalness": 0, "thickness": "$fuzz * 0.0006 * (0.35 + 0.65 * grown) * (0.6 + 0.8 * (noise(place, 2600, 2, 36) - 0.2))", "thickest": "0.0008"}
+  ]
+}

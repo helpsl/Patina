@@ -1,0 +1,14 @@
+{
+  "name": "patches",
+  "description": "Uneven patches: a mask, 0 to 1, that covers about as much as it is told.",
+  "inputs": {
+    "size": {"default": 0.05, "description": "across, metres", "least": 0.0005, "most": 2},
+    "cover": {"default": 0.5, "description": "how much of it, 0 to 1", "least": 0, "most": 1},
+    "soft": {"default": 0.15, "description": "how soft their edges are", "least": 0.01, "most": 1},
+    "seed": {"default": 0, "description": "another number, others"}
+  },
+  "stages": [
+    {"type": "value", "name": "lumps", "expression": "noise(position + $seed * vec(0.37, 0.53, 0.71), 1 / max($size, 0.0005), 4, 121)"}
+  ],
+  "outputs": {"mask": "smooth(0.75 - 0.5 * $cover - 0.5 * $soft, 0.75 - 0.5 * $cover + 0.5 * $soft, lumps)"}
+}

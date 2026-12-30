@@ -82,12 +82,29 @@ struct Mask {
     std::string albedo, roughness, metalness;
     std::array<std::string, 3> weight = {"1", "1", "1"};   // the albedo's, the roughness's, the metalness's
 };
+// Something that spreads over what is below it as `amount` goes from 0 to 1: at each texel from the amount that `arrival`
+// says (1: never), and only `where` that is over 0. Its look and thickness may read `grown`: how long ago it arrived, 0 to 1.
+struct Growth {
+    std::string arrival, where = "1", amount = "1", soft = "0.05";
+    std::string albedo = "0.5", roughness = "0.9", metalness = "0";
+    std::string thickness = "0", thickest = "0.001";   // metres
+};
+// A sub-flow: stages kept under a name of their own, with inputs and outputs (the README's "Sub-flows"). Its type is that name.
+struct Subflow {
+    struct Input {
+        std::string name, expression;
+        std::vector<float> value = {};   // a number or a colour, in place of an expression
+    };
+    std::string of;
+    std::vector<Input> inputs = {};      // those not left as they are
+};
 
 } // namespace stage
 
 struct Stage {
     std::string name;
-    std::variant<stage::Scratches, stage::Exposure, stage::Facing, stage::Flow, stage::Flecks, stage::Blur, stage::Value, stage::Layer, stage::Mask> does;
+    std::variant<stage::Scratches, stage::Exposure, stage::Facing, stage::Flow, stage::Flecks, stage::Blur, stage::Value, stage::Layer, stage::Mask,
+                 stage::Growth, stage::Subflow> does;
     std::string description = {};
 
     const char* type() const;   // "scratches", ... as StageTypes has it
@@ -143,6 +160,8 @@ struct MaterialChain {
     std::vector<Stage> stages = {};       // in order: each reads only those before it, and one that draws a map only maps
     int samples = 1;                      // a side, of each texel (1 to 4)
     std::vector<std::string> debug = {};  // up to 3 values shown as the masks image
+    std::vector<std::pair<std::string, std::string>> subflows = {};   // its own, by name, as JSON; before a built-in of the same name
+    std::string conditions = {};          // what it is in, a JSON object (growth.hpp)
     std::string more = {};                // a JSON object of the rest: "stock", "detail", "fine", "film" and "arrival" (the README)
 
     // All throw std::runtime_error naming the stage and the problem.
@@ -152,6 +171,17 @@ struct MaterialChain {
     std::string json() const;       // with its "stages" in order: what Material::Parse reads too
     Material compile() const;
     StageGraph graph() const;
+    MaterialChain expanded() const;   // each sub-flow and growth as the plain stages it stands for: what is baked
 };
+
+// The sub-flows there are for a material: its own, and those built in.
+struct SubflowType {
+    StageType type;                      // as any stage's; its `makes`: "layer" if it paints, else "value"
+    std::vector<std::string> outputs;    // the first is read by the stage's name, others by NAME_output
+    bool growth = false;                 // something grows in it: it goes by the conditions
+    bool builtin = false;
+    std::string definition;              // its JSON
+};
+std::vector<SubflowType> SubflowTypes(const MaterialChain* material = nullptr);
 
 } // namespace patina

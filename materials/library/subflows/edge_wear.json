@@ -1,0 +1,14 @@
+{
+  "name": "edge_wear",
+  "description": "Worn along edges: a mask, 0 to 1, ragged by the noise it is given.",
+  "inputs": {
+    "amount": {"default": 1, "description": "how far in from the edge", "least": 0, "most": 2},
+    "ragged": {"default": 0.6, "description": "how uneven", "least": 0, "most": 2},
+    "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"}
+  },
+  "stages": [
+    {"type": "value", "name": "edge", "expression": "max(smooth(0.08, 0.4, convex), 0.45 * smooth(0.25, 0.5, broadConvex))"},
+    {"type": "value", "name": "worn", "expression": "smooth(0.35, 0.6, $amount * edge + $ragged * (noise - 0.5) * smooth(0, 0.2, edge))"}
+  ],
+  "outputs": {"mask": "worn", "edge": "edge"}
+}

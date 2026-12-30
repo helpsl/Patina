@@ -37,7 +37,7 @@ const contacts = [{ centre: [0.15, 0.1, 0.05], radius: 0.05, strength: 0.9 }];
 const mesh = Part(), bytes = [];
 
 assert(patina.builtins().includes('worn_paint'));
-assert.equal(patina.stageTypes().length, 9);
+assert.equal(patina.stageTypes().length, 10);
 for (const material of patina.builtins()) {
   const stages = patina.materialStages(material);
   assert.deepEqual(patina.materialStages(stages), stages);
@@ -56,7 +56,12 @@ for (const material of patina.builtins()) {
 // Films and growths.
 const { groups, growths } = patina.catalogue();
 assert.deepEqual(groups.flatMap((g) => g.materials).sort(), patina.builtins().sort());
-assert.equal(patina.growths().growths.length, Object.keys(growths).length);
+const { conditions, subflows } = patina.subflows();
+assert.deepEqual(subflows.filter((f) => f.growth).map((f) => f.type).sort(), Object.keys(growths).sort());
+assert(conditions.length >= 8 && subflows.some((f) => f.type === 'chipped_paint' && f.makes === 'layer' && f.outputs.length === 2));
+const own = { name: 'own', subflows: { half: { inputs: { x: 1 }, stages: [], outputs: { half: '0.5 * x' } } }, stages: [{ type: 'half', name: 'a', x: 'convex' }, { type: 'layer', roughness: 'a' }] };
+assert.equal(patina.subflows(own).subflows[0].type, 'half');
+assert(patina.bake(mesh, { material: own, texel: 0.004 }).images.pbr);
 assert(patina.bake(mesh, { material: 'titanium_heat', texel: 0.004 }).images.film);
 assert.equal(patina.filmLook({ material: 'titanium_heat', thickest: 90 }).most, 90);
 assert.equal(patina.filmLook({ material: 'worn_paint' }), null);

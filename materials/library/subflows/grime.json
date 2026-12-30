@@ -1,0 +1,12 @@
+{
+  "name": "grime",
+  "description": "Dirt that gathers where nothing wipes it: in creases and shut-in corners. A mask, 0 to 1.",
+  "inputs": {
+    "amount": {"default": 1, "description": "how much", "least": 0, "most": 2},
+    "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"}
+  },
+  "stages": [
+    {"type": "value", "name": "shut", "expression": "smooth(0.02, 0.22, occlusion) + 0.7 * smooth(0.04, 0.3, crease)"}
+  ],
+  "outputs": {"mask": "clamp01($amount * clamp01(shut * (0.5 + noise)))"}
+}

@@ -170,8 +170,8 @@ struct BuiltinMaterial {
 };
 extern const BuiltinMaterial kBuiltinMaterials[];
 extern const size_t kBuiltinMaterialCount;
-extern const BuiltinMaterial kBuiltinGrowths[];   // materials/library/growths (none: built without the library)
-extern const size_t kBuiltinGrowthCount;
+extern const BuiltinMaterial kBuiltinSubflows[];   // materials/library/subflows (none: built without the library)
+extern const size_t kBuiltinSubflowCount;
 extern const char* const kCatalogue;   // materials/library/catalogue.json ("{}": built without the library)
 
 } // namespace detail

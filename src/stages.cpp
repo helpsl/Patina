@@ -90,6 +90,19 @@ void Fields(V& v, stage::Mask& s) {
     v.three("weight", s.weight, "how strongly it covers the albedo, the roughness and the metalness: of the parameters only");
 }
 
+template <class V>
+void Fields(V& v, stage::Growth& s) {
+    v.expression("arrival", s.arrival, "the amount at which it gets here, 0 to 1 (1: never)", true);
+    v.expression("where", s.where, "where it may grow, 0 to 1");
+    v.expression("amount", s.amount, "how far it has got, 0 to 1");
+    v.expression("soft", s.soft, "how gradually it covers, of the amount");
+    v.expression("albedo", s.albedo, "its colour, linear; may read grown");
+    v.expression("roughness", s.roughness, "0 to 1");
+    v.expression("metalness", s.metalness, "0 to 1");
+    v.expression("thickness", s.thickness, "metres; may read grown");
+    v.expression("thickest", s.thickest, "the most that comes to, metres: of the parameters only");
+}
+
 struct Kind {
     const char *type, *makes, *description;
     decltype(Stage::does) standard;
@@ -105,6 +118,7 @@ const std::vector<Kind>& Kinds() {   // (in the variant's order)
         {"value", "value", "A value worked out at each texel", stage::Value{}},
         {"layer", "layer", "A layer painted over those before it", stage::Layer{}},
         {"mask", "layer", "The last layer, drawn by the renderer over a bake that a part's copies share", stage::Mask{}},
+        {"growth", "layer", "Something that spreads over what is below it as its amount goes up: moss, frost, dust", stage::Growth{}},
     };
     return kinds;
 }
@@ -289,9 +303,30 @@ struct Writer {
             v.push(Text(t));
     }
 };
+Value Given(const stage::Subflow::Input& i) {
+    if (i.value.empty())
+        return Text(i.expression);
+    if (i.value.size() == 1)
+        return Number(i.value[0]);
+    Value v = Value::array();
+    for (const float x : i.value)
+        v.push(Number(x));
+    return v;
+}
+// `does` visited by one of these, but for a sub-flow, which has inputs of its own.
+template <class V>
+void Visit(V& v, decltype(Stage::does)& does) {
+    std::visit([&](auto& s) {
+        if constexpr (!std::is_same_v<std::decay_t<decltype(s)>, stage::Subflow>)
+            Fields(v, s);
+    }, does);
+}
 Value Settings(decltype(Stage::does) does) {
     Writer w;
-    std::visit([&](auto& s) { Fields(w, s); }, does);
+    Visit(w, does);
+    if (const auto* s = std::get_if<stage::Subflow>(&does))
+        for (const stage::Subflow::Input& i : s->inputs)
+            w.out.set(i.name, Given(i));
     return std::move(w.out);
 }
 
@@ -348,10 +383,53 @@ struct Texts {
 };
 std::vector<std::pair<std::string, std::string>> TextsOf(decltype(Stage::does) does) {
     Texts t;
-    std::visit([&](auto& s) { Fields(t, s); }, does);
+    Visit(t, does);
+    if (const auto* s = std::get_if<stage::Subflow>(&does))
+        for (const stage::Subflow::Input& i : s->inputs)
+            if (i.value.empty())
+                t.out.push_back({i.name, i.expression});
     return std::move(t.out);
 }
-// The names in an expression ("$": a parameter's), each once; not a function's, nor a part of a vector (.x).
+struct Changer {
+    const std::function<void(const char*, std::string&)>& change;
+    void expression(const char* key, std::string& s, const char*, bool = false) { change(key, s); }
+    void value(const char* key, std::string& s, const char*) { change(key, s); }
+    void number(const char*, float, float, float, const char*, bool = false) {}
+    void integer(const char*, int, int, int, const char*) {}
+    void toggle(const char*, bool, const char*) {}
+    void range(const char*, float, float, float, const char*) {}
+    void direction(const stage::Direction&, bool, bool, const char*) {}
+    void channel(const char* key, stage::Channel& c, const char*) { change(key, c.to), change(key, c.mask); }
+    void three(const char* key, std::array<std::string, 3>& s, const char*) {
+        for (std::string& t : s)
+            change(key, t);
+    }
+};
+
+} // namespace
+
+namespace detail {
+
+void EachText(Stage& s, const std::function<void(const char*, std::string&)>& change) {
+    Changer c{change};
+    Visit(c, s.does);
+    if (auto* f = std::get_if<stage::Subflow>(&s.does))
+        for (stage::Subflow::Input& i : f->inputs)
+            if (i.value.empty())
+                change(i.name.c_str(), i.expression);
+}
+bool IsExpression(const std::string& type, const std::string& key) {
+    const Kind* k = KindOf(type);
+    if (!k)
+        return true;   // (a sub-flow's inputs)
+    Lister l;
+    auto does = k->standard;
+    Visit(l, does);
+    for (const StageType::Property& p : l.out)
+        if (p.name == key)
+            return p.kind == "expression" || p.kind == "expressions" || p.kind == "channel" || p.kind == "value";
+    return true;
+}
 std::vector<std::string> NamesIn(const std::string& text) {
     const auto letter = [&](size_t i) { return i < text.size() && (std::isalnum(static_cast<unsigned char>(text[i])) || text[i] == '_'); };
     std::vector<std::string> out;
@@ -372,26 +450,62 @@ std::vector<std::string> NamesIn(const std::string& text) {
     }
     return out;
 }
-std::vector<std::string> OutputsOf(const Stage& s) {
-    if (std::holds_alternative<stage::Layer>(s.does) || std::holds_alternative<stage::Mask>(s.does))
-        return {"look"};
-    if (std::holds_alternative<stage::Flow>(s.does))
-        return {s.name, s.name + "Deposit"};
-    if (!std::holds_alternative<stage::Value>(s.does))
-        return {s.name};
+std::vector<std::string> Listed(const std::string& text) {
     std::vector<std::string> out;
-    std::stringstream names(s.name);
+    std::stringstream names(text);
     for (std::string n; std::getline(names, n, ',');) {
         const size_t a = n.find_first_not_of(" \t"), b = n.find_last_not_of(" \t");
         out.push_back(a == std::string::npos ? "" : n.substr(a, b - a + 1));
     }
     return out;
 }
+bool DrawsMap(const Stage& s) { return s.does.index() < 6; }
+
+} // namespace detail
+
+namespace {
+
+using detail::DrawsMap;
+using detail::NamesIn;
+
+std::shared_ptr<const detail::Definition> DefinitionOf(const MaterialChain& c, const Stage& s) {
+    const auto* f = std::get_if<stage::Subflow>(&s.does);
+    if (!f)
+        return nullptr;
+    auto d = detail::DefinitionOf(f->of, &c);
+    if (!d)
+        Fail(s.name, "there is no \"" + f->of + "\" stage");
+    return d;
+}
+// The names it gives others to read; whether it paints.
+std::vector<std::string> OutputsOf(const MaterialChain& c, const Stage& s) {
+    if (const auto d = DefinitionOf(c, s)) {
+        std::vector<std::string> out;
+        for (size_t i = 0; i < d->outputs.size(); ++i)
+            out.push_back(d->called(i, s.name));
+        return out;
+    }
+    if (std::holds_alternative<stage::Flow>(s.does))
+        return {s.name, s.name + "Deposit"};
+    return std::holds_alternative<stage::Value>(s.does) ? detail::Listed(s.name) : DrawsMap(s) ? std::vector<std::string>{s.name} : std::vector<std::string>{};
+}
+bool Paints(const MaterialChain& c, const Stage& s) {
+    const auto d = DefinitionOf(c, s);
+    return d ? d->look : std::string(KindOf(s.type())->makes) == "layer";
+}
+bool MakesMap(const MaterialChain& c, const Stage& s, const std::string& name) {
+    if (const auto d = DefinitionOf(c, s)) {
+        for (size_t i = 0; i < d->outputs.size(); ++i)
+            if (d->called(i, s.name) == name)
+                return d->outputs[i].map;
+        return false;
+    }
+    return DrawsMap(s);
+}
 std::string Where(const MaterialChain& c, size_t i) {
     const Stage& s = c.stages[i];
     return (c.name.empty() ? "material" : c.name) + ": " + (s.name.empty() ? std::string(s.type()) + " (stage " + std::to_string(i + 1) + ")" : s.name);
 }
-bool DrawsMap(const Stage& s) { return s.does.index() < 6; }
 
 struct Read {
     int from;            // the stage; -1: the surface
@@ -404,11 +518,12 @@ std::vector<Read> ReadsOf(const MaterialChain& c) {
     std::map<std::string, int> made;   // by which stage
     for (const char* m : detail::kSurfaceMaps)
         made[m] = -1;
+    std::set<std::string> flows;
     for (size_t i = 0; i < c.stages.size(); ++i) {
         const Stage& s = c.stages[i];
-        if (std::string(KindOf(s.type())->makes) == "layer")
-            continue;
-        for (const std::string& n : OutputsOf(s)) {
+        if (std::holds_alternative<stage::Subflow>(s.does) && !flows.insert(s.name).second)
+            Fail(Where(c, i), "there is a \"" + s.name + "\" already");
+        for (const std::string& n : OutputsOf(c, s)) {
             if (n.empty())
                 Fail(Where(c, i), "a name expected");
             if (!made.emplace(n, static_cast<int>(i)).second)
@@ -424,7 +539,7 @@ std::vector<Read> ReadsOf(const MaterialChain& c) {
                     continue;   // (a parameter, "below", ...: the material's parser knows)
                 if (it->second >= static_cast<int>(i))
                     Fail(Where(c, i) + "." + input, "\"" + n + "\" comes after it");
-                if (it->second >= 0 && DrawsMap(c.stages[i]) && !DrawsMap(c.stages[it->second]))
+                if (it->second >= 0 && DrawsMap(c.stages[i]) && !MakesMap(c, c.stages[it->second], n))
                     Fail(Where(c, i) + "." + input, "\"" + n + "\" is a value: a stage that draws a map reads only maps and parameters");
                 out.push_back({it->second, n, i, input});
             }
@@ -439,7 +554,7 @@ Value WriteStage(const Stage& s, bool type) {
         out.set("name", s.name);
     if (!s.description.empty())
         out.set("description", s.description);
-    const Value standard = Settings(Kinds()[s.does.index()].standard);
+    const Value standard = std::holds_alternative<stage::Subflow>(s.does) ? Value::object() : Settings(Kinds()[s.does.index()].standard);
     for (const auto& [key, v] : Settings(s.does).o) {
         const Value* usual = standard.get(key);
         const bool needed = std::holds_alternative<stage::Mask>(s.does);
@@ -474,6 +589,13 @@ Value Head(const MaterialChain& c) {
         Value& debug = out.set("debug", Value::array());
         for (const std::string& d : c.debug)
             debug.push(d);
+    }
+    if (!c.conditions.empty())
+        out.set("conditions", json::parse(c.conditions));
+    if (!c.subflows.empty()) {
+        Value& flows = out.set("subflows", Value::object());
+        for (const auto& [name, text] : c.subflows)
+            flows.set(name, json::parse(text));
     }
     if (!c.more.empty()) {
         const Value more = json::parse(c.more);
@@ -525,7 +647,18 @@ MaterialChain ChainOf(const Value& root) {
             c.samples = static_cast<int>(v.n);
         } else if (key == "stock" || key == "detail" || key == "fine" || key == "film" || key == "arrival")
             more.set(key, v);
-        else if (key != "generators" && key != "let" && key != "layers" && key != "mask")
+        else if (chained && (key == "conditions" || key == "subflows")) {
+            if (v.type != Value::Object)
+                Fail(where + ": " + key, "an object expected");
+            if (key == "conditions")
+                c.conditions = json::write(v);
+            else
+                for (const auto& [name, d] : v.o) {
+                    if (KindOf(name))
+                        Fail(where + ": subflows." + name, "a stage is called that");
+                    c.subflows.push_back({name, json::write(d)});
+                }
+        } else if (key != "generators" && key != "let" && key != "layers" && key != "mask")
             Fail(where, "unknown key \"" + key + "\"");
     }
     if (!more.o.empty())
@@ -539,7 +672,7 @@ MaterialChain ChainOf(const Value& root) {
             const Value* t = from[i].get("type");
             if (!type && (!t || t->type != Value::String))
                 Fail(at, "a type expected");
-            c.stages.push_back(detail::ReadStage(type ? type : t->s, from[i], at));
+            c.stages.push_back(detail::ReadStage(type ? type : t->s, from[i], at, &c));
         }
     };
     add("stages", items("stages"), nullptr);
@@ -562,8 +695,39 @@ MaterialChain ChainOf(const Value& root) {
 
 namespace detail {
 
-Stage ReadStage(const std::string& type, const Value& v, const std::string& where) {
+Stage ReadStage(const std::string& type, const Value& v, const std::string& where, const MaterialChain* in) {
     const Kind* kind = KindOf(type);
+    if (const auto d = kind ? nullptr : DefinitionOf(type, in)) {
+        const Value* n = v.get("name");
+        if (!n || n->type != Value::String || n->s.empty())
+            Fail(where, "a name expected");
+        Stage s{n->s, stage::Subflow{type}};
+        const std::string at = where + " (" + s.name + ")";
+        for (const auto& [key, x] : v.o) {
+            if (key == "type" || key == "name")
+                continue;
+            if (key == "description") {
+                s.description = x.s;
+                continue;
+            }
+            const auto& inputs = d->inputs;
+            const auto& conditions = Conditions();
+            if (std::none_of(inputs.begin(), inputs.end(), [&](const auto& i) { return i.name == key; }) &&
+                !(d->growth && std::any_of(conditions.begin(), conditions.end(), [&](const auto& k) { return k.name == key; })))
+                Fail(at, "unknown key \"" + key + "\"");
+            stage::Subflow::Input input{key, {}};
+            if (Numbers(x, 3))
+                input.value = {float(x.a[0].n), float(x.a[1].n), float(x.a[2].n)};
+            else if (x.type == Value::Number)
+                input.value = {float(x.n)};
+            else if (x.type == Value::String)
+                input.expression = x.s;
+            else
+                Fail(at + "." + key, "an expression, a number or a colour [r, g, b] expected");
+            std::get<stage::Subflow>(s.does).inputs.push_back(std::move(input));
+        }
+        return s;
+    }
     if (!kind)
         Fail(where, "there is no \"" + type + "\" stage");
     Stage s{{}, kind->standard};
@@ -571,11 +735,11 @@ Stage ReadStage(const std::string& type, const Value& v, const std::string& wher
         s.name = n->s;
     if (const Value* d = v.get("description"); d && d->type == Value::String)
         s.description = d->s;
-    if (s.name.empty() && type != "layer")
+    if (s.name.empty() && type != "layer" && type != "growth")
         Fail(where, "a name expected");
     const std::string at = s.name.empty() ? where : where + " (" + s.name + ")";
     Reader r{v, at};
-    std::visit([&](auto& does) { Fields(r, does); }, s.does);
+    Visit(r, s.does);
     for (const auto& [key, value] : v.o)
         if (!r.known.contains(key))
             Fail(at, "unknown key \"" + key + "\"");
@@ -585,7 +749,9 @@ Stage ReadStage(const std::string& type, const Value& v, const std::string& wher
 }
 
 Value ByKind(const Value& root) {
-    const MaterialChain c = ChainOf(root);
+    const MaterialChain given = ChainOf(root);
+    ReadsOf(given);   // (what is wrong is said of the stages as they were written)
+    const MaterialChain c = Expand(given);
     ReadsOf(c);
     Value out = Head(c), generators = Value::array(), lets = Value::object(), layers = Value::array(), mask;
     for (size_t i = 0; i < c.stages.size(); ++i) {
@@ -616,7 +782,11 @@ Value ByKind(const Value& root) {
 
 } // namespace detail
 
-const char* Stage::type() const { return Kinds()[does.index()].type; }
+const char* Stage::type() const {
+    if (const auto* f = std::get_if<stage::Subflow>(&does))
+        return f->of.c_str();
+    return Kinds()[does.index()].type;
+}
 
 const std::vector<StageType>& StageTypes() {
     static const std::vector<StageType> types = [] {
@@ -624,7 +794,7 @@ const std::vector<StageType>& StageTypes() {
         for (const Kind& k : Kinds()) {
             Lister l;
             auto does = k.standard;
-            std::visit([&](auto& s) { Fields(l, s); }, does);
+            Visit(l, does);
             const Value standard = Settings(k.standard);
             for (StageType::Property& p : l.out)
                 if (const Value* v = standard.get(p.name); v && !p.needed) {
@@ -674,6 +844,8 @@ std::string MaterialChain::json() const {
     return json::write(out);
 }
 
+MaterialChain MaterialChain::expanded() const { return detail::Expand(*this); }
+
 Material MaterialChain::compile() const { return Material::Parse(json()); }
 
 StageGraph MaterialChain::graph() const {
@@ -685,15 +857,18 @@ StageGraph MaterialChain::graph() const {
     std::set<std::string> used = {"surface", "material"};
     // (a map's or a value's name is its own; a layer's gives way)
     for (const Stage& s : stages)
-        if (OutputsOf(s)[0] != "look")
+        if (!OutputsOf(*this, s).empty() || std::holds_alternative<stage::Subflow>(s.does))
             used.insert(s.name);
     g.nodes.push_back(std::move(surface));
     std::vector<std::string> ids;
     for (size_t i = 0; i < stages.size(); ++i) {
         const Stage& s = stages[i];
-        StageGraph::Node n{s.name, static_cast<int>(i), s.type(), s.description, json::write(Settings(s.does)), OutputsOf(s), {}};
+        StageGraph::Node n{s.name, static_cast<int>(i), s.type(), s.description, json::write(Settings(s.does)), OutputsOf(*this, s), {}};
         n.settings.pop_back();
-        if (n.outputs[0] == "look") {
+        const bool named = !n.outputs.empty() || std::holds_alternative<stage::Subflow>(s.does);
+        if (Paints(*this, s))
+            n.outputs.push_back("look");
+        if (!named) {
             const std::string base = s.name.empty() ? "layer" : s.name;
             n.id = base;
             for (int k = 2; !used.insert(n.id).second; ++k)
@@ -713,7 +888,7 @@ StageGraph MaterialChain::graph() const {
             g.edges.push_back({"surface", "solid", ids[i], "surface"});
         for (; next < reads.size() && reads[next].to == i; ++next)
             g.edges.push_back({reads[next].from < 0 ? "surface" : ids[reads[next].from], reads[next].output, ids[i], reads[next].input});
-        if (OutputsOf(stages[i])[0] == "look") {
+        if (Paints(*this, stages[i])) {
             if (!below.empty())
                 g.edges.push_back({below, "look", ids[i], "below"});
             below = ids[i];
@@ -724,7 +899,7 @@ StageGraph MaterialChain::graph() const {
         g.edges.push_back({below, "look", "material", "look"});
     for (const std::string& d : debug)
         for (size_t i = 0; i < stages.size(); ++i)
-            if (const auto o = OutputsOf(stages[i]); std::find(o.begin(), o.end(), d) != o.end())
+            if (const auto o = OutputsOf(*this, stages[i]); std::find(o.begin(), o.end(), d) != o.end())
                 g.edges.push_back({ids[i], d, "material", "debug"});
     return g;
 }

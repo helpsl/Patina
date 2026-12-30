@@ -76,23 +76,23 @@ foreach(material ${PATINA_MATERIALS})
   patina_literal(literal "${text}")
   string(APPEND PATINA_BUILTINS "    {\"${name}\", ${literal}},\n")
 endforeach()
-set(growths "")
-set(growthCount 0)
+set(subflows "")
+set(subflowCount 0)
 if(PATINA_LIBRARY)
-  file(GLOB growthFiles CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/materials/library/growths/*.json)
-  list(SORT growthFiles)
-  foreach(growth ${growthFiles})
-    get_filename_component(name ${growth} NAME_WE)
-    file(READ ${growth} text)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${growth})
+  file(GLOB subflowFiles CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/materials/library/subflows/*.json)
+  list(SORT subflowFiles)
+  foreach(subflow ${subflowFiles})
+    get_filename_component(name ${subflow} NAME_WE)
+    file(READ ${subflow} text)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${subflow})
     patina_literal(literal "${text}")
-    string(APPEND growths "    {\"${name}\", ${literal}},\n")
-    math(EXPR growthCount "${growthCount} + 1")
+    string(APPEND subflows "    {\"${name}\", ${literal}},\n")
+    math(EXPR subflowCount "${subflowCount} + 1")
   endforeach()
 endif()
 list(LENGTH PATINA_MATERIALS count)
 patina_literal(catalogueLiteral "${catalogue}")
-string(APPEND PATINA_BUILTINS "};\nconst size_t kBuiltinMaterialCount = ${count};\n\nconst char* const kCatalogue = ${catalogueLiteral};\n\nconst BuiltinMaterial kBuiltinGrowths[] = {\n${growths}    {nullptr, nullptr}};\nconst size_t kBuiltinGrowthCount = ${growthCount};\n\n} // namespace patina::detail\n")
+string(APPEND PATINA_BUILTINS "};\nconst size_t kBuiltinMaterialCount = ${count};\n\nconst char* const kCatalogue = ${catalogueLiteral};\n\nconst BuiltinMaterial kBuiltinSubflows[] = {\n${subflows}    {nullptr, nullptr}};\nconst size_t kBuiltinSubflowCount = ${subflowCount};\n\n} // namespace patina::detail\n")
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/builtin_materials.cpp CONTENT "${PATINA_BUILTINS}" @ONLY)
 
 add_library(Patina STATIC
@@ -103,6 +103,7 @@ add_library(Patina STATIC
   src/flow.cpp
   src/generators.cpp
   src/growth.cpp
+  src/subflows.cpp
   src/json.cpp
   src/material.cpp
   src/mesh.cpp
@@ -208,7 +209,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
   add_executable(patina_wasm wasm/Patina.cpp)
   target_link_libraries(patina_wasm PRIVATE Patina)
   target_include_directories(patina_wasm PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-  set(exports malloc free patina_free patina_builtin_count patina_builtin_name patina_catalogue patina_growths patina_film_look patina_growth_look patina_stage_types patina_material_stages
+  set(exports malloc free patina_free patina_builtin_count patina_builtin_name patina_catalogue patina_subflows patina_film_look patina_growth_look patina_stage_types patina_material_stages
       patina_material_graph patina_baked_free patina_baked_vertex_count patina_baked_uvs patina_baked_copied_from
       patina_baked_indices patina_baked_mm_per_texel)
   list(TRANSFORM exports PREPEND "LINKER:--export=")
@@ -258,6 +259,11 @@ if(PATINA_BUILD_TESTS)
   target_include_directories(patina_library_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   add_test(NAME patina_library_tests COMMAND patina_library_tests)
   set_tests_properties(patina_library_tests PROPERTIES SKIP_RETURN_CODE 77)
+  add_executable(patina_subflow_tests tests/test_subflows.cpp)
+  target_link_libraries(patina_subflow_tests PRIVATE Patina)
+  target_include_directories(patina_subflow_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  add_test(NAME patina_subflow_tests COMMAND patina_subflow_tests)
+  set_tests_properties(patina_subflow_tests PROPERTIES SKIP_RETURN_CODE 77)
   # The bake in WebGL2 against the CPU's, on an OpenGL ES 3 context with no window (skipped where there is none).
   if(PATINA_WEBGL2 AND UNIX AND NOT APPLE AND NOT ANDROID)
     add_executable(patina_webgl2_tests tests/test_webgl2.cpp)

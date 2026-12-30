@@ -1,0 +1,125 @@
+// Sub-flows and growths: what they stand for, their inputs and outputs, one in another, many of one kind, and what is refused.
+
+#include "baked_part.hpp"
+
+#include <patina/growth.hpp>
+#include <patina/stages.hpp>
+
+#include <cstdio>
+#include <string>
+
+namespace {
+
+using patina::MaterialChain;
+
+std::string Error(const std::string& material) {
+    try {
+        MaterialChain::Parse(material).compile();
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+    return "";
+}
+bool Says(const std::string& material, const char* what) {
+    const std::string error = Error(material);
+    if (error.find(what) == std::string::npos)
+        std::fprintf(stderr, "expected \"%s\", got \"%s\"\n", what, error.c_str()), ++g_failures;
+    return true;
+}
+std::string With(const std::string& subflows, const std::string& stages) {
+    return R"({"name": "m", "params": {"p": 0.5}, "subflows": {)" + subflows + R"(}, "stages": [)" + stages + R"(, {"type": "layer", "albedo": "1 * vec(0.2, 0.2, 0.2) * 1", "roughness": "clamp01(a) * 1"}]})";
+}
+Baked BakeOf(const std::string& material, const char* more = "") {
+    return Bake("{\"material\": " + material + ", \"texel\": 0.002, \"normals\": true" + more + "}", "", PATINA_INTRINSIC);
+}
+
+} // namespace
+
+int main() {
+    Use("cpu");
+    if (patina::SubflowTypes().empty()) {
+        std::printf("Built without the library: skipped\n");
+        return 77;
+    }
+
+    // The same as its stages written out; each input by "x" or "$x"; the material's own before a built-in.
+    const std::string twice = R"("twice": {"inputs": {"x": 1, "by": {"default": 2, "least": 0, "most": 4}, "soft": 0.002},
+        "stages": [{"type": "blur", "name": "far", "source": "x", "radius": "$soft"}, {"type": "value", "name": "more", "expression": "far * $by"}], "outputs": {"more": "more", "map": "far"}})";
+    const Baked flows = BakeOf(With(twice, R"({"type": "twice", "name": "a", "x": "convex", "by": "$p"}, {"type": "blur", "name": "b", "source": "a_map"})"));
+    const Baked plain = BakeOf(With("", R"({"type": "blur", "name": "f", "source": "convex", "radius": 0.002}, {"type": "value", "name": "a", "expression": "f * $p"})"));
+    CHECK(flows.baked && plain.baked && Same(flows, plain));
+    CHECK(BakeOf(With(R"("tops": {"outputs": {"m": 0.25}, "stages": []})", R"({"type": "tops", "name": "a"})")).baked);
+
+    // In another, twice, each its own.
+    const std::string nested = twice + R"(, "four": {"inputs": {"x": 1}, "stages": [{"type": "twice", "name": "one", "x": "x"}, {"type": "twice", "name": "two", "x": "one_map"}], "outputs": {"v": "two * one"}})";
+    const MaterialChain c = MaterialChain::Parse(With(nested, R"({"type": "four", "name": "a", "x": "crease"}, {"type": "four", "name": "b"})"));
+    c.compile();
+    CHECK(c.stages.size() == 3 && c.expanded().stages.size() > 8);
+    CHECK(MaterialChain::Parse(c.json()).json() == c.json());   // (kept as it was written)
+    const patina::StageGraph graph = c.graph();
+    CHECK(graph.nodes.size() == 5 && graph.nodes[1].type == "four" && graph.nodes[1].outputs.size() == 1);
+
+    // A number handed on, to where only a number will do; and a value inside one, shown.
+    const std::string handed = twice + R"(, "outer": {"inputs": {"wide": 0.004}, "stages": [{"type": "twice", "name": "in", "x": "convex", "soft": "$wide"}], "outputs": {"v": "in"}})";
+    std::string shown = With(handed, R"({"type": "outer", "name": "a"})");
+    CHECK(BakeOf(shown).baked);
+    shown.insert(1, "\"debug\": [\"a_in_more\"], ");
+    const Baked inside = BakeOf(shown);
+    const PatinaImage masks = inside.image(PATINA_MASKS);
+    size_t lit = 0;
+    for (size_t i = 0; masks.rgba && i < size_t(masks.width) * masks.height; ++i)
+        lit += masks.rgba[4 * i] > 0;
+    CHECK(lit > 0);
+
+    // Refused, and said of the stage that is wrong.
+    Says(With(R"("a1": {"stages": [{"type": "b1", "name": "x"}]}, "b1": {"stages": [{"type": "a1", "name": "x"}]})", R"({"type": "a1", "name": "a"})"), "made of itself");
+    Says(With(twice, R"({"type": "twice", "name": "a", "y": 1})"), "unknown key \"y\"");
+    Says(With(twice, R"({"type": "twice", "name": "a", "by": 9})"), "from 0 to 4");
+    Says(With(twice, R"({"type": "twice", "name": "a", "soft": "convex"})"), "takes a number");
+    Says(With(twice, R"({"type": "twice", "name": "a"}, {"type": "twice", "name": "a"})"), "already");
+    Says(With("", R"({"type": "no_such", "name": "a"})"), "no \"no_such\" stage");
+    Says(With(twice, R"({"type": "twice", "name": "a", "x": "later"}, {"type": "value", "name": "later", "expression": "1"})"), "comes after it");
+    Says(With(twice, R"({"type": "value", "name": "v", "expression": "convex"}, {"type": "twice", "name": "a", "x": "v"})"), "reads only maps");
+
+    // Every built-in bakes as it comes.
+    for (const patina::SubflowType& t : patina::SubflowTypes()) {
+        const std::string one = R"({"type": ")" + t.type.type + R"(", "name": "it")" + (t.growth ? R"(, "amount": 0.7)" : "") + "}";
+        const std::string end = t.outputs.empty() ? "" : R"(, {"type": "layer", "name": "seen", "roughness": "clamp01(it) * 1"})";
+        const Baked b = BakeOf(R"({"name": "one", "stages": [{"type": "layer", "albedo": "1 * vec(0.3, 0.3, 0.3) * 1", "roughness": 0.5}, )" + one + end + "]}");
+        if (!b.baked)
+            std::fprintf(stderr, "%s: %s\n", t.type.type.c_str(), b.error.c_str());
+        CHECK(b.baked);
+    }
+
+    // A growth as a stage: by the conditions, where it is let, as many as there are.
+    const auto grown = [](const std::string& stages, const char* conditions = R"({"wetness": 0.6, "light": 0.6, "days": 1500, "humidity": 0.9})") {
+        return BakeOf(R"({"name": "g", "conditions": )" + std::string(conditions) + R"(, "stages": [{"type": "layer", "albedo": "1 * vec(0.5, 0.5, 0.5) * 1", "roughness": 0.5}, {"type": "tops", "name": "up"})" + stages + "]}");
+    };
+    const Baked bare = grown(""), one = grown(R"(, {"type": "moss", "name": "a"})"), nowhere = grown(R"(, {"type": "moss", "name": "a", "where": 0})"),
+                up = grown(R"(, {"type": "moss", "name": "a", "where": "up"})"), dry = grown(R"(, {"type": "moss", "name": "a"})", "{}"),
+                other = grown(R"(, {"type": "moss", "name": "a", "seed": 5})"), two = grown(R"(, {"type": "moss", "name": "a", "where": "up"}, {"type": "lichen", "name": "b", "where": "1 - up", "wetness": 0.2})"),
+                wet = grown(R"(, {"type": "moss", "name": "a", "wetness": "up"})", R"({"light": 0.6, "days": 1500})");
+    const auto same = [](const Baked& a, const Baked& b) {
+        const PatinaImage x = a.image(PATINA_ALBEDO), y = b.image(PATINA_ALBEDO);
+        return x.rgba && y.rgba && std::equal(x.rgba, x.rgba + size_t(x.width) * x.height * 4, y.rgba);
+    };
+    CHECK(same(bare, nowhere) && same(bare, dry));
+    for (const Baked* b : {&one, &up, &other, &two, &wet}) {
+        if (!b->baked)
+            std::fprintf(stderr, "%s\n", b->error.c_str());
+        CHECK(b->baked && !same(bare, *b));
+    }
+    CHECK(!same(one, up) && !same(one, other) && !same(up, two));
+
+    // The same by the smart block.
+    const std::string base = R"({"name": "g", "stages": [{"type": "layer", "albedo": "1 * vec(0.5, 0.5, 0.5) * 1", "roughness": 0.5}]})";
+    CHECK(same(BakeOf(base, R"(, "growths": [{"growth": "moss", "amount": 0.7}], "conditions": {"wetness": 0.6})"),
+               BakeOf(R"({"name": "g", "conditions": {"wetness": 0.6}, "stages": [{"type": "layer", "albedo": "1 * vec(0.5, 0.5, 0.5) * 1", "roughness": 0.5}, {"type": "moss", "name": "growth1", "amount": 0.7}]})")));
+
+    if (g_failures) {
+        std::fprintf(stderr, "%d check(s) failed\n", g_failures);
+        return 1;
+    }
+    std::printf("All sub-flow checks passed\n");
+    return 0;
+}

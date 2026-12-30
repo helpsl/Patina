@@ -1,0 +1,14 @@
+{
+  "name": "spot",
+  "description": "One round place on the part, whole in the middle. A mask, 0 to 1.",
+  "inputs": {
+    "at": {"default": [0, 0, 0], "description": "its middle, metres"},
+    "radius": {"default": 0.05, "description": "metres", "least": 0.0001, "most": 100},
+    "ragged": {"default": 0.3, "description": "how uneven its edge is", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "away", "expression": "position - $at"},
+    {"type": "value", "name": "far", "expression": "sqrt(dot(away, away)) / $radius + $ragged * (noise(position, 3 / $radius, 3, 122) - 0.5)"}
+  ],
+  "outputs": {"mask": "1 - smooth(0.6, 1, far)"}
+}

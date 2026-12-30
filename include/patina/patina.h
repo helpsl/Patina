@@ -231,10 +231,10 @@ typedef struct PatinaFilmLook {
 int patina_film_look(const char* smart, const char* materialDir, PatinaFilmLook* out);
 
 /* (C API 10) Growths (frost, mould, moss...) over any material, by the smart block:
- *   "growths": [{"growth": NAME, ...its parameters, "amount": 0 to 1}]   baked in, one over the other; NAME: a built-in's, a
+ *   "growths": [{"growth": NAME, ...its parameters, "amount": 0 to 1}]   baked in, one over the other; NAME: a sub-flow's in which something grows (moss, frost...), a
  *              .json file's in materialDir, or its definition; "amount" only to go before what the conditions make of it
  *   "conditions": {"surfaceTemperature": C, "humidity": 0 to 1, ... "spots": [{"at": [x, y, z], "radius": m, ...}]}
- *              (patina_growths lists them; spots in the frame the part is baked in: the part's own for INTRINSIC and SPLIT)
+ *              (patina_subflows lists them; spots in the frame the part is baked in: the part's own for INTRINSIC and SPLIT)
  *   "growth": {"growth": NAME, ...}   bakes that growth by itself, over the material and its "growths": ALBEDO, PBR and
  *              NORMAL are then its look at its fullest, everywhere, and PATINA_GROWTH says when it reaches each texel. So its
  *              amount can change with no bake: with t = PATINA_GROWTH's R and a the amount (0 to 1),
@@ -248,9 +248,11 @@ typedef struct PatinaGrowthLook {
   double soft, thickest;         /* metres */
 } PatinaGrowthLook;
 int patina_growth_look(const char* smart, const char* materialDir, PatinaGrowthLook* out);
-/* The conditions and the built-in growths, as JSON: {"conditions": [{"name", "description", "default", "least", "most"}],
- * "growths": [definitions]}. */
-const char* patina_growths(void);
+/* The sub-flows a material can use as stages, and the conditions that growths go by, as JSON, freed with patina_free:
+ * {"conditions": [{"name", "description", "default", "least", "most"}], "subflows": [{...as patina_stage_types has a stage,
+ * "outputs": [names], "growth": whether something grows in it, "builtin", "definition"}]}. `material`: JSON, for its own as
+ * well; NULL or "": the built-in ones. NULL on failure, with the reason in error. */
+char* patina_subflows(const char* material, char* error, uint32_t errorSize);
 
 /* That look's tiling noise: size x size RGBA8 (the noise in RGB, mean 0.5;
  * A 255) covering tile metres, to sample linear, repeating, in each part's

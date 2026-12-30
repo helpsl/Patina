@@ -105,19 +105,30 @@ inline Baked Bake(const std::string& smart, const std::string& dir, int mode, co
     return out;
 }
 
+// A material of sub-flows (chipped_paint has an edge_wear in it), and growths over it where two of them say.
+inline const char* const kFlows = R"({"name": "flows", "conditions": {"wetness": 0.6, "humidity": 0.9, "light": 0.6, "airTemperature": 14, "surfaceTemperature": 14, "days": 1500},
+  "stages": [{"type": "tops", "name": "up"}, {"type": "corners", "name": "in"}, {"type": "runs", "name": "wetted"},
+    {"type": "layer", "name": "metal", "albedo": "1 * vec(0.5, 0.5, 0.5) * 1", "roughness": 0.4, "metalness": 1},
+    {"type": "chipped_paint", "name": "coat", "where": "0.6 * wetted_left", "paint": [0.1, 0.2, 0.3]},
+    {"type": "moss", "name": "above", "where": "up"},
+    {"type": "limescale", "name": "marks", "where": "wetted"},
+    {"type": "moss", "name": "inside", "where": "(1 - up) * in", "seed": 3, "wetness": "0.3 + 0.7 * wetted", "colour": [0.3, 0.1, 0.02]}]})";
+
 // What to bake: a material's name, where its file is, and what else its smart block says.
 struct Case {
     std::string name, dir, more;
     bool normals = true;
-    std::string smart() const { return "{\"material\": \"" + name + "\", \"texel\": 0.001, \"normals\": " + (normals ? "true" : "false") + more + "}"; }
-    std::string what() const { return name + more + (normals ? "" : ", no normals"); }
+    std::string smart() const { return "{\"material\": " + (name[0] == '{' ? name : "\"" + name + "\"") + ", \"texel\": 0.001, \"normals\": " + (normals ? "true" : "false") + more + "}"; }
+    std::string what() const { return (name[0] == '{' ? "flows" : name) + more + (normals ? "" : ", no normals"); }
 };
 // Every built-in, and every growth: baked in, and by itself.
 inline std::vector<Case> BuiltinCases() {
     std::vector<Case> out;
     for (uint32_t i = 0; i < patina_builtin_count(); ++i)
         out.push_back({patina_builtin_name(i), "", ""});
-    const std::string all = patina_growths();
+    char* const text = patina_subflows("", nullptr, 0);
+    const std::string all = text ? text : "";
+    patina_free(text);
     for (const char* growth : {"mould", "frost", "limescale", "moss", "lichen", "dust"}) {
         if (all.find("\"" + std::string(growth) + "\"") == std::string::npos)
             continue;   // (built without the library)
@@ -126,6 +137,9 @@ inline std::vector<Case> BuiltinCases() {
         out.push_back({"bare_metal", "", ", \"growth\": " + one});
         out.push_back({"bare_metal", "", ", \"growth\": " + one, false});   // (it reads the heights under it all the same)
     }
+    // Sub-flows, one in another, and growths where a mask says, two of one kind.
+    if (all.find("\"chipped_paint\"") != std::string::npos)
+        out.push_back({std::string(kFlows), "", ""});
     return out;
 }
 
