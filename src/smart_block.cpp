@@ -173,7 +173,9 @@ SmartBlock ParseSmartBlock(const std::string& text, const char* materialDir) {
     if (!smart.grownText.empty()) {
         smart.ownMaterial = std::make_shared<const Material>(Material::Parse(smart.grownText));
         smart.look.material = smart.ownMaterial.get();
-        smart.look.detail = false;   // (the renderer would draw it over the growth)
+        // (a material that something grows on has lost its detail, which the renderer would draw over the growth)
+        const Material::Impl& grown = smart.ownMaterial->impl();
+        smart.look.detail = smart.look.detail && (!grown.detailLayers.empty() || grown.fine.on);
     }
     return smart;
 }

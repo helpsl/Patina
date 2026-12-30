@@ -249,7 +249,7 @@ albedo = mix(albedo, growthAlbedo, cover);                   // and so roughness
 float raised = cover * thickness * thickest;                 // metres, for a host that adds shape
 ```
 
-A part without growths has the key it always had, and a condition nothing reads changes nothing. The runtime `detail` is left out of a part that something grows on, since the renderer would draw it over the growth.
+A part without growths has the key it always had, and a condition nothing reads changes nothing. The runtime `detail` is left out of a part that something grows on, since the renderer would draw it over the growth; any other sub-flow leaves it, and its expressions can read what the sub-flows make.
 
 ## A material as stages
 

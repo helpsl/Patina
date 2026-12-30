@@ -257,6 +257,7 @@ public:
             stage(m_in.stages[i], "", names, climate, m_growthOnly && i + 1 == m_in.stages.size());
         for (std::string& d : m_out.debug)
             d = named(d, names);
+        renameInDetail(names);
         prune();
         return std::move(m_out);
     }
@@ -275,6 +276,33 @@ private:
             kept.set("arrival", map);
         }
         m_out.more = kept.o.empty() ? "" : json::write(kept);
+    }
+
+    // The runtime detail's expressions read the material's values too, by the names they have now.
+    void renameInDetail(const Names& names) {
+        if (m_out.more.empty())
+            return;
+        Value more = json::parse(m_out.more);
+        const auto rename = [&](Value& v) {
+            if (v.type == Value::String)
+                v.s = text(v.s, names);
+        };
+        for (auto& [key, detail] : more.o)
+            for (auto& [part, given] : detail.o) {
+                if (key == "detail" && part == "layers")
+                    for (Value& layer : given.a)
+                        for (auto& [property, v] : layer.o)
+                            if (property == "field" || property == "others")
+                                rename(v);
+                if (key == "fine" && part == "scratch")
+                    for (auto& [property, v] : given.o)
+                        if (property == "amount")
+                            rename(v);
+                if (key == "fine" && part == "standIns")
+                    for (auto& [value, v] : given.o)
+                        value = named(value, names), rename(v);
+            }
+        m_out.more = json::write(more);
     }
 
     std::string named(const std::string& output, const Names& names) const {

@@ -46,6 +46,37 @@ bool Equal(const PatinaImage& a, const PatinaImage& b) {
     return a.width == b.width && a.height == b.height && a.rgba && b.rgba && std::equal(a.rgba, a.rgba + size_t(a.width) * a.height * 4, b.rgba);
 }
 
+// A material made of sub-flows keeps its runtime detail, which can read what they make; one that something grows on doesn't.
+void TestDetailOverSubflows() {
+    const auto block = [](const std::string& stages, const std::string& detail, const std::string& more) {
+        return R"j({"texel": 0.002, "material": {"name": "worn", "stages": [{"type": "edge_wear", "name": "wear"},
+            {"type": "value", "name": "rough", "expression": "0.2 * fbm(300, 2, 3)"},
+            {"type": "layer", "name": "paint", "albedo": 0.2, "roughness": "0.6 + rough"},
+            {"type": "layer", "name": "metal", "albedo": {"to": 0.7, "mask": "smooth(0.4, 0.5, wear)"}, "metalness": {"to": 1, "mask": "smooth(0.4, 0.5, wear)"}})j" +
+               stages + "], " + detail + "}" + more + "}";
+    };
+    const std::string chips = R"("detail": {"noise": [{"frequency": 700, "octaves": 2, "amount": 0.1}],
+        "layers": [{"layer": "metal", "field": "wear", "others": "0.5 * wear_edge", "at": 0.45, "albedo": 0.7, "roughness": 0.4, "metalness": 1}]})";
+    const std::string scratched = R"j("fine": {"scratches": {"count": 20, "length": [0.003, 0.03], "width": [0.0001, 0.0002]},
+        "scratch": {"amount": "clamp01(wear)"}, "standIns": {"rough": "0.5 * wear"}})j";
+    const std::string moss = R"(, {"type": "moss", "name": "moss"})", on = ", \"detail\": true";
+    PatinaDetailLook look;
+    for (const std::string& detail : {chips, scratched}) {
+        const Baked whole = Bake(block("", detail, ""), "", PATINA_POSED), cut = Bake(block("", detail, on), "", PATINA_POSED);
+        CHECK(whole.baked && cut.baked && Key(block("", detail, "")) != Key(block("", detail, on)));
+        CHECK(patina_detail_look(block("", detail, on).c_str(), "", &look) == 1);
+        if (whole.baked && cut.baked) {
+            const PatinaImage before = whole.image(PATINA_PBR), after = cut.image(PATINA_PBR);
+            size_t field = 0, none = 0;
+            for (size_t i = 0; i < size_t(after.width) * after.height; ++i)
+                field += after.rgba[4 * i] != 255, none += before.rgba[4 * i] == 255;
+            CHECK(field > 0 && none == size_t(before.width) * before.height);
+        }
+        CHECK(Key(block(moss, detail, on)).size() == 64 && Key(block(moss, detail, on)) == Key(block(moss, detail, "")));
+        CHECK(patina_detail_look(block(moss, detail, on).c_str(), "", &look) == 0);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -181,6 +212,7 @@ int main() {
         CHECK(high.values && *std::max_element(high.values, high.values + size_t(high.width) * high.height) == 65535);
     }
     CHECK(patina_detail_look(R"({"material": "titanium_heat", "detail": true})", "", &detail) && detail.fine && detail.fineScratchFilm == 0.1f);
+    TestDetailOverSubflows();
     CHECK(!Heights(Bake(R"({"material": "worn_paint", "normals": true, "texel": 0.004})", "", PATINA_POSED), 0).values);   // (not asked for)
     CHECK(!Bake(R"({"material": {"arrival": {"most": 0.01}, "fine": {}, "layers": [{"arrival": 1}]}})", "", PATINA_POSED).baked);
 
