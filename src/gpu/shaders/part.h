@@ -1,4 +1,4 @@
-// What the shaders know of the part being baked: read by both GLSL (common.glsl) and C++ (gpu_bake.cpp), scalar
+// What the shaders know of the part being baked: read by both GLSL (common.glsl) and C++ (part_data.hpp), scalar
 // layout. Addresses are into the bake's buffers.
 struct PartData {
     // the mesh as laid out: 8 floats a vertex (position, normal, atlas UV), its face UVs, 3 indices a triangle,
@@ -68,9 +68,14 @@ struct TexelPoint {
 // written by several at once (atomics have no fewer); halves for what is only averaged; 8 bits for what is read back.
 struct NoParameters { uint none; };
 struct ClearParameters { uint64_t to; uint words, value; };
+// What a pass may hang on: a texel is reached by the placement (the variant's normals do), a texel's variant differs (its
+// images do), the placement mask has something in it (what is made of it does).
+#define IF_REACHED 0
+#define IF_DIFFERS 1
+#define IF_PLACED 2
 struct ConditionParameters {
     uint64_t dispatches;
-    uint when;                // 0 the variant's normals (no texel reached), 1 the variant's images (none differs), 2 the placement mask
+    uint when;                // one of these
     uint count;
 };
 struct ScanParameters {

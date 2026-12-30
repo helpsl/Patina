@@ -157,10 +157,12 @@ if(PATINA_VULKAN)
   add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/shaders/shaders.cpp ${CMAKE_CURRENT_BINARY_DIR}/shaders/shaders.hpp
     COMMAND ${CMAKE_COMMAND} "-DSPIRV=${spirv}" -DTO=${CMAKE_CURRENT_BINARY_DIR}/shaders -P ${embed}
     DEPENDS ${spirv} ${embed} VERBATIM)
-  target_sources(Patina PRIVATE src/gpu/device.cpp src/gpu/gpu_bake.cpp
+  set(vulkanSources src/gpu/device.cpp src/gpu/recording.cpp src/gpu/prepared.cpp src/gpu/recorder.cpp src/gpu/gpu_bake.cpp
+      src/gpu/gpu_policy.cpp)
+  target_sources(Patina PRIVATE ${vulkanSources}
     ${CMAKE_CURRENT_BINARY_DIR}/shaders/shaders.cpp ${CMAKE_CURRENT_BINARY_DIR}/shaders/shaders.hpp)
   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")   # (Vulkan's structures: the rest of them 0)
-    set_source_files_properties(src/gpu/device.cpp src/gpu/gpu_bake.cpp PROPERTIES COMPILE_OPTIONS -Wno-missing-field-initializers)
+    set_source_files_properties(${vulkanSources} PROPERTIES COMPILE_OPTIONS -Wno-missing-field-initializers)
   endif()
   target_include_directories(Patina PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/shaders ${PATINA_VULKAN_INCLUDE})
 else()

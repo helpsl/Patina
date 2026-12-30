@@ -6,7 +6,7 @@
 layout(local_size_x = 1) in;
 void main() {
     const FlagData f = FlagRef(P.flags).v[0];
-    if (push.by.when == 0 ? f.reached != 0 : push.by.when == 1 ? f.variant != 0 : f.placement != 0)
+    if (push.by.when == IF_REACHED ? f.reached != 0 : push.by.when == IF_DIFFERS ? f.variant != 0 : f.placement != 0)
         return;
     for (uint i = 0; i < push.by.count * 3; ++i)
         U1(push.by.dispatches).v[i] = 0;
