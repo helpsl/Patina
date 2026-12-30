@@ -3,7 +3,7 @@
   "groups": [
     {"name": "Painted and bare", "materials": ["worn_paint", "epoxy_panel", "bare_metal", "anodised", "plastic", "rubber", "fabric", "tape_wrap", "scorched_tps"]},
     {"name": "Stone", "materials": ["granite", "basalt", "sandstone", "limestone", "travertine", "marble", "slate", "onyx", "alabaster", "porphyry", "gneiss"]},
-    {"name": "Rock and mineral", "materials": ["rock", "mortar", "sintered", "ice"]},
+    {"name": "Rock and mineral", "materials": ["rock", "fractured_rock", "lava_lining", "mortar", "sintered", "ice"]},
     {"name": "Wood and plant", "materials": ["wood", "bamboo", "cork"]},
     {"name": "Made", "materials": ["laminate", "casting", "printed", "foam", "nacre"]},
     {"name": "Outdoor panels and covers", "materials": ["radiator", "solar_cells", "quilt", "film"]},
@@ -100,6 +100,25 @@
       "presets": {
         "broken": {"description": "A rough broken face.", "params": {"broke": 1}},
         "cut": {"description": "A sawn face.", "params": {"broke": 0, "roughness": 0.8}}
+      }
+    },
+    "fractured_rock": {
+      "ior": 1.54,
+      "presets": {
+        "outcrop": {"description": "Partly weathered.", "params": {}},
+        "fresh": {"description": "Broken lately: dark, sharp, hardly any rust.", "params": {"weathered": 0.05, "rusty": 0.12, "dusty": 0.1}},
+        "weathered": {"description": "Long in the open: pale, worn round, rusty.", "params": {"weathered": 1, "rusty": 0.8, "dusty": 0.8}},
+        "shattered": {"description": "In small pieces, its cracks open.", "params": {"size": 0.17, "small": 0.045, "lean": 0.4, "cracks": 1.7}},
+        "massive": {"description": "Faces a metre across, few cracks.", "params": {"size": 1.1, "small": 0.2, "lean": 0.24, "cracks": 0.7, "width": 0.007}}
+      }
+    },
+    "lava_lining": {
+      "ior": 1.6,
+      "presets": {
+        "tube": {"description": "A lava tube's lining, some of it fallen away.", "params": {}},
+        "glazed": {"description": "Nearly whole, and still glassy.", "params": {"missing": 0.05, "wear": 0.08, "dusty": 0.1}},
+        "fallen": {"description": "Most of it fallen away, the rest dull.", "params": {"missing": 0.5, "wear": 0.8, "drips": 0.3}},
+        "ropes": {"description": "A flow's top in the open: ropy nearly all over, dull and dusty.", "params": {"missing": 0.04, "ropy": 1, "wear": 0.7, "drips": 0, "dusty": 0.6}}
       }
     },
     "mortar": {

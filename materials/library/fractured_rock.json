@@ -1,0 +1,38 @@
+{
+  "name": "fractured_rock",
+  "description": "A face of hard rock as it broke: flat faces at two sizes, each its own lean and tone, cracks running on through them. Fresh where it broke lately, darker and sharp; elsewhere weathered: a paler rind, edges worn round, grit pitted out of it, rust along the cracks and the ground's dust on what lies level. The stock is the outcrop, its axis up.",
+  "stock": {"description": "the outcrop, its axis up: metres"},
+  "samples": 2,
+  "params": {
+    "colour": [0.1, 0.095, 0.09],
+    "rind": [0.25, 0.222, 0.18],
+    "rust": [0.2, 0.1, 0.045],
+    "dust": [0.27, 0.235, 0.19],
+    "size": 0.34,
+    "small": 0.08,
+    "lean": 0.32,
+    "cracks": 1,
+    "width": 0.004,
+    "weathered": 0.55,
+    "rusty": 0.5,
+    "dusty": 0.5,
+    "roughness": 0.86
+  },
+  "stages": [
+    {"type": "facets", "name": "face", "at": "stock", "size": "$size", "small": "$small", "lean": "$lean", "cracks": "$cracks", "width": "$width"},
+    {"type": "value", "name": "cloud", "expression": "noise(stock, 1.7, 4, 1)"},
+    {"type": "value", "name": "old", "expression": "smooth(0.05, -0.05, cloud - 0.75 * (face_tone - 0.5) - 0.25 - 0.5 * $weathered)"},
+    {"type": "value", "name": "grit", "expression": "noise(stock, 230, 3, 2)"},
+    {"type": "value", "name": "lumps", "expression": "noise(stock, 34, 4, 3)"},
+    {"type": "value", "name": "hackle", "expression": "noise(vec(stock.x + 0.04 * lumps, stock.y, stock.z + 0.05 * face_tone), 130, 5, 9)"},
+    {"type": "value", "name": "pits", "expression": "smooth(0.4, 0.2, 0.55 * noise(stock, 95, 3, 10) + 0.45 * grit + 0.35 * (lumps - 0.5))"},
+    {"type": "value", "name": "mineral", "expression": "grains(stock, 0.0035, 4, 0.8)"},
+    {"type": "value", "name": "level", "expression": "smooth(0.55, 0.95, stockNormal.z)"},
+    {"type": "layer", "name": "fresh rock", "albedo": "$colour * (0.62 + 0.76 * face_tone) * (0.8 + 0.4 * rand(mineral.z * 9973, 5)) * (0.7 + 0.6 * hackle)", "roughness": "$roughness - 0.1 * (1 - old) * rand(mineral.z * 9973, 6)", "metalness": 0, "height": "face + 0.0028 * (lumps - 0.5) + 0.0014 * hackle"},
+    {"type": "layer", "name": "weathered rind", "albedo": {"to": "$rind * (0.72 + 0.5 * face_tone) * (0.72 + 0.56 * lumps) * (0.8 + 0.4 * grit) * (0.88 + 0.24 * rand(mineral.z * 9973, 5)) * (1 - 0.45 * pits)", "mask": "old * (0.95 - 0.6 * face_edge * lumps)"}, "roughness": {"to": 0.95, "mask": "old"}, "height": {"to": "below - 0.003 * face_edge * face_edge - 0.0012 * hackle - 0.0016 * pits", "mask": "old"}},
+    {"type": "layer", "name": "rust from the cracks", "albedo": {"to": "$rust * (0.7 + 0.6 * lumps)", "mask": "$rusty * smooth(0.52, 0.68, noise(stock, 5, 4, 7)) * (0.35 + 0.65 * old) * smooth(0.35, 0.6, lumps)"}},
+    {"type": "layer", "name": "cracks", "albedo": {"to": "below * 0.18", "mask": "face_crack"}, "roughness": {"to": 1, "mask": "face_crack"}, "height": {"to": "below - 0.6 * $width", "mask": "face_crack"}},
+    {"type": "layer", "name": "dust", "albedo": {"to": "$dust * (0.9 + 0.2 * grit)", "mask": "clamp01($dusty * (level * smooth(0.35, 0.6, noise(stock, 11, 4, 8)) + 0.5 * face_crack * level))"}, "roughness": {"to": 1, "mask": "$dusty * level"}}
+  ],
+  "debug": ["face", "face_crack", "old"]
+}

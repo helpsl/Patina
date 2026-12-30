@@ -38,6 +38,17 @@ These were looked up as summaries that a search gave: **the pages and papers wer
 | Carbonaceous chondrites: chondrules about 0.3 mm (CM), 0.7 mm (CV), 1-3 mm in Leoville, in a fine dark matrix | rock's beads (the large end) | https://www.wikipedia.org/wiki/CM_chondrite, https://pdf.arxiv.org/pdf/2306.12650 |
 | Bamboo's bundles: 0.73-0.89 mm radially, 0.43-0.53 mm across; crowded toward the outside | bamboo's `bundle`, 0.9 mm between middles | https://doi.org/10.1155/2024/4459948, https://pmc.ncbi.nlm.nih.gov/articles/PMC5319311 |
 
+## Broken rock and lava
+
+From general knowledge, nothing looked up: every size, colour and slope is chosen by eye.
+
+| What | Used for | Source |
+|---|---|---|
+| Hard rock breaks along flat faces at more than one size, and joints run on through them; water gets in there, rusts the iron and leaves a paler, duller rind | the `facets` sub-flow; fractured_rock's cracks, rind and rust | general knowledge |
+| Lava's skin shrinks as it cools and parts into closed cells; the lining of a lava tube comes away in plates, and older rock shows behind | the `lava_skin` sub-flow, its cells 0.8 m across | general knowledge |
+| Ropy (pahoehoe) lava: a skin still soft is pushed into folds by the flow under it, bowed the way it ran | the `ropes` sub-flow | general knowledge |
+| Lava tubes: a dark glaze, lips where the lava stood, driblets of melt that ran down the walls and froze | lava_lining; the `driblets` sub-flow | general knowledge |
+
 ## Films
 
 From memory, not opened.

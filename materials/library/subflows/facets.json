@@ -1,0 +1,40 @@
+{
+  "name": "facets",
+  "description": "Broken stone: flat faces at two sizes, each leaning its own way, meeting at sharp ridges and at steps, with cracks that run on across them, open here and closed there. It paints nothing: `height` (metres), `tone` (each face's own, 0 to 1), `crack`, how open (0 to 1), and `edge`, how near a face's border (0 to 1).",
+  "inputs": {
+    "at": {"default": "position", "description": "the point it is looked up at, metres: a solid's own is `stock`"},
+    "size": {"default": 0.32, "description": "of the large faces, metres", "least": 0.002, "most": 20},
+    "small": {"default": 0.075, "description": "of the small ones on them, metres", "least": 0.001, "most": 10},
+    "lean": {"default": 0.3, "description": "how steeply they lean: rise over run", "least": 0, "most": 1.5},
+    "cracks": {"default": 1, "description": "how much of the cracks is open, 0 to 2", "least": 0, "most": 2},
+    "width": {"default": 0.0025, "description": "of the widest cracks, metres", "least": 0, "most": 0.5},
+    "seed": {"default": 0, "description": "another number, another pattern"}
+  },
+  "stages": [
+    {"type": "value", "name": "place", "expression": "at + $seed * vec(3.7, 5.3, 7.1)"},
+    {"type": "value", "name": "swell", "expression": "vec(noise(place, 0.7 / $size, 2, 201), noise(place, 0.7 / $size, 2, 202), noise(place, 0.7 / $size, 2, 203)) - 0.5"},
+    {"type": "value", "name": "chatter", "expression": "noise(place, 3 / $small, 3, 204) - 0.5"},
+    {"type": "value", "name": "bent", "expression": "place + (0.55 * $size) * swell + (0.1 * $small) * vec(chatter, 0 - chatter, chatter)"},
+    {"type": "value", "name": "large", "expression": "grains(bent, $size, 205, 0.7, 1, 0.7, 0.45, 1)"},
+    {"type": "value", "name": "largeAt", "expression": "grainPoint(bent, $size, 205, 0.7, 1, 0.7, 0.45, 1)"},
+    {"type": "value", "name": "bentSmall", "expression": "bent + $size * vec(large.z, 0.5 - large.z, rand(large.z * 9973, 206))"},
+    {"type": "value", "name": "little", "expression": "grains(bentSmall, $small, 207, 0.9, 1, 0.75, 0.4, 1)"},
+    {"type": "value", "name": "littleAt", "expression": "grainPoint(bentSmall, $small, 207, 0.9, 1, 0.75, 0.4, 1)"},
+    {"type": "value", "name": "broken", "expression": "smooth(0.25, 0.75, rand(large.z * 9973, 208) + 0.8 * swell.x)"},
+    {"type": "value", "name": "rise", "expression": "$lean * (0.8 * largeAt.x - 0.35 * large.y + broken * (0.75 * littleAt.x - 0.4 * little.y))"},
+    {"type": "value", "name": "way", "expression": "place + (0.3 * $size) * swell + (0.35 * $small) * vec(chatter, chatter, 0 - chatter)"},
+    {"type": "value", "name": "one", "expression": "layers(0.81 * way.x + 0.36 * way.y + 0.46 * way.z, 1.5 * $size, 0.95, 209)"},
+    {"type": "value", "name": "two", "expression": "layers(0.34 * way.x - 0.42 * way.y - 0.84 * way.z, 1.9 * $size, 0.95, 210)"},
+    {"type": "value", "name": "along", "expression": "noise(place, 1.1 / $size, 3, 211)"},
+    {"type": "value", "name": "open", "expression": "$cracks * $width * smooth(0.42, 0.68, along)"},
+    {"type": "value", "name": "opener", "expression": "$cracks * $width * smooth(0.58, 0.34, along)"},
+    {"type": "value", "name": "seam", "expression": "$cracks * $width * 0.6 * smooth(0.5, 0.62, along) * smooth(0.45, 0.55, rand(large.z * 9973, 212))"},
+    {"type": "value", "name": "gap", "expression": "min(min(one.y, 1 - one.y) * one.z - 0.5 * open, min(two.y, 1 - two.y) * two.z - 0.5 * opener, large.x - 0.5 * seam)"}
+  ],
+  "outputs": {
+    "height": "rise",
+    "tone": "0.55 * rand(large.z * 9973, 213) + 0.45 * mix(0.5, rand(little.z * 9973, 214), broken)",
+    "crack": "(1 - smooth(-0.0002, 0.0004, gap)) * smooth(0, 0.3 * $width, max(open, opener, seam))",
+    "edge": "1 - smooth(0, 0.12 * $small, min(large.x, mix(large.x, little.x, broken)))"
+  }
+}
