@@ -1,11 +1,11 @@
-// A look as a texture that repeats: its material rewritten so that everything it looks up by where it is goes on at one
-// edge of the tile from the opposite one, then baked as a flat square with a margin round it, which is cut off again.
+// A look as a texture that repeats. Its material is rewritten so that every pattern goes on across an edge of the tile
+// from the opposite one, then baked as a flat square with a margin, which is cut off again.
 //
-// A tile is a square of a flat part. Each value in an expression is followed by how far it has gone on where the tile
-// ends (Moves): the position by the tile's size, a map not at all, a sum by its terms'. What comes out must have gone on
-// by nothing. A pattern takes care of that itself, over a grid that fits the tile (gpu/shaders/repeat.glsl); what counts
-// cycles (floor, layers, waves, sines) is given a point moved by what is left over of a whole one. All of it is written
-// as ordinary expressions with parameters of their own, so each of the bakes does it the same way.
+// Every value in an expression has a drift: how much it has changed by the tile's far edges. The position drifts by the
+// tile's size, a map not at all, a sum by the sum of its terms. What reaches the texture must not drift. Patterns on a
+// grid see to that themselves (gpu/shaders/repeat.glsl); what counts cycles (floor, layers, waves, sines) is given a
+// point corrected to whole cycles. The corrections are ordinary expression steps with parameters of their own, so all
+// the bakes make them alike.
 
 #include "bake_inputs.hpp"
 #include "expr_program.hpp"
@@ -23,362 +23,466 @@ namespace patina {
 
 using namespace detail;
 
-// (c_api.cpp has the two ways to bake)
+// (in c_api.cpp)
 Textures BakeAnywhere(const Mesh& mesh, const Atlas& atlas, const Look& look, const BakeOptions& options, bool normals);
 
 namespace {
 
 using Node = Expr::Node;
 using Program = Expr::Program;
-constexpr float kStill = 1e-5f;
-// How far off the origin the tile lies, metres: on it, it would lie just where one cell of every grid ends and the next
-// begins, and the last bits of a number would say in which a texel is.
-constexpr float kOff = 0.0123457f;
+constexpr float kNoDrift = 1e-5f;
+// Metres. Not 0: there one cell of every grid ends and the next begins, and rounding would choose each texel's cell.
+constexpr float kTileHeight = 0.0123457f;
+// Metres, no less than the longest scratch (gpu/shaders/scratches.glsl).
+constexpr float kLongestScratch = 0.04f;
 
-struct Moves {
-    float by[2][3] = {};            // at the tile's far edges, along x and along z
-    std::optional<Val> known;       // it hangs on parameters alone
-    bool whole = false;             // cycles counted (floor's, a layer's number)
-    std::string stuck;              // it can't repeat: why
+constexpr const char* kInProduct = "where it is on the tile goes into a product";
 
-    float at(int way, int k, int size) const { return by[way][size == 1 ? 0 : k]; }
-    bool on() const {
+struct TileDrift {
+    float by[2][3] = {};            // at the tile's far edge along x, and along z
+    std::optional<Val> known;       // its value, if that depends on parameters alone
+    bool countsCycles = false;      // it is a whole number: floor's, a layer's
+    std::string whyNot;             // it can't repeat: why
+
+    // (a number counts for each component of a vector)
+    float at(int way, int component, int size) const { return by[way][size == 1 ? 0 : component]; }
+    bool drifts() const {
         for (const auto& way : by)
             for (const float x : way)
-                if (std::abs(x) > kStill)
+                if (std::abs(x) > kNoDrift)
                     return true;
         return false;
     }
+    bool isFixed() const { return !drifts() && whyNot.empty(); }
+    bool isZero() const {
+        return known && std::all_of(known->v, known->v + known->n, [](float v) { return v == 0; });
+    }
 };
 
-class Rewriter {
+class TileRewriter {
 public:
-    Rewriter(Material::Impl& m, const std::vector<Val>& params, const StockFrame* stock, float tile)
-      : lets(m.letCount), m(m), m_params(params), m_stock(stock), m_tile(tile) { }
+    TileRewriter(Material::Impl& material, const std::vector<Val>& params, const StockFrame& stock, float tileMetres)
+      : letDrifts(material.letCount), m_material(material), m_params(params), m_stock(stock), m_tileMetres(tileMetres) { }
 
-    // `e` rewritten in place; how it moves.
-    Moves write(Expr& e) {
+    // Rewrites `e` in place; its value's drift.
+    TileDrift rewrite(Expr& e) {
         const Program* from = e.program();
         if (!from)
             return {};
         m_to = std::make_shared<Program>();
         m_text = &e.text();
-        std::vector<int> slot;
-        std::vector<Moves> moves;
-        for (const Program::Step& s : from->steps) {
-            std::vector<int> args;
-            std::vector<Moves> of;
-            for (int k = 0; k < s.argCount; ++k)
-                args.push_back(slot[from->args[s.firstArg + k]]), of.push_back(moves[from->args[s.firstArg + k]]);
-            Moves out;
-            slot.push_back(step(s, args, of, out));
-            moves.push_back(std::move(out));
+        std::vector<int> slots;
+        std::vector<TileDrift> drifts;
+        for (const Program::Step& step : from->steps) {
+            Call call{step, {}, {}, {}};
+            for (int k = 0; k < step.argCount; ++k) {
+                const int arg = from->args[step.firstArg + k];
+                call.slots.push_back(slots[arg]), call.args.push_back(drifts[arg]);
+            }
+            slots.push_back(rewriteStep(call));
+            drifts.push_back(std::move(call.out));
         }
         // (an expression's value is its last step's)
-        if (slot.back() != int(m_to->steps.size()) - 1)
-            slot.back() = add(Node::Add, Node::Smooth, m_to->steps[slot.back()].size, {slot.back(), number(0)});
+        if (slots.back() != int(m_to->steps.size()) - 1)
+            slots.back() = add(Node::Add, Node::Smooth, m_to->steps[slots.back()].size, {slots.back(), number(0)});
         e = Expr::Of(m_to, e.text());
-        return moves.back();
+        return drifts.back();
     }
-    // One that ends up in the texture, or in a map.
-    void finish(Expr& e, const std::string& where) {
-        const Moves out = write(e);
-        const std::string why = !out.stuck.empty() ? out.stuck : out.on() ? Stuck("a value that goes on across the tile") : "";
-        if (!why.empty())
-            throw std::runtime_error(m.name + " can't repeat: " + where + ": " + why);
+    // For what ends up in the texture or in a map: throws if it drifts.
+    void rewriteResult(Expr& e, const std::string& where) {
+        const TileDrift out = rewrite(e);
+        const std::string whyNot = out.whyNot.empty() && out.drifts() ? withExpression("a value that goes on across the tile") : out.whyNot;
+        if (!whyNot.empty())
+            throw std::runtime_error(m_material.name + " can't repeat: " + where + ": " + whyNot);
     }
 
-    std::vector<Moves> lets;
+    std::vector<TileDrift> letDrifts;
 
 private:
-    Material::Impl& m;
+    // A step being rewritten: its arguments' places in the new program and their drifts, and its own drift.
+    struct Call {
+        const Program::Step& step;
+        std::vector<int> slots;
+        std::vector<TileDrift> args;
+        TileDrift out;
+    };
+    using PerWay = float[2][3];
+    using CyclesPerWay = int[2][3];
+
+    Material::Impl& m_material;
     const std::vector<Val>& m_params;
-    const StockFrame* m_stock;
-    float m_tile;
+    const StockFrame& m_stock;
+    float m_tileMetres;
     std::shared_ptr<Program> m_to;
     const std::string* m_text = nullptr;
 
-    std::string Stuck(const std::string& what) const {
+    std::string withExpression(const std::string& what) const {
         return what + ", in \"" + (m_text->size() > 120 ? m_text->substr(0, 117) + "..." : *m_text) + "\"";
     }
+    void cannotRepeat(Call& c, const char* why) const {
+        if (c.out.whyNot.empty())
+            c.out.whyNot = withExpression(why);
+    }
+    static void inheritWhyNot(Call& c) {
+        for (const TileDrift& arg : c.args)
+            if (c.out.whyNot.empty())
+                c.out.whyNot = arg.whyNot;
+    }
+    void needKnown(Call& c, size_t firstArg, const char* whyNot) const {
+        for (size_t k = firstArg; k < c.args.size(); ++k)
+            if (!c.args[k].known)
+                cannotRepeat(c, whyNot);
+    }
+    void needFixed(Call& c, size_t firstArg, const char* whyNot) const {
+        for (size_t k = firstArg; k < c.args.size(); ++k)
+            if (!c.args[k].isFixed())
+                cannotRepeat(c, whyNot);
+    }
+
     int add(Node::Kind kind, Node::Fn fn, int size, const std::vector<int>& args, int index = 0, double value = 0) {
         m_to->steps.push_back({kind, fn, static_cast<uint8_t>(size), static_cast<uint8_t>(args.size()), index, static_cast<int>(m_to->args.size()), value});
         m_to->args.insert(m_to->args.end(), args.begin(), args.end());
         return static_cast<int>(m_to->steps.size()) - 1;
     }
+    int add(const Call& c) { return add(c.step.kind, c.step.fn, c.step.size, c.slots, c.step.index, c.step.value); }
     int number(double v) { return add(Node::Const, Node::Smooth, 1, {}, 0, v); }
-    // A parameter of its own: read by a shader, not written into it, so that it stays the same whatever the size.
+    // A parameter, not a constant: a shader reads it, and so is the same for every size of tile.
     int parameter(const float* v, int size) {
         Val val{{0, 0, 0}, static_cast<uint8_t>(size)};
         std::copy(v, v + size, val.v);
-        m.defaults.push_back(val);
-        m.params.push_back({"(tile " + std::to_string(m.params.size()) + ")", std::vector<double>(v, v + size)});
-        return add(Node::Param, Node::Smooth, size, {}, static_cast<int>(m.params.size()) - 1);
+        m_material.defaults.push_back(val);
+        m_material.params.push_back({"(tile " + std::to_string(m_material.params.size()) + ")", std::vector<double>(v, v + size)});
+        return add(Node::Param, Node::Smooth, size, {}, static_cast<int>(m_material.params.size()) - 1);
     }
-    int along(int way) {
+    int positionAlong(int way) {
         return add(Node::Member, Node::Smooth, 1, {add(Node::Position, Node::Smooth, 3, {})}, way ? 2 : 0);
     }
-    // The value in `slot` moved evenly over the tile, by so much at its far edges.
-    int moved(int slot, int size, const float by[2][3]) {
+    int sizeOf(int slot) const { return m_to->steps[slot].size; }
+
+    // The value in `slot` with a drift added, evenly over the tile.
+    int withDrift(int slot, int size, const PerWay& by) {
         for (int way = 0; way < 2; ++way) {
-            float a[3] = {};
+            float perMetre[3] = {};
             bool some = false;
             for (int k = 0; k < size; ++k)
-                a[k] = by[way][k] / m_tile, some = some || std::abs(by[way][k]) > 1e-9f;
+                perMetre[k] = by[way][k] / m_tileMetres, some = some || std::abs(by[way][k]) > 1e-9f;
             if (some)
-                slot = add(Node::Add, Node::Smooth, size, {slot, add(Node::Mul, Node::Smooth, size, {parameter(a, size), along(way)})});
+                slot = add(Node::Add, Node::Smooth, size, {slot, add(Node::Mul, Node::Smooth, size, {parameter(perMetre, size), positionAlong(way)})});
         }
         return slot;
     }
-    // Moved so that it goes on by whole times `unit`; `times`: how many.
-    int whole(int slot, const Moves& of, int size, float unit, int times[2][3]) {
-        float by[2][3] = {};
+    // The value in `slot` corrected to drift by whole cycles, each `cycle` long; `cycles`: how many.
+    int fittedToCycles(int slot, const TileDrift& drift, float cycle, CyclesPerWay& cycles) {
+        const int size = sizeOf(slot);
+        PerWay by = {};
         for (int way = 0; way < 2; ++way)
             for (int k = 0; k < size; ++k) {
-                times[way][k] = static_cast<int>(std::floor(of.at(way, k, size) / unit + 0.5f));
-                by[way][k] = float(times[way][k]) * unit - of.at(way, k, size);
+                cycles[way][k] = static_cast<int>(std::floor(drift.at(way, k, size) / cycle + 0.5f));
+                by[way][k] = float(cycles[way][k]) * cycle - drift.at(way, k, size);
             }
-        return moved(slot, size, by);
+        return withDrift(slot, size, by);
+    }
+    // After how many cycles a pattern of numbered ones has to start again.
+    void addPeriod(Call& c, const CyclesPerWay& cycles) {
+        const float period = static_cast<float>(std::gcd(cycles[0][0], cycles[1][0]));
+        c.slots.push_back(parameter(&period, 1));
+    }
+    // How far the point it looks up drifts, as two arguments more.
+    void addPointDrift(Call& c) {
+        for (int way = 0; way < 2; ++way)
+            c.slots.push_back(parameter(c.args[0].by[way], 3));
     }
 
-    int step(const Program::Step& s, std::vector<int> a, const std::vector<Moves>& of, Moves& out) {
-        const auto same = [&] { return add(s.kind, s.fn, s.size, a, s.index, s.value); };
-        const auto stuck = [&](const char* why) {
-            if (out.stuck.empty())
-                out.stuck = Stuck(why);
-        };
-        const auto size = [&](size_t k) { return int(m_to->steps[a[k]].size); };
-        const auto still = [&](size_t k) { return !of[k].on() && of[k].stuck.empty(); };
-        // Of parameters alone: as it is.
-        const bool texel = s.kind == Node::Call && (s.fn == Node::Fbm || s.fn == Node::Specks || s.fn == Node::Noise || s.fn == Node::Wave || s.fn == Node::Inside || s.fn == Node::Line);
-        bool known = !a.empty() && !texel;
-        for (const Moves& x : of)
-            known = known && x.known;
-        if (known) {
-            std::vector<Val> values;
-            for (const Moves& x : of)
-                values.push_back(*x.known);
-            if (s.kind == Node::Member)
-                out.known = Val{{values[0].v[s.index], 0, 0}, 1};
-            else
-                out.known = EvalStep(s, values);
-            return same();
-        }
-        const auto nothing = [&](size_t k) {   // (a parameter that is 0: what it multiplies is not there)
-            return of[k].known && std::all_of(of[k].known->v, of[k].known->v + of[k].known->n, [](float v) { return v == 0; });
-        };
-        // What can't repeat stays so, but where nothing is left of it.
-        const auto spread = [&] {
-            for (const Moves& x : of)
-                if (out.stuck.empty())
-                    out.stuck = x.stuck;
-        };
-        switch (s.kind) {
-        case Node::Const: out.known = Val{{static_cast<float>(s.value), 0, 0}, 1}; return same();
-        case Node::Param: out.known = m_params[s.index]; return same();
-        case Node::Position: out.by[0][0] = out.by[1][2] = m_tile; return same();
-        case Node::Uv: out.by[0][0] = out.by[1][1] = m_tile; return same();
-        case Node::Stock:
-            for (int k = 0; k < 3; ++k)
-                out.by[0][k] = m_stock->turn[3 * k] * m_tile * m_stock->scale, out.by[1][k] = m_stock->turn[3 * k + 2] * m_tile * m_stock->scale;
-            return same();
-        case Node::Let: out = lets[s.index]; return same();
-        case Node::Map: case Node::Normal: case Node::StockNormal: case Node::Below: case Node::Under: return same();
+    // Each of these writes the step and returns its place in the new program.
+    int rewriteStep(Call& c) {
+        if (dependsOnParametersAlone(c))
+            return rewriteKnown(c);
+        switch (c.step.kind) {
+        case Node::Add: case Node::Sub: return rewriteSum(c);
+        case Node::Mul: case Node::Div: return rewriteProduct(c);
+        case Node::Call: return rewriteCall(c);
         case Node::Member:
-            spread();
-            out.by[0][0] = of[0].by[0][s.index], out.by[1][0] = of[0].by[1][s.index];
-            return same();
+            inheritWhyNot(c);
+            c.out.by[0][0] = c.args[0].by[0][c.step.index], c.out.by[1][0] = c.args[0].by[1][c.step.index];
+            return add(c);
         case Node::Neg:
-            spread();
+            inheritWhyNot(c);
             for (int way = 0; way < 2; ++way)
                 for (int k = 0; k < 3; ++k)
-                    out.by[way][k] = -of[0].by[way][k];
-            return same();
-        case Node::Add:
-        case Node::Sub: {
-            spread();
-            bool little = true;
-            for (int way = 0; way < 2; ++way)
-                for (int k = 0; k < s.size; ++k) {
-                    out.by[way][k] = of[0].at(way, k, size(0)) + (s.kind == Node::Add ? 1.0f : -1.0f) * of[1].at(way, k, size(1));
-                    little = little && std::abs(out.by[way][k]) <= 0.501f;
-                }
-            // How far into a cycle it is (x - floor(x)): what the count was moved by, so is this.
-            if (s.kind == Node::Sub && of[1].whole && little && out.on()) {
-                float back[2][3];
-                for (int way = 0; way < 2; ++way)
-                    for (int k = 0; k < 3; ++k)
-                        back[way][k] = -out.by[way][k], out.by[way][k] = 0;
-                return moved(same(), s.size, back);
-            }
-            out.whole = s.kind == Node::Add && of[0].whole && of[1].whole;
-            return same();
+                    c.out.by[way][k] = -c.args[0].by[way][k];
+            return add(c);
+        case Node::Const: c.out.known = Val{{static_cast<float>(c.step.value), 0, 0}, 1}; return add(c);
+        case Node::Param: c.out.known = m_params[c.step.index]; return add(c);
+        case Node::Position: c.out.by[0][0] = c.out.by[1][2] = m_tileMetres; return add(c);
+        case Node::Uv: c.out.by[0][0] = c.out.by[1][1] = m_tileMetres; return add(c);
+        case Node::Stock:
+            for (int k = 0; k < 3; ++k)
+                c.out.by[0][k] = m_stock.turn[3 * k] * m_tileMetres * m_stock.scale, c.out.by[1][k] = m_stock.turn[3 * k + 2] * m_tileMetres * m_stock.scale;
+            return add(c);
+        case Node::Let: c.out = letDrifts[c.step.index]; return add(c);
+        case Node::Map: case Node::Normal: case Node::StockNormal: case Node::Below: case Node::Under: break;
         }
-        case Node::Mul:
-        case Node::Div: {
-            if (nothing(0) || (s.kind == Node::Mul && nothing(1))) {
-                out.known = Val{{0, 0, 0}, s.size};
-                return same();
-            }
-            spread();
-            if (!of[0].on() && !of[1].on())
-                return same();
-            const int k0 = of[0].on() ? 0 : 1;
-            if (!of[1 - k0].known || (s.kind == Node::Div && k0 == 1)) {
-                stuck("where it is on the tile goes into a product");
-                return same();
-            }
-            const Val& times = *of[1 - k0].known;
-            for (int way = 0; way < 2; ++way)
-                for (int k = 0; k < s.size; ++k) {
-                    const float t = times.v[times.n == 1 ? 0 : k];
-                    out.by[way][k] = of[k0].at(way, k, size(k0)) * (s.kind == Node::Div ? 1 / t : t);
-                }
-            return same();
-        }
-        case Node::Call: break;
-        }
+        return add(c);
+    }
 
-        if (s.fn == Node::Mix && of[2].known && of[2].known->n == 1) {   // (of parameters: a choice, or a sum)
-            const float t = of[2].known->v[0];
-            if (t == 0 || t == 1) {
-                out = of[t == 0 ? 0 : 1];
-                out.known.reset();
-                return same();
+    static bool dependsOnParametersAlone(const Call& c) {
+        const Node::Fn fn = c.step.fn;
+        const bool readsTexel = c.step.kind == Node::Call && (fn == Node::Fbm || fn == Node::Specks || fn == Node::Noise || fn == Node::Wave || fn == Node::Inside || fn == Node::Line);
+        return !readsTexel && !c.args.empty() && std::all_of(c.args.begin(), c.args.end(), [](const TileDrift& arg) { return arg.known.has_value(); });
+    }
+    int rewriteKnown(Call& c) {
+        std::vector<Val> values;
+        for (const TileDrift& arg : c.args)
+            values.push_back(*arg.known);
+        c.out.known = c.step.kind == Node::Member ? Val{{values[0].v[c.step.index], 0, 0}, 1} : EvalStep(c.step, values);
+        return add(c);
+    }
+    int rewriteSum(Call& c) {
+        inheritWhyNot(c);
+        bool underACycle = true;
+        for (int way = 0; way < 2; ++way)
+            for (int k = 0; k < c.step.size; ++k) {
+                c.out.by[way][k] = c.args[0].at(way, k, sizeOf(c.slots[0])) + (c.step.kind == Node::Add ? 1.0f : -1.0f) * c.args[1].at(way, k, sizeOf(c.slots[1]));
+                underACycle = underACycle && std::abs(c.out.by[way][k]) <= 0.501f;
             }
-            spread();
+        // x - floor(x), how far into a cycle it is: corrected by as much as the floor's own point was.
+        if (c.step.kind == Node::Sub && c.args[1].countsCycles && underACycle && c.out.drifts()) {
+            PerWay back;
             for (int way = 0; way < 2; ++way)
-                for (int k = 0; k < s.size; ++k)
-                    out.by[way][k] = of[0].at(way, k, size(0)) * (1 - t) + of[1].at(way, k, size(1)) * t;
-            return same();
+                for (int k = 0; k < 3; ++k)
+                    back[way][k] = -c.out.by[way][k], c.out.by[way][k] = 0;
+            return withDrift(add(c), c.step.size, back);
         }
-        spread();
-        const auto pointMoves = [&] {   // (over the tile: two points more)
-            for (int way = 0; way < 2; ++way)
-                a.push_back(parameter(of[0].by[way], 3));
-        };
-        const auto constant = [&](size_t from, const char* why) {
-            for (size_t k = from; k < of.size(); ++k)
-                if (!of[k].known)
-                    stuck(why);
-        };
-        int times[2][3] = {};
-        switch (s.fn) {
+        c.out.countsCycles = c.step.kind == Node::Add && c.args[0].countsCycles && c.args[1].countsCycles;
+        return add(c);
+    }
+    int rewriteProduct(Call& c) {
+        const bool divides = c.step.kind == Node::Div;
+        // (a parameter of 0 leaves out what can't repeat)
+        if (c.args[0].isZero() || (!divides && c.args[1].isZero())) {
+            c.out.known = Val{{0, 0, 0}, c.step.size};
+            return add(c);
+        }
+        inheritWhyNot(c);
+        if (!c.args[0].drifts() && !c.args[1].drifts())
+            return add(c);
+        const int drifting = c.args[0].drifts() ? 0 : 1;
+        const TileDrift& other = c.args[1 - drifting];
+        if (!other.known || (divides && drifting == 1)) {
+            cannotRepeat(c, kInProduct);
+            return add(c);
+        }
+        for (int way = 0; way < 2; ++way)
+            for (int k = 0; k < c.step.size; ++k) {
+                const float factor = other.known->v[other.known->n == 1 ? 0 : k];
+                c.out.by[way][k] = c.args[drifting].at(way, k, sizeOf(c.slots[drifting])) * (divides ? 1 / factor : factor);
+            }
+        return add(c);
+    }
+
+    int rewriteCall(Call& c) {
+        if (c.step.fn == Node::Mix && c.args[2].known && c.args[2].known->n == 1)
+            return rewriteMixByParameter(c);
+        inheritWhyNot(c);
+        switch (c.step.fn) {
         case Node::Vec:
             for (int way = 0; way < 2; ++way)
                 for (int k = 0; k < 3; ++k)
-                    out.by[way][k] = of[k].by[way][0];
-            return same();
-        case Node::Dot: {
-            if (!of[0].on() && !of[1].on())
-                return same();
-            const int k0 = of[0].on() ? 0 : 1;
-            if (!of[1 - k0].known) {
-                stuck("where it is on the tile goes into a product");
-                return same();
-            }
-            for (int way = 0; way < 2; ++way)
-                for (int k = 0; k < 3; ++k)
-                    out.by[way][0] += of[k0].by[way][k] * of[1 - k0].known->v[k];
-            return same();
-        }
-        case Node::Floor:
-            a[0] = whole(a[0], of[0], size(0), 1, times);
-            for (int way = 0; way < 2; ++way)
-                for (int k = 0; k < 3; ++k)
-                    out.by[way][k] = float(times[way][k]);
-            out.whole = true;
-            return same();
+                    c.out.by[way][k] = c.args[k].by[way][0];
+            return add(c);
+        case Node::Dot: return rewriteDot(c);
+        case Node::Floor: return rewriteFloor(c);
         case Node::Sin:
-        case Node::Cos:
-            a[0] = whole(a[0], of[0], size(0), 6.28318531f, times);
-            return same();
-        case Node::Rand: {
-            if (!still(1))
-                stuck("a number for its pattern that goes on");
-            if (!of[0].on())
-                return same();
-            a[0] = whole(a[0], of[0], 1, 1, times);
-            const float every = static_cast<float>(std::gcd(times[0][0], times[1][0]));
-            a.push_back(parameter(&every, 1));
-            return same();
+        case Node::Cos: {
+            CyclesPerWay cycles = {};
+            c.slots[0] = fittedToCycles(c.slots[0], c.args[0], 6.28318531f, cycles);
+            return add(c);
         }
-        case Node::Layers: {
-            if (!still(1) || !still(2) || !still(3))
-                stuck("layers whose thickness goes on");
-            if (!of[0].on())
-                return same();
-            if (!of[1].known) {
-                stuck("layers of no one thickness");
-                return same();
-            }
-            a[0] = whole(a[0], of[0], 1, of[1].known->v[0], times);
-            const float every = static_cast<float>(std::gcd(times[0][0], times[1][0]));
-            a.push_back(parameter(&every, 1));
-            out.by[0][0] = float(times[0][0]), out.by[1][0] = float(times[1][0]);
-            return same();   // (its second and third: how far up it, how thick)
-        }
+        case Node::Rand: return rewriteRand(c);
+        case Node::Layers: return rewriteLayers(c);
         case Node::Fbm:
-            constant(0, "noise of no one size");
-            return same();
+            needKnown(c, 0, "noise of no one size");
+            return add(c);
         case Node::Specks:
-            for (size_t k = 0; k < of.size(); ++k)
-                if (!still(k))
-                    stuck("chips whose size goes on");
-            return same();
+            needFixed(c, 0, "chips whose size goes on");
+            return add(c);
         case Node::Noise:
-            constant(1, "noise of no one size");
-            if (m_to->steps[a[0]].kind != Node::Stock)   // (that one is known to the shader)
-                pointMoves();
-            return same();
-        case Node::Wave: {
-            constant(1, "a wave of no one length");
-            if (!of[0].on() || !out.stuck.empty())
-                return same();
-            // The point, moved along the wave's own way until so many cycles go into the tile.
-            float f[3], along = 0, by[2][3] = {};
-            for (int k = 0; k < 3; ++k)
-                f[k] = of[k + 1].known->v[0], along += f[k] * f[k];
-            for (int way = 0; way < 2 && along > 0; ++way) {
-                const float cycles = of[0].by[way][0] * f[0] + of[0].by[way][1] * f[1] + of[0].by[way][2] * f[2], left = std::floor(cycles + 0.5f) - cycles;
-                for (int k = 0; k < 3; ++k)
-                    by[way][k] = left * f[k] / along;
-            }
-            a[0] = moved(a[0], 3, by);
-            return same();
-        }
+            needKnown(c, 1, "noise of no one size");
+            if (m_to->steps[c.slots[0]].kind != Node::Stock)   // (the shader has the stock's own drift)
+                addPointDrift(c);
+            return add(c);
+        case Node::Wave: return rewriteWave(c);
         case Node::Grains:
         case Node::GrainPoint:
-        case Node::GrainEdge: {
-            for (size_t k = 1; k < of.size(); ++k)
-                if (!still(k))
-                    stuck("grains whose size goes on");
-            // (all its arguments written out, then the two points, then the surface it is cut by)
-            std::optional<int> surface;
-            if (s.fn == Node::GrainEdge)
-                surface = a.back(), a.pop_back();
-            for (const float rest[] = {0, 1, 1, 1, -1}; a.size() < 8;)
-                a.push_back(number(rest[a.size() - 3]));
-            pointMoves();
-            if (surface)
-                a.push_back(*surface);
-            return same();
-        }
+        case Node::GrainEdge: return rewriteGrains(c);
         default:
-            for (size_t k = 0; k < of.size(); ++k)
-                if (of[k].on())
-                    stuck("where it is on the tile goes into something else than a pattern");
-            return same();
+            for (const TileDrift& arg : c.args)
+                if (arg.drifts())
+                    cannotRepeat(c, "where it is on the tile goes into something else than a pattern");
+            return add(c);
         }
+    }
+    int rewriteMixByParameter(Call& c) {
+        const float t = c.args[2].known->v[0];
+        if (t == 0 || t == 1) {   // (one of the two alone: the other needn't repeat)
+            c.out = c.args[t == 0 ? 0 : 1];
+            c.out.known.reset();
+            return add(c);
+        }
+        inheritWhyNot(c);
+        for (int way = 0; way < 2; ++way)
+            for (int k = 0; k < c.step.size; ++k)
+                c.out.by[way][k] = c.args[0].at(way, k, sizeOf(c.slots[0])) * (1 - t) + c.args[1].at(way, k, sizeOf(c.slots[1])) * t;
+        return add(c);
+    }
+    int rewriteDot(Call& c) {
+        if (!c.args[0].drifts() && !c.args[1].drifts())
+            return add(c);
+        const int drifting = c.args[0].drifts() ? 0 : 1;
+        const TileDrift& other = c.args[1 - drifting];
+        if (!other.known) {
+            cannotRepeat(c, kInProduct);
+            return add(c);
+        }
+        for (int way = 0; way < 2; ++way)
+            for (int k = 0; k < 3; ++k)
+                c.out.by[way][0] += c.args[drifting].by[way][k] * other.known->v[k];
+        return add(c);
+    }
+    int rewriteFloor(Call& c) {
+        CyclesPerWay cycles = {};
+        c.slots[0] = fittedToCycles(c.slots[0], c.args[0], 1, cycles);
+        for (int way = 0; way < 2; ++way)
+            for (int k = 0; k < 3; ++k)
+                c.out.by[way][k] = float(cycles[way][k]);
+        c.out.countsCycles = true;
+        return add(c);
+    }
+    int rewriteRand(Call& c) {
+        needFixed(c, 1, "a number for its pattern that goes on");
+        if (!c.args[0].drifts())
+            return add(c);
+        CyclesPerWay cycles = {};
+        c.slots[0] = fittedToCycles(c.slots[0], c.args[0], 1, cycles);
+        addPeriod(c, cycles);
+        return add(c);
+    }
+    int rewriteLayers(Call& c) {
+        needFixed(c, 1, "layers whose thickness goes on");
+        if (!c.args[0].drifts())
+            return add(c);
+        const TileDrift& thickness = c.args[1];
+        if (!thickness.known) {
+            cannotRepeat(c, "layers of no one thickness");
+            return add(c);
+        }
+        CyclesPerWay cycles = {};
+        c.slots[0] = fittedToCycles(c.slots[0], c.args[0], thickness.known->v[0], cycles);
+        addPeriod(c, cycles);
+        // (of its three values only the layer's number drifts)
+        c.out.by[0][0] = float(cycles[0][0]), c.out.by[1][0] = float(cycles[1][0]);
+        return add(c);
+    }
+    // The point is corrected along the wave's own direction.
+    int rewriteWave(Call& c) {
+        needKnown(c, 1, "a wave of no one length");
+        if (!c.args[0].drifts() || !c.out.whyNot.empty())
+            return add(c);
+        float frequency[3], squared = 0;
+        PerWay by = {};
+        for (int k = 0; k < 3; ++k)
+            frequency[k] = c.args[k + 1].known->v[0], squared += frequency[k] * frequency[k];
+        for (int way = 0; way < 2 && squared > 0; ++way) {
+            const float* point = c.args[0].by[way];
+            const float cycles = point[0] * frequency[0] + point[1] * frequency[1] + point[2] * frequency[2], missing = std::floor(cycles + 0.5f) - cycles;
+            for (int k = 0; k < 3; ++k)
+                by[way][k] = missing * frequency[k] / squared;
+        }
+        c.slots[0] = withDrift(c.slots[0], 3, by);
+        return add(c);
+    }
+    // Written with all its optional arguments, then the point's drift, then the surface that grainEdge is cut by.
+    int rewriteGrains(Call& c) {
+        needFixed(c, 1, "grains whose size goes on");
+        std::optional<int> surface;
+        if (c.step.fn == Node::GrainEdge)
+            surface = c.slots.back(), c.slots.pop_back();
+        constexpr float kDefaults[] = {0, 1, 1, 1, -1};   // start, sx, sy, sz, facet
+        while (c.slots.size() < 8)
+            c.slots.push_back(number(kDefaults[c.slots.size() - 3]));
+        addPointDrift(c);
+        if (surface)
+            c.slots.push_back(*surface);
+        return add(c);
     }
 };
 
 template <class T>
-void Cut(std::vector<T>& values, uint32_t width, const BakeOptions::Tile& tile, size_t each) {
-    std::vector<T> out(size_t(tile.pixels) * tile.pixels * each);
+void CutMargin(std::vector<T>& values, uint32_t width, const BakeOptions::Tile& tile, size_t channels) {
+    std::vector<T> out(size_t(tile.pixels) * tile.pixels * channels);
     for (size_t y = 0; y < tile.pixels; ++y)
-        std::copy_n(values.begin() + ((y + tile.margin) * width + tile.margin) * each, tile.pixels * each, out.begin() + y * tile.pixels * each);
+        std::copy_n(values.begin() + ((y + tile.margin) * width + tile.margin) * channels, tile.pixels * channels, out.begin() + y * tile.pixels * channels);
     values = std::move(out);
+}
+
+// Rewrites all of the material that is baked; how far round a texel its maps are drawn from, metres.
+float RewriteMaterial(Material::Impl& m, const std::vector<Val>& params, bool detail, float metres, float texel) {
+    StockFrame stock;
+    if (m.stock >= 0)
+        stock = StockOf(m, params, {});
+    TileRewriter rewriter(m, params, stock, metres);
+    float reach = 0;
+    for (Material::Impl::Generator& g : m.generators) {
+        if (Material::Impl::Placed(g) && g.type != "flecks")
+            continue;   // (a tile is placed nowhere)
+        if (g.type == "branches")
+            throw std::runtime_error(m.name + " can't repeat: " + g.name + ": branches");
+        if (g.density.program())
+            rewriter.rewriteResult(g.density, g.name);
+        if (g.type == "blur")
+            reach += std::max(g.radius, texel);
+        else if (g.type == "flecks")
+            reach += 0.5f * g.sizeMax * (2.7f + 2.4f * (1 + 3 * g.smear));
+    }
+    const bool fine = detail && m.fine.on;
+    for (size_t i = 0; i < m.lets.size(); ++i) {
+        Material::Impl::Let& let = m.lets[i];
+        TileDrift drift = rewriter.rewrite(let.expr);
+        if (fine)
+            for (auto& [which, e] : m.fine.standIns)
+                if (which == int(i))
+                    drift = rewriter.rewrite(e);
+        if (let.count == 1)
+            rewriter.letDrifts[let.first] = drift;
+        else
+            for (int k = 0; k < let.count; ++k)
+                rewriter.letDrifts[let.first + k].whyNot = drift.whyNot;
+    }
+    for (Material::Impl::Layer& layer : m.layers)
+        for (Material::Impl::Op& op : layer.ops)
+            rewriter.rewriteResult(op.to, layer.name), rewriter.rewriteResult(op.mask, layer.name);
+    if (detail) {
+        for (Material::Impl::DetailLayer& d : m.detailLayers)
+            rewriter.rewriteResult(d.field, "detail"), rewriter.rewriteResult(d.others, "detail");
+        if (fine)
+            rewriter.rewriteResult(m.fine.amount, "fine");
+    }
+    return reach;
+}
+
+// A square lying flat, `side` texels with its margin, as one chart that fills the atlas to the last texel.
+void LayFlat(uint32_t side, uint32_t pixels, float metres, float marginMetres, Mesh& mesh, Atlas& atlas) {
+    const float texel = metres / float(pixels);
+    atlas.width = atlas.height = side;
+    atlas.texelsPerUnit = float(pixels) / metres;
+    atlas.charts.push_back({.triangles = {0, 3}, .x0 = 0, .y0 = 0, .x1 = int(side), .y1 = int(side)});
+    for (const auto& [u, v] : {std::pair{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}}) {
+        const float x = -marginMetres + u * float(side) * texel, z = -marginMetres + v * float(side) * texel;
+        mesh.vertices.push_back({{x, kTileHeight, z}, {0, 1, 0}, {u, v}});
+        atlas.faceUV.push_back({x, z});
+    }
+    mesh.indices = {0, 2, 1, 0, 3, 2};
+    mesh.faces.push_back({0, 6});
 }
 
 } // namespace
@@ -387,82 +491,33 @@ Textures BakeRepeating(const Look& given, float metres, uint32_t pixels, bool no
     if (!(metres > 0) || !std::isfinite(metres) || pixels < 4 || pixels > 8192)
         throw std::runtime_error("a tile is metres over 0, and 4 to 8192 pixels");
     const Material* material = given.material ? given.material : Material::Builtin("worn_paint");
-    auto made = std::make_shared<Material::Impl>(material->impl());
-    Material::Impl& m = *made;
-    // (the look's parameters are its defaults now: what is rewritten hangs on them)
-    const std::vector<Val> params = ParamsOf(m, given);
-    m.defaults = params;
-    StockFrame stock;
-    if (m.stock >= 0)
-        stock = StockOf(m, params, {});
-    Rewriter to(m, params, &stock, metres);
-    float reach = 0;   // how far round a texel its maps are drawn from
+    auto rewritten = std::make_shared<Material::Impl>(material->impl());
+    // The corrections hold for these parameters only: they become the material's defaults, and the look sets none.
+    const std::vector<Val> params = ParamsOf(*rewritten, given);
+    rewritten->defaults = params;
     const float texel = metres / float(pixels);
-    for (Material::Impl::Generator& g : m.generators) {
-        if (Material::Impl::Placed(g) && g.type != "flecks")
-            continue;   // (not in a tile, which is nowhere)
-        if (g.type == "branches")
-            throw std::runtime_error(m.name + " can't repeat: " + g.name + ": branches");
-        if (g.density.program())
-            to.finish(g.density, g.name);
-        if (g.type == "blur")
-            reach += std::max(g.radius, texel);
-        else if (g.type == "flecks")
-            reach += 0.5f * g.sizeMax * (2.7f + 2.4f * (1 + 3 * g.smear));
-    }
-    const bool fine = given.detail && m.fine.on;
-    for (size_t i = 0; i < m.lets.size(); ++i) {
-        Material::Impl::Let& let = m.lets[i];
-        Moves moves = to.write(let.expr);
-        if (fine)
-            for (auto& [which, e] : m.fine.standIns)
-                if (which == int(i))
-                    moves = to.write(e);
-        for (int k = 0; k < let.count; ++k)
-            to.lets[let.first + k] = let.count == 1 ? moves : Moves{};
-        if (let.count > 1)
-            to.lets[let.first].stuck = to.lets[let.first + 1].stuck = moves.stuck;
-    }
-    for (Material::Impl::Layer& layer : m.layers)
-        for (Material::Impl::Op& op : layer.ops)
-            to.finish(op.to, layer.name), to.finish(op.mask, layer.name);
-    if (given.detail) {
-        for (Material::Impl::DetailLayer& d : m.detailLayers)
-            to.finish(d.field, "detail"), to.finish(d.others, "detail");
-        if (fine)
-            to.finish(m.fine.amount, "fine");
-    }
+    const float reach = RewriteMaterial(*rewritten, params, given.detail, metres, texel);
+    const Material repeating = Material::Of(rewritten);
     Look look = given;
-    const Material repeating = Material::Of(made);
     look.material = &repeating;
     look.params.clear();
 
-    // The square, lying flat with its margin, one chart to the last texel.
     BakeOptions::Tile tile{metres, pixels, static_cast<uint32_t>(std::ceil(reach / texel)) + 2, 1};
-    const float over = float(tile.margin) * texel;
-    tile.images = 2 * static_cast<uint32_t>(std::ceil((over + 0.04f) / metres)) + 1;   // (a scratch is under 39 mm)
+    const float marginMetres = float(tile.margin) * texel;
+    tile.images = 2 * static_cast<uint32_t>(std::ceil((marginMetres + kLongestScratch) / metres)) + 1;
     const uint32_t side = pixels + 2 * tile.margin;
     Mesh mesh;
     Atlas atlas;
-    atlas.width = atlas.height = side;
-    atlas.texelsPerUnit = float(pixels) / metres;
-    atlas.charts.push_back({.triangles = {0, 3}, .x0 = 0, .y0 = 0, .x1 = int(side), .y1 = int(side)});
-    for (const auto& [u, v] : {std::pair{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}}) {
-        const float x = -over + u * float(side) * texel, z = -over + v * float(side) * texel;
-        mesh.vertices.push_back({{x, kOff, z}, {0, 1, 0}, {u, v}});
-        atlas.faceUV.push_back({x, z});
-    }
-    mesh.indices = {0, 2, 1, 0, 3, 2};
-    mesh.faces.push_back({0, 6});
+    LayFlat(side, pixels, metres, marginMetres, mesh, atlas);
 
     BakeOptions options;
     options.neutral = true, options.tile = tile, options.height = height, options.name = "tile";
     Textures out = BakeAnywhere(mesh, atlas, look, options, normals);
     for (Image* image : {&out.albedo, &out.pbr, &out.masks, &out.normal, &out.extra})
         if (!image->rgba.empty())
-            Cut(image->rgba, side, tile, 4), image->width = image->height = pixels;
+            CutMargin(image->rgba, side, tile, 4), image->width = image->height = pixels;
     if (!out.height.values.empty())
-        Cut(out.height.values, side, tile, 1), out.height.width = out.height.height = pixels;
+        CutMargin(out.height.values, side, tile, 1), out.height.width = out.height.height = pixels;
     return out;
 }
 
