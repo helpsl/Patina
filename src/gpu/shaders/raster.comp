@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #define PARAMETERS RasterParameters
 #include "common.glsl"
-// Where each texel is on the solid (surface.cpp's first step): the nearest triangle's point, normal and face UV.
+// Where each texel is on the solid (as surface.cpp's): the nearest triangle's point, normal and face UV.
 TEXELS
 void main() {
     const uvec2 at = TexelHere();

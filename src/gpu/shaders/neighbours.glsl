@@ -1,4 +1,4 @@
-// What is round a texel (surface.cpp's curvature and enclosure), from points hashed by cell: 1 / cell in `perCell`, `mask`
+// What is round a texel (surface.cpp's BendRound and CoverRound), from points hashed by cell: 1 / cell in `perCell`, `mask`
 // the buckets'. An API has BucketFrom, BucketTo, PointAt and PointNormalAt. x: convexity, y: concavity; ENCLOSURE: x: how
 // much is over the texel. Added up as whole numbers: the same whatever the order.
 vec2 RoundIt(vec3 p, vec3 n, float perCell, float radius, uint mask) {

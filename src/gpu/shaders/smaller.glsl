@@ -1,4 +1,4 @@
-// A texel of an image half the size each way: the mean of those of its four that are covered (bake.cpp's Fill), of a source
+// A texel of an image half the size each way: the mean of those of its four that are covered (float_image.cpp's FillUncovered), of a source
 // `w` x `h`; `covered`: whether any is. An API has CoveredAt and SourceAt.
 vec4 Smaller(uvec2 at, uint w, uint h, out bool covered) {
     vec4 sum = vec4(0);

@@ -32,7 +32,7 @@ struct ShaderText {
 };
 
 struct GraphOptions {
-    bool detailed = false, fine = false;   // the runtime detail layer's, the fine detail's (bake.cpp)
+    bool detailed = false, fine = false;   // the runtime detail layer's, the fine detail's (runtime_look.cpp)
     bool masked = false;                   // the placement mask left to the renderer
     bool height = false;                   // the height is wanted
 };

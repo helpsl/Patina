@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #define PARAMETERS HalfParameters
 #include "common.glsl"
-// The placement at half the texels, chart by chart (bake.cpp): the mean of each four.
+// The placement at half the texels, chart by chart (float_image.cpp's HalfMask): the mean of each four.
 TEXELS
 void main() {
     const uint W = max(1u, P.width / 2), H = max(1u, P.height2 / 2);

@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #define PARAMETERS NormalParameters
 #include "common.glsl"
-// The heights' slopes as a normal (bake.cpp's step 4).
+// The heights' slopes as a normal (bake.cpp's NormalsOf).
 TEXELS
 float HeightAt(uint i) { return F1(push.by.heights).v[i]; }
 #include "normal.glsl"
