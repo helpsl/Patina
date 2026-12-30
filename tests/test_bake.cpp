@@ -194,6 +194,30 @@ void TestStock() {
     CHECK(spread[0] > 60);
     CHECK(spread[1] < 2);
 
+    // A line a quarter of a texel wide, and one of four texels: as much of the face either way, and it is never in dashes.
+    // (its share of the face is 0.05: 0.5 mm in each 10, along a way across the texels)
+    double covered[3];
+    for (int k = 0; k < 3; ++k) {
+        const patina::Material m = patina::Material::Parse(R"json({"name": "line", "stock": {},
+            "let": {"s": "0.8 * stock.x + 0.6 * stock.y", "off": "abs(s * 100 - floor(s * 100) - 0.5) * 0.01"},
+            "layers": [{"albedo": "0.5 * vec(1, 1, 1)", "roughness": "line(off, 0.0005)", "metalness": "inside(off - 0.0025)"}]})json");
+        patina::Look l;
+        l.material = &m;
+        patina::Mesh x;
+        const patina::Textures b = bake(l, {}, x, k == 0 ? 0.002 : k == 1 ? 0.0005 : 0.000125);
+        double sum = 0, half = 0;
+        size_t many = 0;
+        for (double s = 0.05; s < 0.95; s += 0.0011)
+            for (double u = 0.05; u < 0.95; u += 0.0013) {
+                const auto c = FaceColour(x, b.pbr, 4, s, u);
+                sum += c[1], half += c[2], ++many;
+            }
+        covered[k] = sum / many / 255;
+        CHECK(std::abs(half / many / 255 - 0.5) < 0.02);
+    }
+    for (const double c : covered)
+        CHECK(std::abs(c - 0.05) < 0.005);
+
     // What is wrong is refused.
     auto refused = [](const std::string& expr, const std::string& stock) {
         try {
@@ -208,6 +232,10 @@ void TestStock() {
     CHECK(refused("noise(stock, 10, 2, 1)", ""));           // no stock
     CHECK(refused("noise(stock.x, 10, 2, 1)", s));          // a number for a point
     CHECK(refused("wave(stock.x, 10, 2, 1)", s));
+    CHECK(refused("line(stock, 0.001)", s));
+    CHECK(!refused("line(grainEdge(position, 0.01, 1), 0.001)", ""));
+    CHECK(refused("grainEdge(position, 0.01, 1, 0, 1)", ""));
+    CHECK(!refused("line(position.x, 0.001) * inside(position.y, 0.5)", ""));
     CHECK(refused("grains(stock, 0.01, 1, 0, 1).x", s));    // half a shape
     CHECK(!refused("grains(stock, 0.01, 1, 0, 1, 0.5, 0.5, 1).x", s));
     CHECK(refused("0.5", s + "\"params\": {\"stockAt\": 1}, "));

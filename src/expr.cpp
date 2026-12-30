@@ -51,11 +51,17 @@ constexpr FnInfo kFunctions[] = {
     // wave(p, fx, fy, fz): a cosine, -1 to 1, of (fx, fy, fz) cycles a metre along the axes at p, faded to 0
     // where the texels can't hold it (as fbm's octaves): what a sine drawn directly turns into moire
     {"wave", Node::Wave, 4, 4},
+    // inside(d [, rate]): the share of the texel on the near side of an edge d metres away; line(d, width [, rate]): that
+    // a line covers (EdgeOver and LineOver, noise.glsl)
+    {"inside", Node::Inside, 1, 2},
+    {"line", Node::Line, 2, 3},
     // grains(p, size, salt [, start [, sx, sy, sz, facet]]): crystals or cells grown until they meet
     // (GrainAt, noise.glsl), as (edge, time, id); grainPoint(the same): p from the nucleus of the grain
     // it is in, along the grain's own axes
     {"grains", Node::Grains, 3, 8},
     {"grainPoint", Node::GrainPoint, 3, 8},
+    // grainEdge(the same): metres to the grain's border, along the surface (GrainEdge, noise.glsl)
+    {"grainEdge", Node::GrainEdge, 3, 8},
 };
 
 bool Solid(Node::Fn fn) { return fn >= Node::Vec; }
@@ -321,7 +327,7 @@ private:
     // The solid nodes' arguments: points (3) and numbers, each in its place.
     NodeP solid(std::shared_ptr<Node> n, const std::string& name, size_t at) {
         const size_t count = n->args.size();
-        const bool grains = n->fn == Node::Grains || n->fn == Node::GrainPoint;
+        const bool grains = n->fn == Node::Grains || n->fn == Node::GrainPoint || n->fn == Node::GrainEdge;
         if (grains && count > 4 && count != 8)
             Fail(m_text, at, name + " takes 3 arguments, 4 with the start, or 8 with the shape and the facet");
         const size_t points = n->fn == Node::Dot ? 2 : n->fn == Node::Noise || n->fn == Node::Wave || grains ? 1 : 0;
@@ -329,9 +335,15 @@ private:
             if (n->args[i]->size != (i < points ? 3 : 1))
                 Fail(m_text, at, name + ": a " + (i < points ? "point (3 numbers)" : "number") + " expected as argument " +
                                      std::to_string(i + 1));
-        if ((n->fn == Node::Noise || n->fn == Node::Wave) && !m_names.texel)
+        if ((n->fn == Node::Noise || n->fn == Node::Wave || n->fn == Node::Inside || n->fn == Node::Line || n->fn == Node::GrainEdge) && !m_names.texel)
             Fail(m_text, at, name + " needs a texel: not here");
-        n->size = n->fn == Node::Vec || n->fn == Node::Layers || grains ? 3 : 1;
+        n->size = n->fn == Node::Vec || n->fn == Node::Layers || (grains && n->fn != Node::GrainEdge) ? 3 : 1;
+        if (n->fn == Node::GrainEdge) {   // (last, unwritten: the surface it is cut by)
+            auto normal = std::make_shared<Node>();
+            normal->kind = m_names.stock ? Node::StockNormal : Node::Normal;
+            normal->size = 3;
+            n->args.push_back(std::move(normal));
+        }
         return n;
     }
 
@@ -369,7 +381,7 @@ shared::Grain GrainsOnce(const vec3& p, float size, uint64_t seed, float start, 
     struct Last {
         float in[9] = {};
         uint64_t seed = 0;
-        shared::Grain out{vec3(0, 0, 0), vec3(0, 0, 0)};
+        shared::Grain out{vec3(0, 0, 0), vec3(0, 0, 0), vec3(0, 0, 0)};
     };
     static thread_local Last last[8];
     static thread_local unsigned next = 0;
@@ -489,12 +501,23 @@ void Run(const Expr::Program& p, const ExprContext& c, Val* slot, size_t first =
         case Node::Wave:
             out.v[0] = shared::WaveAt(At3(a(0)), {a(1).v[0], a(2).v[0], a(3).v[0]}, c.normal, TexelOf(c));
             continue;
+        case Node::Inside:
+            out.v[0] = shared::EdgeOver(a(0).v[0], n.argCount > 1 ? a(1).v[0] : 1.0f, TexelOf(c));
+            continue;
+        case Node::Line:
+            out.v[0] = shared::LineOver(a(0).v[0], a(1).v[0], n.argCount > 2 ? a(2).v[0] : 1.0f, TexelOf(c));
+            continue;
         case Node::Grains:
-        case Node::GrainPoint: {
-            const bool shape = n.argCount > 4;   // (else facet -1: none)
-            const shared::Grain g = GrainsOnce(At3(a(0)), a(1).v[0], Mix64(Whole(a(2))), n.argCount > 3 ? a(3).v[0] : 0.0f,
+        case Node::GrainPoint:
+        case Node::GrainEdge: {
+            const int own = n.argCount - (n.fn == Node::GrainEdge);
+            const bool shape = own > 4;   // (else facet -1: none)
+            const shared::Grain g = GrainsOnce(At3(a(0)), a(1).v[0], Mix64(Whole(a(2))), own > 3 ? a(3).v[0] : 0.0f,
                                                shape ? vec3(a(4).v[0], a(5).v[0], a(6).v[0]) : vec3(1, 1, 1), shape ? a(7).v[0] : -1.0f);
-            Put(out, n.fn == Node::Grains ? g.at : g.local);
+            if (n.fn == Node::GrainEdge)
+                out.v[0] = shared::GrainEdge(g, At3(a(own)));
+            else
+                Put(out, n.fn == Node::Grains ? g.at : g.local);
             continue;
         }
         default:

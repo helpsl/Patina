@@ -9,7 +9,7 @@ namespace patina::detail {
 
 struct Expr::Node {
     enum Kind { Const, Param, Map, Position, Normal, Stock, StockNormal, Uv, Let, Below, Under, Neg, Add, Sub, Mul, Div, Member, Call } kind;
-    enum Fn { Smooth, Mix, Clamp01, Min, Max, Abs, Sqrt, Pow, Floor, Sin, Cos, Fbm, Specks, Vec, Dot, Atan2, Rand, Layers, Noise, Wave, Grains, GrainPoint } fn = Smooth;
+    enum Fn { Smooth, Mix, Clamp01, Min, Max, Abs, Sqrt, Pow, Floor, Sin, Cos, Fbm, Specks, Vec, Dot, Atan2, Rand, Layers, Noise, Wave, Inside, Line, Grains, GrainPoint, GrainEdge } fn = Smooth;
     double value = 0;
     int index = 0; // param, map, let, channel (Under); the component of a Member
     uint8_t size = 1;

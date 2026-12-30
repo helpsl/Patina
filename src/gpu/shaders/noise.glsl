@@ -48,6 +48,16 @@ SHARED float WaveAt(vec3 p, vec3 f, vec3 n, float texel) {
     const float keep = texel > 0.0f && along > 0.0f ? Clamp01((Div(1.0f, along * texel) - 2.0f) * 0.5f) : 1.0f;
     return keep > 0.0f ? keep * CosTurns(Dot(p, f)) : 0.0f;
 }
+// How much of a texel is on the near side of an edge, `d` metres from its middle (over 0: that is on the near side
+// itself), and how much of one a line covers, `width` metres across, its middle `d` away: worked out, not sampled at a
+// point, so what is finer than a texel is there, faintly, and covers as much at any size of texel. `rate`: how fast d
+// grows along the surface, 1 straight across it, less where what it is a distance to goes in aslant.
+SHARED float TexelAcross(float rate, float texel) { return max(1.0e-7f, texel * abs(rate)); }
+SHARED float EdgeOver(float d, float rate, float texel) { return Clamp01(Div(d, TexelAcross(rate, texel)) + 0.5f); }
+SHARED float LineOver(float d, float width, float rate, float texel) {
+    const float across = TexelAcross(rate, texel), from = max(d - 0.5f * width, -0.5f * across), to = min(d + 0.5f * width, 0.5f * across);
+    return Clamp01(Div(to - from, across));
+}
 // Scattered chips: in each cell of a 3D grid, with chance `density`, a chip of random size at a random point. How deep
 // into the nearest chip p is, 0..1, and whether it is a big one, through to the metal.
 SHARED vec2 Specks(vec3 p, float cell, float density, uint64_t seed) {
@@ -102,6 +112,7 @@ struct Grain {
     vec3 at;      // edge: about how far the next grain is (half the time by which it was later), metres; time: when it
                   // reached p; id: the grain's own random number
     vec3 local;   // p from the nucleus, along the grain's own axes
+    vec3 off;     // the way the border falls away: how much edge grows a metre along each of p's axes
 };
 SHARED float GapTo(float r, int d) { return d < 0 ? r : d > 0 ? 1.0f - r : 0.0f; }   // to the cells beside, along an axis
 SHARED Grain GrainAt(vec3 p, float size, uint64_t seed, float start, vec3 speed, float facet) {
@@ -110,7 +121,7 @@ SHARED Grain GrainAt(vec3 p, float size, uint64_t seed, float start, vec3 speed,
     const int cx = int(f.x), cy = int(f.y), cz = int(f.z);
     float best = 1e30f, second = 1e30f;
     uint64_t id = kZero64;
-    vec3 local = vec3(0.0f, 0.0f, 0.0f);
+    vec3 local = vec3(0.0f, 0.0f, 0.0f), later = vec3(0.0f, 0.0f, 0.0f), sooner = vec3(0.0f, 0.0f, 0.0f);   // (how each's time grows)
     const bool turned = facet >= 0.0f;
     // No axis grows faster than 1, so a grain can't be here before the straight way at 1 (a box's corners run ahead).
     const float soonest = turned ? 1.0f - 0.4227f * facet : 1.0f;
@@ -129,25 +140,43 @@ SHARED Grain GrainAt(vec3 p, float size, uint64_t seed, float start, vec3 speed,
             if (begun + straight * soonest >= second)
                 continue;
             float reach = straight;
+            vec3 grows = l * Div(1.0f, max(1.0e-6f, straight));
             if (turned) {
                 // a random turn (Shoemake's quaternion)
                 const float w = Unit(Mix64(Plus(state, 5))), a = Unit(Mix64(Plus(state, 6))), b = Unit(Mix64(Plus(state, 7)));
                 const float s = Root(1.0f - w), t = Root(w);
                 const float qx = s * SinTurns(a), qy = s * CosTurns(a), qz = t * SinTurns(b), qw = t * CosTurns(b);
-                l = vec3((1.0f - 2.0f * (qy * qy + qz * qz)) * l.x + 2.0f * (qx * qy - qz * qw) * l.y + 2.0f * (qx * qz + qy * qw) * l.z,
-                         2.0f * (qx * qy + qz * qw) * l.x + (1.0f - 2.0f * (qx * qx + qz * qz)) * l.y + 2.0f * (qy * qz - qx * qw) * l.z,
-                         2.0f * (qx * qz - qy * qw) * l.x + 2.0f * (qy * qz + qx * qw) * l.y + (1.0f - 2.0f * (qx * qx + qy * qy)) * l.z);
+                const vec3 rx = vec3(1.0f - 2.0f * (qy * qy + qz * qz), 2.0f * (qx * qy - qz * qw), 2.0f * (qx * qz + qy * qw)),
+                           ry = vec3(2.0f * (qx * qy + qz * qw), 1.0f - 2.0f * (qx * qx + qz * qz), 2.0f * (qy * qz - qx * qw)),
+                           rz = vec3(2.0f * (qx * qz - qy * qw), 2.0f * (qy * qz + qx * qw), 1.0f - 2.0f * (qx * qx + qy * qy));
+                l = vec3(rx.x * l.x + rx.y * l.y + rx.z * l.z, ry.x * l.x + ry.y * l.y + ry.z * l.z, rz.x * l.x + rz.y * l.y + rz.z * l.z);
                 const vec3 e = vec3(Div(l.x, speed.x), Div(l.y, speed.y), Div(l.z, speed.z));
-                reach = Mix(Length(e), max(max(abs(e.x), abs(e.y)), abs(e.z)), facet);
+                const float round = Length(e), most = max(max(abs(e.x), abs(e.y)), abs(e.z)), by = Div(1.0f - facet, max(1.0e-6f, round));
+                reach = Mix(round, most, facet);
+                // (the ellipsoid's part, and the box's: one axis alone; then turned back)
+                const bool first = abs(e.x) == most, second_ = !first && abs(e.y) == most;
+                const float gx = Div(e.x * by + (first ? (e.x < 0.0f ? -facet : facet) : 0.0f), speed.x),
+                            gy = Div(e.y * by + (second_ ? (e.y < 0.0f ? -facet : facet) : 0.0f), speed.y),
+                            gz = Div(e.z * by + (!first && !second_ ? (e.z < 0.0f ? -facet : facet) : 0.0f), speed.z);
+                grows = rx * gx + ry * gy + rz * gz;
             }
             const float time = begun + reach;
             if (time < best) {
                 second = best;
+                later = sooner;
                 best = time;
+                sooner = grows;
                 id = Mix64(Plus(state, 4));
                 local = l;
-            } else if (time < second)
+            } else if (time < second) {
                 second = time;
+                later = grows;
+            }
         }
-    return Grain(vec3(0.5f * (second - best) * size, best * size, Unit(id)), local * size);
+    return Grain(vec3(0.5f * (second - best) * size, best * size, Unit(id)), local * size, (later - sooner) * 0.5f);
+}
+// How far it is to the grain's border along a surface (normal n), metres: edge over how fast that grows there.
+SHARED float GrainEdge(Grain g, vec3 n) {
+    const vec3 along = g.off - n * Dot(g.off, n);
+    return Div(g.at.x, max(0.02f, Length(along)));
 }

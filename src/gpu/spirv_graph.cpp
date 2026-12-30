@@ -96,7 +96,7 @@ public:
             {"position_", m_vec3}, {"normal_", m_vec3}, {"uv_", m_vec3}, {"stock_", m_vec3}, {"stockNormal_", m_vec3},
             {"uniform_", m_float}, {"map_", m_float}, {"div_", m_float}, {"sqrt_", m_float}, {"smooth_", m_float}, {"pow_", m_float}, {"sin_", m_float}, {"cos_", m_float},
             {"atan2_", m_float}, {"noiseMade_", m_float}, {"fbm_", m_float}, {"fbm6_", m_float}, {"noise_", m_float},
-            {"wave_", m_float}, {"specks_", m_other}, {"rand_", m_float}, {"layers_", m_vec3}, {"grains_", grain},
+            {"wave_", m_float}, {"inside_", m_float}, {"line_", m_float}, {"specks_", m_other}, {"rand_", m_float}, {"layers_", m_vec3}, {"grains_", grain}, {"grainEdge_", m_float},
             {"out1_", nothing}, {"out3_", nothing}};
         for (const auto& [name, type] : functions)
             m_functions[name] = {m_next, type}, m_byId[m_next++] = name;
@@ -423,7 +423,7 @@ private:
         default: break;
         }
         // Of numbers and parameters alone: worked out here, as the CPU does.
-        const bool texel = s.kind == Node::Call && (s.fn == Node::Fbm || s.fn == Node::Specks || s.fn == Node::Noise || s.fn == Node::Wave);
+        const bool texel = s.kind == Node::Call && (s.fn == Node::Fbm || s.fn == Node::Specks || s.fn == Node::Noise || s.fn == Node::Wave || s.fn == Node::Inside || s.fn == Node::Line);
         bool all = !texel, uniform = false;
         for (const Value& v : a) {
             all = all && v.known >= 0;
@@ -492,12 +492,18 @@ private:
         case Node::Layers: return parts(call("layers_", {f(a[0]), f(a[1]), f(a[2]), salt(a[3])}), 3);
         case Node::Noise: return single(call("noise_", {point(a[0]), f(a[1]), f(a[2]), salt(a[3])}));
         case Node::Wave: return single(call("wave_", {point(a[0]), f(a[1]), f(a[2]), f(a[3])}));
+        case Node::Inside: return single(call("inside_", {f(a[0]), f(a.size() > 1 ? a[1] : number(1))}));
+        case Node::Line: return single(call("line_", {f(a[0]), f(a[1]), f(a.size() > 2 ? a[2] : number(1))}));
         case Node::Grains:
-        case Node::GrainPoint: {
+        case Node::GrainPoint:
+        case Node::GrainEdge: {
+            const size_t own = a.size() - (s.fn == Node::GrainEdge);
             const Value none = number(0), one = number(1), noShape = number(-1);
-            const bool shape = a.size() > 4;
+            const bool shape = own > 4;
             const uint32_t speed = emit(OpCompositeConstruct, m_vec3, {f(shape ? a[4] : one), f(shape ? a[5] : one), f(shape ? a[6] : one)});
-            const uint32_t g = call("grains_", {point(a[0]), f(a[1]), salt(a[2]), f(a.size() > 3 ? a[3] : none), speed, f(shape ? a[7] : noShape)});
+            const uint32_t g = call("grains_", {point(a[0]), f(a[1]), salt(a[2]), f(own > 3 ? a[3] : none), speed, f(shape ? a[7] : noShape)});
+            if (s.fn == Node::GrainEdge)
+                return single(call("grainEdge_", {g, point(a[own])}));
             return parts(g, 3, {s.fn == Node::Grains ? 0u : 1u});
         }
         default: break;

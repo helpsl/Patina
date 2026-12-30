@@ -1,0 +1,14 @@
+{"name": "edges", "description": "Lines and edges by the share of a texel they cover: joints, beds and a rim.",
+ "stock": {}, "samples": 2, "params": {"joint": 0.0004},
+ "let": {
+  "g": "grains(stock, 0.012, 3)",
+  "b": "layers(stock.z + 0.2 * stock.x, 0.009, 0.7, 5)",
+  "slant": "sqrt(max(0, 1 - pow(dot(vec(0.196, 0, 0.981), stockNormal), 2)))",
+  "joint": "line(grainEdge(stock, 0.012, 3), $joint)",
+  "flat": "line(grainEdge(position, 0.02, 4, 0.5, 1, 0.6, 0.4, 0.7), 0.0008)",
+  "bed": "line(min(b.y, 1 - b.y) * b.z, 0.001, slant)",
+  "stone": "inside(0.006 - g.y)"
+ },
+ "layers": [
+  {"albedo": "mix(vec(0.5, 0.45, 0.4), vec(0.2, 0.25, 0.3), stone)", "roughness": "0.8 - 0.5 * bed", "metalness": 0, "height": "0 - 0.001 * joint"},
+  {"albedo": {"to": "vec(0.05, 0.05, 0.05)", "mask": "max(joint, max(flat, 0.5 * bed))"}}]}
