@@ -1,24 +1,32 @@
 {
   "name": "bamboo",
-  "description": "Bamboo, split from the wall of a culm: straight bundles of dark fibre running the length (the stock's axis) in pale soft tissue, crowded toward the outside, sparse inside, no rings. A cut across shows them as dots, a cut along as fine dark lines, broken by a paler, swollen node now and then. Oiled by hands.",
+  "description": "Bamboo, strips split from the wall of a culm and glued side by side into a board, each of its own tone (strip 0: one piece): straight bundles of dark fibre running the length (the stock's axis) in pale soft tissue, crowded toward the outside, sparse inside, no rings. A cut across shows them as dots, a cut along as fine dark lines, broken by a darker, swollen node now and then. Oiled by hands.",
   "stock": {"description": "the culm: metres, the axis up it, x out from its middle"},
   "samples": 3,
   "params": {
     "colour": [0.5, 0.35, 0.182],
     "tissue": [0.52, 0.365, 0.19],
     "fibre": [0.235, 0.135, 0.058],
-    "bundle": 0.0009,
+    "bundle": 0.0011,
+    "strip": 0.021,
     "node": 0.24,
     "crowd": 0.55,
     "roughness": 0.42,
     "contact": 1
   },
   "let": {
+    "width": "$strip + 1000 * (1 - smooth(0, 0.0001, $strip))",
+    "across": "layers(stock.x, width, 0, 8)",
+    "ply": "layers(stock.y, 0.45 * width, 0, 9)",
+    "piece": "rand(across.x * 17.3 + ply.x * 5.7, 10)",
+    "glue": "max(line(min(across.y, 1 - across.y) * width, 0.00012), line(min(ply.y, 1 - ply.y) * 0.45 * width, 0.00012))",
     "sway": "0.0006 * vec(noise(vec(0, 0, stock.z), 9, 2, 1), noise(vec(0, 0, stock.z), 9, 2, 2), 0)",
-    "g": "grains(vec(stock.x + sway.x, stock.y + sway.y, stock.z * 0.0003), $bundle, 3, 0.25)",
-    "bundles": "smooth(0.26 * $bundle, 0.4 * $bundle, g.x * (0.7 + 0.6 * $crowd))",
-    "joint": "layers(stock.z, $node, 0.2, 4)",
-    "ring": "1 - smooth(0.008, 0.02, abs(joint.y - 0.5) * 2 * $node * 0.5)",
+    "along": "vec(stock.x + sway.x + 0.37 * piece, stock.y + sway.y, stock.z * 0.0003)",
+    "g": "grains(along, $bundle, 3, 0.25)",
+    "from": "grainPoint(along, $bundle, 3, 0.25)",
+    "bundles": "inside((0.16 + 0.22 * $crowd * (0.5 + rand(g.z * 9973, 11))) * $bundle - sqrt(from.x * from.x + from.y * from.y))",
+    "joint": "layers(stock.z + $node * 7 * piece, $node, 0.2, 4)",
+    "ring": "1 - smooth(0.0015, 0.005, abs(joint.y - 0.5) * 2 * $node * 0.5)",
     "fine": "noise(vec(stock.x, stock.y, stock.z * 0.01), 3200, 2, 5)",
     "tone": "noise(vec(stock.x, stock.y, stock.z * 0.05), 90, 2, 6)",
     "end": "smooth(0.5, 0.9, abs(stockNormal.z))",
@@ -27,10 +35,10 @@
   "layers": [
     {
       "name": "tissue and bundles",
-      "albedo": "mix($tissue * (0.85 + 0.2 * fine + 0.2 * (tone - 0.5)), $fibre * (0.8 + 0.4 * rand(g.z * 9973, 7)), bundles * (0.55 + 0.3 * end)) * (1 - 0.2 * end) * (1 + 0.15 * ring)",
+      "albedo": "mix($tissue * (0.76 + 0.3 * piece) * (0.85 + 0.2 * fine + 0.2 * (tone - 0.5)), $fibre * (0.8 + 0.4 * rand(g.z * 9973, 7)), bundles * (0.5 + 0.35 * end)) * (1 - 0.2 * end) * (1 - 0.22 * ring) * (1 - 0.45 * glue)",
       "roughness": "$roughness + 0.1 * bundles + 0.15 * end",
       "metalness": 0,
-      "height": "0.00002 * bundles + 0.0002 * ring"
+      "height": "0.00002 * bundles + 0.00005 * ring - 0.00003 * glue"
     },
     {
       "name": "handled",

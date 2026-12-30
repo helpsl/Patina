@@ -339,7 +339,9 @@
       "ior": 1.52,
       "presets": {
         "single": {"description": "One quarter wave, for green light.", "params": {}},
-        "clean": {"description": "Never touched.", "params": {"smudges": 0}}
+        "clean": {"description": "Never touched.", "params": {"smudges": 0}},
+        "mirror": {"description": "A dense oxide, a quarter wave: a silver mirror.", "params": {"index": 2.35, "thickness": 60}},
+        "purple": {"description": "The same oxide nearly twice as thick: purple.", "params": {"index": 2.35, "thickness": 115}}
       }
     }
   },

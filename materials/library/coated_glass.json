@@ -1,6 +1,6 @@
 {
   "name": "coated_glass",
-  "description": "Glass with a coating against reflections: a quarter wave of magnesium fluoride, which leaves a faint purple bloom. Seen on black, as a lens in its barrel. Fingers leave their grease where it is held. The coating is index 1.38, about 100 nm.",
+  "description": "Glass with a coating against reflections: a quarter wave of magnesium fluoride, which leaves a faint purple bloom; or a dense oxide, which makes a mirror of it, silver or coloured by its thickness. Seen on black, as a lens in its barrel. Fingers leave their grease where it is held, and a cloth its smears: grease undoes the coating, so it shows pale. The coating is index 1.38, about 100 nm.",
   "params": {
     "colour": [0.006, 0.006, 0.007],
     "roughness": 0.04,
@@ -12,10 +12,12 @@
   },
   "film": {"index": "$index", "least": 0, "most": "max($thickness, 1)"},
   "let": {
-    "grease": "clamp01($smudges * contact * $contact * smooth(0.35, 0.6, fbm(420, 3, 21)))"
+    "touch": "grains(position, 0.034, 25, 0.4, 1, 0.75, 0.75, 0)",
+    "dab": "(1 - smooth(0.006, 0.0085, touch.y)) * smooth(0.45, 0.75, rand(touch.z * 9973, 26))",
+    "grease": "clamp01($smudges * (contact * $contact * smooth(0.35, 0.6, fbm(420, 3, 21)) + 0.8 * dab * smooth(0.25, 0.5, fbm(500, 2, 24)) + 0.35 * smooth(0.52, 0.7, fbm(26, 3, 22)) * smooth(0.35, 0.65, fbm(260, 2, 23, 0.12, 1, 0.5))))"
   },
   "layers": [
     {"name": "glass", "albedo": "$colour", "roughness": "$roughness", "metalness": 0, "film": "$amount", "filmThickness": "$thickness"},
-    {"name": "grease", "albedo": {"to": "$colour + 0.02", "mask": "grease"}, "roughness": {"to": 0.35, "mask": "grease"}, "film": {"to": "0.4 * $amount", "mask": "grease"}}
+    {"name": "grease", "albedo": {"to": "$colour + 0.05", "mask": "grease"}, "roughness": {"to": 0.35, "mask": "grease"}, "film": {"to": "0.15 * $amount", "mask": "grease"}}
   ]
 }

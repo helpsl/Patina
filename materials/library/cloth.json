@@ -1,6 +1,6 @@
 {
   "name": "cloth",
-  "description": "Woven cloth seen from arm's length (book cloth, cotton, canvas, felt, towel): the threads are finer than a texel, so a smooth even tone with a faint thread grain along the warp, a few short slubs (thicker runs of thread), broad uneven dye and fading toward the light, old stains and greasy patches, rubbed pale and fuzzy in patches, a grimy band in from the edges, rubbed through to the pale threads at worn edges and corners, grimy in the creases. Pale cloth yellows rather than greys. Felt (slubs 0, nap 1) is matted with combed, swirled tufts and a fuzzy edge; terry (loops 1) is a pebbly pile of loop clumps with dark gaps.",
+  "description": "Woven cloth seen from arm's length (book cloth, cotton, canvas, felt, towel): the threads are finer than a texel, so a smooth even tone with a faint thread grain along the warp, a few short slubs (thicker runs of thread), broad uneven dye and fading toward the light, old stains and greasy patches, rubbed pale and fuzzy in patches, a grimy band in from the edges, rubbed through to the pale threads at worn edges and corners, grimy in the creases. Pale cloth yellows rather than greys. Felt (slubs 0, nap 1) is matted with combed, swirled tufts and a fuzzy edge; terry (loops 1) is a pile of loops standing close together, each a little its own way, shaded in between.",
   "params": {
     "colour": [
       0.3,
@@ -88,15 +88,18 @@
     "mat": "smooth(0.3, 0.7, 0.5 * fbm(35, 3, 21) + 0.5 * fbm(110, 2, 22))",
     "feltEdge": "smooth(0.15, 0.5, edgeBand) * smooth(0.3, 0.6, fbm(200, 2, 54))",
     "fluff, bigFluff": "specks(0.003, 0.5, 28)",
-    "pile": "smooth(0.3, 0.7, 0.55 * fbm(380, 2, 61) + 0.45 * fbm(290, 2, 62, 1, 0.8, 1.2))",
+    "loop": "grains(position, 0.0024, 61, 0.2, 1, 0.6, 0.6, 0)",
+    "loopBehind": "grains(position, 0.0024, 64, 0.2, 1, 0.6, 0.6, 0)",
+    "pile": "clamp01(max(1 - pow(loop.y / 0.0032, 2) - 0.3 * (1 - smooth(0, 0.0003, loop.x)), 0.85 - pow(loopBehind.y / 0.0032, 2) - 0.3 * (1 - smooth(0, 0.0003, loopBehind.x))))",
+    "twist": "rand(loop.z * 9973, 62)",
     "pilled": "$loops * smooth(0.55, 0.7, fbm(15, 3, 63))"
   },
   "layers": [
     {
       "name": "cloth",
-      "albedo": "$colour * (1 + $dye * (1 - 0.5 * pale) * (0.4 * (broad - 0.5) + 0.14 * (blotch - 0.5)) + (1 - $nap) * (1 - $loops) * (0.06 * (speckle - 0.5) + 0.12 * (threadGrain - 0.5)) + 0.09 * slub - 0.07 * thin + $nap * (0.14 * (mat - 0.5) + 0.06 * (speckle - 0.5)) + $loops * (0.5 * pile - 0.2 + 0.08 * (speckle - 0.5)))",
+      "albedo": "$colour * (1 + $dye * (1 - 0.5 * pale) * (0.4 * (broad - 0.5) + 0.14 * (blotch - 0.5)) + (1 - $nap) * (1 - $loops) * (0.06 * (speckle - 0.5) + 0.12 * (threadGrain - 0.5)) + 0.09 * slub - 0.07 * thin + $nap * (0.14 * (mat - 0.5) + 0.06 * (speckle - 0.5)) + $loops * (0.55 * pile - 0.42 + 0.07 * (twist - 0.5) + 0.12 * (noise(position, 1500, 2, 63) - 0.5)))",
       "roughness": "$roughness - 0.04 * slub + $loops * 0.04 * pile",
-      "height": "0.00002 * speckle + 0.00003 * threadGrain + 0.00005 * slub + $nap * (0.00025 * mat + 0.00004 * speckle) + $loops * (0.0004 * pile + 0.00004 * speckle)"
+      "height": "0.00002 * speckle + 0.00003 * threadGrain + 0.00005 * slub + $nap * (0.00025 * mat + 0.00004 * speckle) + $loops * (0.0011 * pile + 0.0001 * twist + 0.00015 * noise(position, 1500, 2, 63))"
     },
     {
       "name": "pilled",

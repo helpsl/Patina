@@ -1,6 +1,6 @@
 {
   "name": "granite",
-  "description": "Granite, as it froze: plagioclase and black mica first, free in the melt with their own flat faces, then big potash feldspars that took in what was near them, and last the quartz, filling what was left. Coarse grained, the same all through the block. polish 1 mirror polished, 0.5 honed, 0 flamed or broken: the quartz splits off in flakes, the mica is soft and is left a little low.",
+  "description": "Granite, as it froze: plagioclase and black mica first, free in the melt with their own flat faces, then big potash feldspars that took in what was near them, and last the quartz, filling what was left. Coarse grained, the same all through the block. polish 1 mirror polished, dark and deep in colour; 0.5 honed, paler, as a dull face scatters light before it goes in; 0 flamed or broken, paler still: the quartz splits off in flakes, the mica is soft and is left a little low.",
   "stock": {"description": "the quarry block: metres"},
   "samples": 2,
   "params": {
@@ -45,19 +45,20 @@
     "rough": "clamp01(1 - $polish + broken)",
     "hand": "contact * $contact",
     "flake": "mix(mix(q.z, rand(k.z * 9973, 31), potashIn), rand(g.z * 9973, 32), plagIn)",
-    "facets": "0.0007 * flake + 0.0005 * noise(p, 260, 3, 33)"
+    "facets": "0.0011 * flake + 0.0011 * noise(p, 260, 3, 33)",
+    "bruised": "rough * (0.2 + 0.3 * smooth(0.5, 1, rough) * noise(p, 900, 2, 35))"
   },
   "layers": [
     {
       "name": "crystals",
-      "albedo": "rock * (1 - 0.25 * seam * (1 - plagIn) * (1 - potashIn))",
+      "albedo": "rock * (0.72 + 0.28 * rough) * (1 - 0.25 * seam * (1 - plagIn) * (1 - potashIn))",
       "roughness": "$roughness + 0.02 * (noise(p, 800, 2, 34) - 0.5) + (1 - hard) * 0.14",
       "metalness": 0,
       "height": "-0.000006 * (1 - hard)"
     },
     {
       "name": "honed, flamed or broken",
-      "albedo": {"to": "below * 1.18 + 0.02", "mask": "rough"},
+      "albedo": {"to": "vec(0.66, 0.65, 0.63)", "mask": "bruised"},
       "roughness": {"to": "0.62 - 0.12 * micaIn", "mask": "smooth(0, 0.55, rough)"},
       "height": {"to": "facets", "mask": "smooth(0.4, 1, rough)"}
     },
