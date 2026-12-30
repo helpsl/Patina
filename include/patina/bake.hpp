@@ -57,6 +57,9 @@ struct Textures {
     // KHR_materials_iridescence has its textures: R how much of it, G its thickness from the least to the most (FilmLook).
     // A growth: R when it arrives, G how thick it gets, of the most (GrowthLook).
     Image extra, variantExtra;
+    // What baked it: "vulkan", "webgl2" or "cpu". By the CPU: why no graphics card did, if one was asked ("" if not).
+    const char* by = "cpu";
+    std::string why;
 };
 
 // The scene's weather, for the materials' exposure generators: directions in

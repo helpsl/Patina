@@ -564,9 +564,10 @@ PatinaBaked* Bake(const PatinaPartDesc& d) {
 
     auto out = std::make_unique<PatinaBaked>();
     const uint64_t nearSeed = 0x9000 ^ NameHash(seedOf);
+    std::string why;
     std::optional<Textures> baked =
         gpu::Bake({.name = name.c_str(), .mesh = part, .atlas = atlas, .pose = pose, .look = spec.look, .clip = bounds, .near = near[0],
-                   .nearSeed = nearSeed, .reach = reach, .normals = d.normals || spec.normals, .contacts = contacts, .options = options});
+                   .nearSeed = nearSeed, .reach = reach, .normals = d.normals || spec.normals, .contacts = contacts, .options = options}, why);
     if (!baked) {
         static detail::Mutex one;   // (a part takes every core, and a big one gigabytes)
         const detail::Locked lock(one);
@@ -584,6 +585,8 @@ PatinaBaked* Bake(const PatinaPartDesc& d) {
         if (reach > 0)
             options.occluders = &occluders;
         baked = patina::Bake(part, atlas, pose, spec.look, cloud, contacts, options);
+        if (baked->why.empty() && !std::strcmp(baked->by, "cpu"))
+            baked->why = why;
     }
     out->textures = std::move(*baked);
     timer = {name};
@@ -687,6 +690,8 @@ PatinaBaked* patina_bake_part(const PatinaPartDesc* part, char* error, uint32_t 
 }
 
 void patina_baked_free(PatinaBaked* baked) { delete baked; }
+const char* patina_baked_by(const PatinaBaked* baked) { return baked ? baked->textures.by : ""; }
+const char* patina_baked_why(const PatinaBaked* baked) { return baked ? baked->textures.why.c_str() : ""; }
 
 uint32_t patina_bakes_at_once(void) { return gpu::BakesAtOnce(); }
 void patina_use_device(int use) { gpu::UseDevice(use != 0); }

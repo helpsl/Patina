@@ -1,0 +1,76 @@
+{
+  "name": "paper",
+  "description": "Paper and card: fibres felted into a sheet, so clouded where they lie thicker, with a few long ones that show, a faint tooth, soft creases rubbed pale, yellowed in from its edges, its corners worn to the core and thumbed grey. flecks: bits of bark and old print, as in kraft and recycled board. gloss 1: a coated board. flute: the pitch of the corrugations that show through a box's face, metres (0: none).",
+  "params": {
+    "colour": [0.74, 0.715, 0.65],
+    "core": [0.70, 0.65, 0.55],
+    "fleck": [0.16, 0.11, 0.07],
+    "roughness": 0.88,
+    "fibres": 1,
+    "flecks": 0.1,
+    "gloss": 0,
+    "flute": 0,
+    "creases": 0.5,
+    "age": 0.4,
+    "wear": 1,
+    "contact": 1
+  },
+  "generators": [
+    {"type": "blur", "name": "edgeBand", "source": "smooth(0.06, 0.25, convex)", "radius": 0.012}
+  ],
+  "let": {
+    "cloud": "noise(position, 160, 3, 1) - 0.5",
+    "broad": "noise(position, 9, 3, 2)",
+    "swirl": "position + 0.004 * vec(noise(position, 90, 2, 3), noise(position, 90, 2, 4), noise(position, 90, 2, 5))",
+    "fibreA": "noise(vec(swirl.x, swirl.y * 0.12, swirl.z), 1500, 2, 6)",
+    "fibreB": "noise(vec(swirl.x * 0.12, swirl.y, swirl.z * 0.12), 1500, 2, 7)",
+    "fibre": "$fibres * (max(fibreA, fibreB) - 0.55)",
+    "bit": "grains(vec(swirl.x, swirl.y * 0.35, swirl.z), 0.004, 8, 0.6, 1, 0.5, 0.4, 0.3)",
+    "speck": "(1 - smooth(0.0002, 0.0005, bit.y)) * smooth(1 - $flecks, 1.02 - $flecks, rand(bit.z * 9973, 9)) * smooth(0, 0.01, $flecks)",
+    "ridged": "smooth(0, 0.0005, $flute)",
+    "ridge": "ridged * wave(vec(uv.u, uv.v, 0), 1 / max($flute, 0.001), 0, 0)",
+    "bend": "noise(position, 13, 2, 10) - 0.5",
+    "fold": "$creases * line(0.09 * bend, 0.0007) * smooth(0.5, 0.62, noise(position, 8, 2, 11))",
+    "edgeMask": "smooth(0.12, 0.5, convex)",
+    "rag": "noise(position, 150, 3, 12)",
+    "worn": "$wear * smooth(0.42, 0.6, edgeMask * (0.25 + 0.9 * rag))",
+    "yellow": "$age * clamp01(0.35 + 0.5 * smooth(0.02, 0.4, edgeBand) + 0.5 * (broad - 0.5))",
+    "hand": "contact * $contact",
+    "thumbed": "clamp01(hand * (0.5 + 0.6 * broad) + 0.4 * $wear * smooth(0.1, 0.5, edgeBand) * broad)"
+  },
+  "layers": [
+    {
+      "name": "sheet",
+      "albedo": "$colour * (1 + 0.10 * cloud + 0.16 * fibre + 0.03 * ridge)",
+      "roughness": "mix($roughness, 0.34 + 0.06 * broad, $gloss)",
+      "metalness": 0,
+      "height": "(1 - 0.8 * $gloss) * (0.000012 * cloud + 0.00001 * fibre) + 0.00005 * ridge"
+    },
+    {
+      "name": "bark and old print",
+      "albedo": {"to": "$fleck", "mask": "speck * 0.75"}
+    },
+    {
+      "name": "yellowed",
+      "albedo": {"to": "below * vec(0.93, 0.83, 0.62)", "mask": "yellow"}
+    },
+    {
+      "name": "creases, rubbed",
+      "albedo": {"to": "mix(below, $core, 0.6) * 1.06", "mask": "fold * 0.7"},
+      "roughness": {"to": 0.92, "mask": "fold"},
+      "height": {"to": "below + 0.00012", "mask": "fold"}
+    },
+    {
+      "name": "worn to the core",
+      "albedo": {"to": "$core * (0.92 + 0.3 * fibre)", "mask": "worn * 0.85"},
+      "roughness": {"to": 0.95, "mask": "worn"},
+      "height": {"to": "below - 0.00008 + 0.00003 * fibre", "mask": "worn"}
+    },
+    {
+      "name": "thumbed",
+      "albedo": {"to": "below * vec(0.72, 0.68, 0.62)", "mask": "thumbed * 0.5"},
+      "roughness": {"to": "below - 0.14", "mask": "thumbed * 0.7"}
+    }
+  ],
+  "debug": ["fold", "worn", "speck"]
+}

@@ -37,10 +37,8 @@ SHARED float Fbm(vec3 at, float first, int octaves, uint64_t seed, float texel) 
     return Div(sum, norm);
 }
 // It at a point in a solid, turned first: the lattice's planes along no face a block is likely cut to.
-SHARED float SolidNoise(vec3 p, float frequency, int octaves, uint64_t salt, float texel) {
-    const vec3 q = vec3(0.36f * p.x + 0.48f * p.y - 0.8f * p.z, -0.8f * p.x + 0.6f * p.y, 0.48f * p.x + 0.64f * p.y + 0.6f * p.z);
-    return Fbm(q, frequency, octaves, Mix64(salt), texel);
-}
+SHARED vec3 SolidTurn(vec3 p) { return vec3(0.36f * p.x + 0.48f * p.y - 0.8f * p.z, -0.8f * p.x + 0.6f * p.y, 0.48f * p.x + 0.64f * p.y + 0.6f * p.z); }
+SHARED float SolidNoise(vec3 p, float frequency, int octaves, uint64_t salt, float texel) { return Fbm(SolidTurn(p), frequency, octaves, Mix64(salt), texel); }
 // A cosine of f cycles a metre, faded where the texels can't hold the cycles met along the surface (normal n): straight
 // into it there are none.
 SHARED float WaveAt(vec3 p, vec3 f, vec3 n, float texel) {

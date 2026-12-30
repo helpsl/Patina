@@ -54,7 +54,7 @@
     "year": "layers(r, $ring, 0.65, 9)",
     "lateness": "$late * smooth(0.3, 0.94, year.y) * (1 - smooth(0.965, 1, year.y)) * (0.55 + 0.45 * rand(year.x, 10))",
     "yearTone": "rand(year.x, 11)",
-    "streak": "$streaks * smooth(0.5, 0.72, noise(vec(turn * 0.05, r, p.z * 0.02), 95, 2, 12)) * smooth(0.36, 0.6, noise(vec(p.x, p.y, p.z * 0.15), 14, 2, 13))",
+    "streak": "$streaks * (1 - 0.45 * end) * smooth(0.46, 0.8, noise(vec(turn * 0.05, r, p.z * 0.02), 95, 2, 12)) * smooth(0.3, 0.7, noise(vec(p.x, p.y, p.z * 0.15), 14, 2, 13))",
     "fibre": "noise(vec(p.x, p.y, p.z * 0.016), 1700, 2, 14)",
     "ray": "$rays * smooth(0.56, 0.66, noise(vec(turn * 0.12, r * 0.14, p.z * 0.4), 2600, 1, 15)) * (1 - end)",
     "v": "grains(vec(p.x, p.y, p.z * 0.03), 0.0004, 16, 0.6)",

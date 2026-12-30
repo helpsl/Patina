@@ -176,7 +176,19 @@ int main(int argc, char** argv) {
         }
         CHECK(byDevice("another") == between);
     }
+    // One that failed by itself has another try some bakes later, each time more, and after the third is the CPU's for good.
     patina::gpu::FailNext(Failure::None);
+    for (const int rest : {16, 32, 70}) {
+        patina::gpu::FailNext(Failure::Slow, false);
+        CHECK(!byDevice());
+        for (int k = 0; k < rest; ++k)
+            CHECK((k + 1 < rest || !byDevice()) && byDevice("another"));
+    }
+    const Baked barred = Bake(paint, "", PATINA_SPLIT);
+    CHECK(barred.by() == "cpu" && barred.why().find("a bake not done in") != std::string::npos);
+    patina::gpu::FailNext(Failure::None);
+    const Baked again = Bake(paint, "", PATINA_SPLIT);
+    CHECK(again.by() == "vulkan" && again.why().empty());
     patina_shutdown();
     Use(device.c_str());
     CHECK(byDevice());   // (opened again)

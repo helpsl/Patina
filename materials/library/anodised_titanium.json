@@ -1,6 +1,6 @@
 {
   "name": "anodised_titanium",
-  "description": "Titanium coloured in a bath: a current grows the oxide to a thickness that goes with its voltage (perVolt: nm for each), one even colour. volts 10 bronze, 20 purple, 30 blue, 55 yellow, 75 pink, 90 teal. A little thinner along the edges, worn off where it is handled. Niobium with its own metal, index and perVolt. From general knowledge, not measured.",
+  "description": "Titanium coloured in a bath: a current grows the oxide to a thickness that goes with its voltage (perVolt: nm for each, over what the bare metal turns light by itself, start: as so many nm), one even colour. volts 10 bronze, 20 purple, 28 blue, 55 yellow, 75 pink, 90 teal. A little thinner along the edges, worn off where it is handled. Niobium with its own metal, index and perVolt. From general knowledge, not measured.",
   "generators": [
     {"type": "scratches", "name": "scratch", "width": 0.0005, "amount": "$scratches"}
   ],
@@ -10,19 +10,20 @@
     "amount": 1,
     "index": 2.4,
     "volts": 28,
-    "perVolt": 2,
+    "perVolt": 2.02,
+    "start": 16,
     "blasted": 1,
     "contact": 0.7,
     "edge": 1,
     "scratches": 0.5
   },
-  "film": {"index": "$index", "least": 0, "most": "max($volts * $perVolt * 1.1, 1)"},
+  "film": {"index": "$index", "least": 0, "most": "max(($start + $volts * $perVolt) * 1.1, 1)"},
   "let": {
     "rubbed": "clamp01(contact * $contact + $edge * smooth(0.35, 0.8, convex + 0.25 * (fbm(160, 3, 71) - 0.5)))",
     "blast": "fbm(3200, 2, 14) - 0.5"
   },
   "layers": [
-    {"name": "metal", "albedo": "$metal * (1 + 0.1 * $blasted * blast)", "roughness": "$roughness * (1 + 0.5 * $blasted * blast)", "metalness": 1, "film": "$amount", "filmThickness": "$volts * $perVolt * (1 - 0.06 * convex + 0.03 * (fbm(35, 3, 15) - 0.5))"},
+    {"name": "metal", "albedo": "$metal * (1 + 0.1 * $blasted * blast)", "roughness": "$roughness * (1 + 0.5 * $blasted * blast)", "metalness": 1, "film": "$amount", "filmThickness": "($start + $volts * $perVolt) * (1 - 0.06 * convex + 0.03 * (fbm(35, 3, 15) - 0.5))"},
     {"name": "rubbed", "roughness": {"to": "$roughness * 0.7", "mask": "rubbed"}, "film": {"to": 0, "mask": "max(rubbed, scratch)"}}
   ]
 }

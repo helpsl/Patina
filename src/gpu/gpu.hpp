@@ -26,7 +26,7 @@ struct PartInput {
 
 // Nothing if there is no device, PATINA_DEVICE says cpu, or it failed (said once on stderr): the CPU is to do it.
 // PATINA_DEVICE=gpu: a failure is thrown instead. A mistake in the look throws as on the CPU.
-std::optional<Textures> Bake(const PartInput& part);
+std::optional<Textures> Bake(const PartInput& part, std::string& why);   // (none: `why`, if there is a reason)
 // Whether the device is to be used where PATINA_DEVICE doesn't say (it is, until told).
 void UseDevice(bool use);
 // The memory kept between bakes given back.

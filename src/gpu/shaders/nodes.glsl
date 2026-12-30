@@ -21,14 +21,18 @@ float cos_(const float x) { return Cos(x); }
 float atan2_(const float y, const float x) { return Atan2(y, x); }
 float NoiseTexel() { return cPoint ? 0.0 : cTexel; }
 
-// A material's fbm()'s, all in one loop: a call each would be inlined each, and a material of thirty of them takes the
-// driver minutes to compile. (One whose arguments are worked out texel by texel is a call: fbm_, fbm6_.)
+// A material's fbm()'s, and its noise()'s of the stock, all in one loop: a call each would be inlined each, and a material of
+// thirty of them takes the driver minutes to compile. (One whose arguments are worked out texel by texel is a call: fbm_,
+// fbm6_, noise_.)
 const uint kNoises = 64u;
 float cNoise[kNoises];
 void Noises() {
+    const vec3 solid = SolidTurn(stock_());
     for (uint i = 0u; i < P.noiseCount; ++i) {
         const NoiseCall n = NoiseAt(i);
-        cNoise[i] = Fbm(cPosition * vec3(n.scale[0], n.scale[1], n.scale[2]), n.frequency, int(n.octaves), P.seed ^ n.salt, Div(NoiseTexel(), n.stretch));
+        const bool ofStock = n.stretch < 0.0;
+        cNoise[i] = Fbm(ofStock ? solid : cPosition * vec3(n.scale[0], n.scale[1], n.scale[2]), n.frequency, int(n.octaves),
+                        ofStock ? Mix64(n.salt) : P.seed ^ n.salt, Div(NoiseTexel(), abs(n.stretch)));
     }
 }
 float noiseMade_(const int i) { return cNoise[i]; }

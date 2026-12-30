@@ -537,6 +537,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
     std::vector<char> skip(m.layers.size(), 0);
     if (masked)
         skip[m.mask.layer] = 1;
+    std::string why;
 #ifdef PATINA_WEBGL2
     // On the host's WebGL2 context, if it gave one (patina_use_webgl2): from the first stage it can do to the last 8 bits,
     // read back once.
@@ -546,9 +547,10 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
         if (std::optional<gl::Baked> baked = gl::Bake({.m = m, .params = params, .surface = surface, .atlas = atlas, .plan = plan,
                                                        .here = here, .neutralValues = neutralValues, .points = points, .scene = scene,
                                                        .contacts = contacts, .options = options, .stock = m.stock >= 0 ? &stock : nullptr,
-                                                       .seed = seed, .detailed = detailed, .fine = fine, .masked = masked, .height = hasHeight})) {
+                                                       .seed = seed, .detailed = detailed, .fine = fine, .masked = masked, .height = hasHeight}, why)) {
             timer.lap("webgl2");
             Textures out;
+            out.by = "webgl2";
             out.albedo = std::move(baked->albedo), out.pbr = std::move(baked->pbr), out.masks = std::move(baked->masks);
             out.normal = std::move(baked->normal);
             if (split && !(baked->variantAlbedo.rgba == out.albedo.rgba && baked->variantPbr.rgba == out.pbr.rgba &&
@@ -816,6 +818,7 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
         if (m.mask.on)
             out.placementMask = HalfMask(surface, placement);
     }
+    out.why = std::move(why);
     detail::SplitExtra(m, out);
     timer.lap("normal + 8-bit");
     return out;

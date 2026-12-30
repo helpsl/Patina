@@ -211,8 +211,9 @@ private:
     void use(const gpu::ShaderText& text, std::vector<Part> own) {
         std::vector<float> uniforms = text.uniforms;
         uniforms.resize(std::max<size_t>(4, (uniforms.size() + 3) / 4 * 4));
-        const std::string defines = std::format("#define kMapCount {}\n#define kUniformCount {}\n#define kNoiseCount {}\n", in.plan.maps.size(),
-                                                uniforms.size() / 4, std::max<size_t>(1, text.noises.size()));
+        const std::string defines = std::format("#define kMapCount {}\n#define kUniformCount {}\n#define kNoiseCount {}\n{}", in.plan.maps.size(),
+                                                uniforms.size() / 4, std::max<size_t>(1, text.noises.size()),
+                                                in.surface.wide[0] < 1 ? "" : "#define ONE_BAND\n");
         own.insert(own.begin(), {{"noise.glsl"}, {"gl/read_material.glsl"}, {"bands.glsl"}, {"nodes.glsl"}});
         use(defines, std::move(own));
         g.Uniform2iv(at("uLayers[0]"), static_cast<int>(m_layers.size() / 2), m_layers.data());
@@ -863,7 +864,7 @@ bool Can(const PlannedStage& stage) {
     return stage.kind != PlannedStage::Drawn || (stage.generator->type != "flow" && stage.generator->type != "flecks");
 }
 
-std::optional<Baked> Bake(const Input& in) {
+std::optional<Baked> Bake(const Input& in, std::string& why) {
     const Lease context;
     if (!context)
         return std::nullopt;
@@ -875,6 +876,7 @@ std::optional<Baked> Bake(const Input& in) {
         ++s_bakes;
         return out;
     } catch (const std::runtime_error& e) {
+        why = e.what();
         static std::set<std::string> said;   // (once a material and reason)
         if (said.insert(in.m.name + e.what()).second)
             std::fprintf(stderr, "patina: %s baked on the CPU: %s\n", in.m.name.c_str(), e.what());

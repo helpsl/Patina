@@ -25,7 +25,7 @@
     "grain": "fbm(2600, 2, 4)",
     "edgeMask": "smooth(0.12, 0.45, convex)",
     "hand": "contact * $contact",
-    "whitened": "$edge * edgeMask * smooth(0.4, 0.75, fbm(90, 3, 7) + 0.3 * edgeMask)",
+    "whitened": "$edge * edgeMask * smooth(0.52, 0.78, fbm(90, 3, 7) + 0.12 * edgeMask)",
     "oily": "smooth(0.1, 0.6, hand) * (0.6 + 0.4 * medium)",
     "grime": "$grime * clamp01((smooth(0.02, 0.22, occlusion) + 0.7 * smooth(0.04, 0.3, crease)) * (0.5 + medium))",
     "sc": "scratch * (0.4 + 0.6 * smooth(0.0, 0.5, hand + edgeMask))"

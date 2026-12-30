@@ -32,7 +32,7 @@
 extern "C" {
 #endif
 
-#define PATINA_C_API 10u  /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split; 7: bakes at once; 8: WebGL2; 9: stages; 10: the library, films, growths */
+#define PATINA_C_API 11u  /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split; 7: bakes at once; 8: WebGL2; 9: stages; 10: the library, films, growths; 11: what baked a part */
 
 /* How a part is baked (PatinaPartDesc.mode). */
 enum PatinaBakeMode {
@@ -116,6 +116,11 @@ typedef struct PatinaBaked PatinaBaked;
 /* NULL on failure, with the reason in error (if given). */
 PatinaBaked* patina_bake_part(const PatinaPartDesc* part, char* error, uint32_t errorSize);
 void patina_baked_free(PatinaBaked* baked);
+/* (C API 11) What baked it: "vulkan", "webgl2" or "cpu"; and by the CPU, why no graphics card did ("" if none was asked to).
+ * A part that failed the card by itself, as when other programs keep it busy, has another try some bakes later. Both the
+ * bake's own. */
+const char* patina_baked_by(const PatinaBaked* baked);
+const char* patina_baked_why(const PatinaBaked* baked);
 
 /* (C API 7) How many patina_bake_part calls, each from a thread of its own, are worth having at once: more than 1
  * where parts are baked on the graphics card, whose layout, bake and reading back then overlap; 1 on the CPU, where a

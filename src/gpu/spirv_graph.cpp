@@ -36,6 +36,7 @@ struct Value {
     uint8_t n = 1;
     int known = -1;
     uint32_t f[3] = {0, 0, 0};
+    bool stock = false;   // the texel in the stock, as it is
 };
 
 class Writer {
@@ -363,10 +364,13 @@ private:
         return out;
     }
 
-    // An fbm() whose arguments are known: one of those the shader works out together (nodes.glsl's Noises).
+    // An fbm(), or a noise() of the stock, whose numbers are known: one of those the shader works out together (nodes.glsl's
+    // Noises).
     bool noise(const std::vector<Value>& a, Value& made) {
-        std::vector<float> x, key;
-        for (const Value& v : a) {
+        const bool ofStock = a[0].stock;
+        std::vector<float> x, key{ofStock ? 1.0f : 0.0f};
+        for (size_t i = ofStock; i < a.size(); ++i) {
+            const Value& v = a[i];
             if (v.known < 0)
                 return false;
             const Known& k = m_known[v.known];
@@ -379,7 +383,7 @@ private:
                 m_noiseOf.erase(at);
                 return false;
             }
-            Noise n{x[0], {1, 1, 1}, static_cast<uint64_t>(x[2]), x[1], 1};
+            Noise n{x[0], {1, 1, 1}, static_cast<uint64_t>(x[2]), x[1], ofStock ? -1.0f : 1.0f};
             if (x.size() == 6) {
                 std::copy(x.begin() + 3, x.end(), n.scale);
                 n.stretch = std::max({std::abs(x[3]), std::abs(x[4]), std::abs(x[5])});
@@ -397,7 +401,11 @@ private:
         case Node::Map: return single(call("map_", {integer(s.index)}));
         case Node::Position: return parts(call("position_", {}), 3);
         case Node::Normal: return parts(call("normal_", {}), 3);
-        case Node::Stock: return parts(call("stock_", {}), 3);
+        case Node::Stock: {
+            Value v = parts(call("stock_", {}), 3);
+            v.stock = true;
+            return v;
+        }
         case Node::StockNormal: return parts(call("stockNormal_", {}), 3);
         case Node::Uv: return parts(call("uv_", {}), 2);
         case Node::Let: return lets.at(s.index);
@@ -490,7 +498,10 @@ private:
         case Node::Atan2: return single(call("atan2_", {f(a[0]), f(a[1])}));
         case Node::Rand: return single(call("rand_", {f(a[0]), salt(a[1])}));
         case Node::Layers: return parts(call("layers_", {f(a[0]), f(a[1]), f(a[2]), salt(a[3])}), 3);
-        case Node::Noise: return single(call("noise_", {point(a[0]), f(a[1]), f(a[2]), salt(a[3])}));
+        case Node::Noise:
+            if (Value made; a[0].stock && noise(a, made))
+                return made;
+            return single(call("noise_", {point(a[0]), f(a[1]), f(a[2]), salt(a[3])}));
         case Node::Wave: return single(call("wave_", {point(a[0]), f(a[1]), f(a[2]), f(a[3])}));
         case Node::Inside: return single(call("inside_", {f(a[0]), f(a.size() > 1 ? a[1] : number(1))}));
         case Node::Line: return single(call("line_", {f(a[0]), f(a[1]), f(a.size() > 2 ? a[2] : number(1))}));

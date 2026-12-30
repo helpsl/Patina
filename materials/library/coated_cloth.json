@@ -1,0 +1,58 @@
+{
+  "name": "coated_cloth",
+  "description": "Cloth with a skin of rubber or plastic over it (oilcloth, tarpaulin, linings, awnings): the weave shows through as a soft even relief, the skin lies glossier on the threads' crowns, is rubbed duller by handling, cracks along old folds and wears through at the edges to the threads. pitch: from thread to thread, metres. Where the threads are finer than two texels they are left out.",
+  "params": {
+    "colour": [0.13, 0.17, 0.19],
+    "thread": [0.27, 0.255, 0.225],
+    "roughness": 0.46,
+    "pitch": 0.0012,
+    "relief": 1,
+    "folds": 0.6,
+    "wear": 1,
+    "dirt": 1,
+    "contact": 1
+  },
+  "let": {
+    "at": "vec(uv.u, uv.v, 0)",
+    "warpways": "wave(at, 1 / max($pitch, 0.0001), 0, 0)",
+    "weftways": "wave(at, 0, 1 / max($pitch, 0.0001), 0)",
+    "weave": "$relief * 0.5 * (warpways + weftways)",
+    "broad": "noise(position, 8, 3, 1)",
+    "medium": "noise(position, 60, 3, 2)",
+    "fine": "noise(position, 420, 2, 3)",
+    "slack": "noise(position, 11, 2, 4) - 0.5",
+    "fold": "$folds * line(0.09 * slack, 0.0006) * smooth(0.45, 0.6, noise(position, 7, 2, 5))",
+    "crack": "fold * smooth(0.5, 0.62, medium)",
+    "edgeMask": "smooth(0.12, 0.5, convex)",
+    "through": "$wear * smooth(0.52, 0.7, edgeMask * (1.15 * medium + 0.08 * weave))",
+    "hand": "contact * $contact",
+    "dirty": "$dirt * clamp01((0.6 * smooth(0.02, 0.25, occlusion) + 0.6 * smooth(0.04, 0.3, crease)) * (0.4 + medium) + 0.25 * smooth(0.5, 0.7, broad))"
+  },
+  "layers": [
+    {
+      "name": "skin over the weave",
+      "albedo": "$colour * (1 + 0.14 * (broad - 0.5) + 0.05 * weave)",
+      "roughness": "$roughness + 0.1 * (medium - 0.5) - 0.05 * weave",
+      "metalness": 0,
+      "height": "0.00005 * weave + 0.000008 * fine"
+    },
+    {
+      "name": "old folds",
+      "albedo": {"to": "below * 1.25 + 0.012", "mask": "fold * 0.7"},
+      "roughness": {"to": 0.72, "mask": "fold"},
+      "height": {"to": "below - 0.00006", "mask": "fold"}
+    },
+    {
+      "name": "cracked and worn to the threads",
+      "albedo": {"to": "$thread * (0.8 + 0.4 * fine) * (1 + 0.15 * weave)", "mask": "max(through, 0.8 * crack)"},
+      "roughness": {"to": 0.94, "mask": "max(through, crack)"},
+      "height": {"to": "below - 0.00012", "mask": "max(through, crack)"}
+    },
+    {
+      "name": "rubbed dull and dirty",
+      "albedo": {"to": "below * 0.7 + vec(0.022, 0.018, 0.013)", "mask": "dirty * 0.5"},
+      "roughness": {"to": 0.8, "mask": "clamp01(dirty * 0.7 + 0.4 * hand)"}
+    }
+  ],
+  "debug": ["weave", "fold", "through"]
+}

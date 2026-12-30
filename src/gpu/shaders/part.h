@@ -36,7 +36,7 @@ struct TriData {
     int x0, y0, x1, y1;       // the texels it may reach (x1 < x0: none)
     uint chart;
 };
-// One fbm() of a material.
+// One fbm() of a material, or noise() of its stock (stretch -1).
 struct NoiseCall {
     float frequency, scale[3];
     uint64_t salt;

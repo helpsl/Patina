@@ -45,7 +45,7 @@ struct Baked {
     std::vector<float> placement;                                                 // the mask's, texel by texel
 };
 // Nothing if there is no context for this thread, or it can't (said on stderr): the CPU is to do it.
-std::optional<Baked> Bake(const Input& in);
+std::optional<Baked> Bake(const Input& in, std::string& why);
 // For the tests: how many bakes it has done so far, and how many times anything was read back for them.
 uint64_t Bakes();
 uint64_t Reads();

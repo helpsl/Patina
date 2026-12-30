@@ -9,7 +9,7 @@
     {"name": "Made", "materials": ["laminate", "casting", "printed", "foam", "nacre"]},
     {"name": "Outdoor panels and covers", "materials": ["radiator", "solar_cells", "quilt", "film"]},
     {"name": "Aged for decades", "materials": ["aged_paint", "old_paint", "aged_bare", "old_bare", "aged_metal", "aged_plastic", "aged_fabric"]},
-    {"name": "Cloth, foil and tape", "materials": ["cloth", "pleather", "foil", "tape"]},
+    {"name": "Cloth, paper, foil and tape", "materials": ["cloth", "coated_cloth", "pleather", "paper", "foil", "tape"]},
     {"name": "Colour by angle", "materials": ["nacre_pearl", "titanium_heat", "structural_green", "anodised_titanium", "stainless_heat", "oil_film", "coated_glass"]}
   ],
   "materials": {
@@ -70,6 +70,7 @@
     },
     "onyx": {
       "ior": 1.6,
+      "scatter": [0.007, 0.0055, 0.0038],
       "presets": {
         "honey": {"description": "Coloured by iron.", "params": {}},
         "white": {"description": "Of clean water.", "params": {"colour": [0.74, 0.7, 0.61], "clear": [0.66, 0.61, 0.5], "honey": [0.7, 0.58, 0.4], "iron": [0.52, 0.36, 0.2]}}
@@ -77,6 +78,7 @@
     },
     "alabaster": {
       "ior": 1.52,
+      "scatter": [0.009, 0.0075, 0.006],
       "presets": {
         "stained": {"description": "With the mud it grew in.", "params": {}},
         "white": {"description": "Hardly any mud.", "params": {"muddy": 0.15, "colour": [0.78, 0.745, 0.69]}}
@@ -100,7 +102,8 @@
       "ior": 1.55,
       "presets": {
         "broken": {"description": "A rough broken face.", "params": {"broke": 1}},
-        "cut": {"description": "A sawn face.", "params": {"broke": 0, "roughness": 0.8}}
+        "cut": {"description": "A sawn face.", "params": {"broke": 0, "roughness": 0.8}},
+        "fine_beads": {"description": "Chondrules of a quarter of a millimetre, as in the CM meteorites: for close views.", "params": {"chondrule": 0.00025}}
       }
     },
     "fractured_rock": {
@@ -133,7 +136,8 @@
         "fired_clay": {"description": "Red clay, fired.", "params": {}},
         "tiles": {"description": "Fired clay tiles, 100 mm.", "params": {"tile": 0.1}},
         "dark_rock": {"description": "Of crushed dark rock.", "params": {"colour": [0.113, 0.103, 0.093], "ground": [0.12, 0.109, 0.099], "grog": [0.2, 0.188, 0.172], "glass": [0.05, 0.043, 0.037]}},
-        "refractory": {"description": "Pale and coarse: crucibles, furnace linings.", "params": {"colour": [0.62, 0.56, 0.47], "ground": [0.64, 0.58, 0.49], "grog": [0.72, 0.67, 0.58], "glass": [0.33, 0.27, 0.2], "grain": 0.005, "glassy": 0.2}}
+        "refractory": {"description": "Pale and coarse: crucibles, furnace linings.", "params": {"colour": [0.62, 0.56, 0.47], "ground": [0.64, 0.58, 0.49], "grog": [0.72, 0.67, 0.58], "glass": [0.33, 0.27, 0.2], "grain": 0.005, "glassy": 0.2}},
+        "terracotta": {"description": "Unglazed flower pots: fine, orange, dull.", "params": {"colour": [0.46, 0.185, 0.088], "ground": [0.47, 0.19, 0.09], "grog": [0.54, 0.27, 0.15], "grain": 0.0014, "glassy": 0, "pores": 0.5, "roughness": 0.88}}
       }
     },
     "ice": {
@@ -220,7 +224,8 @@
     "aged_plastic": {
       "ior": 1.5,
       "presets": {
-        "black": {"description": "Black gone grey.", "params": {}},
+        "grey": {"description": "Grey, dulled.", "params": {}},
+        "black": {"description": "Black gone grey.", "params": {"colour": [0.028, 0.028, 0.03]}},
         "cream": {"description": "Pale, and yellowed.", "params": {"colour": [0.68, 0.64, 0.52]}}
       }
     },
@@ -229,7 +234,29 @@
         "book_cloth": {"description": "Red book cloth.", "params": {}},
         "canvas": {"description": "Unbleached cotton canvas.", "params": {"colour": [0.55, 0.48, 0.36], "thread": [0.7, 0.64, 0.52], "slubs": 1.4}},
         "felt": {"description": "Matted wool.", "params": {"colour": [0.05, 0.11, 0.07], "slubs": 0, "nap": 1}},
-        "towel": {"description": "Cotton terry.", "params": {"colour": [0.66, 0.68, 0.7], "loops": 1, "slubs": 0}}
+        "towel": {"description": "Cotton terry.", "params": {"colour": [0.66, 0.68, 0.7], "loops": 1, "slubs": 0}},
+        "suede": {"description": "Leather with its nap raised, brushed both ways.", "params": {"colour": [0.21, 0.115, 0.062], "thread": [0.34, 0.22, 0.135], "slubs": 0, "nap": 0.55, "stains": 0.4, "roughness": 0.95}}
+      }
+    },
+    "coated_cloth": {
+      "presets": {
+        "lining": {"description": "Grey-blue lining, handled.", "params": {}},
+        "tarpaulin": {"description": "Green, coarse, folded many times.", "params": {"colour": [0.035, 0.1, 0.06], "pitch": 0.0025, "folds": 1, "roughness": 0.4}},
+        "oilcloth": {"description": "Black and glossy.", "params": {"colour": [0.022, 0.021, 0.02], "roughness": 0.26, "relief": 0.5}}
+      }
+    },
+    "paper": {
+      "presets": {
+        "writing": {"description": "Plain paper, a little yellowed.", "params": {}},
+        "kraft": {"description": "Brown card, flecked.", "params": {"colour": [0.40, 0.255, 0.14], "core": [0.45, 0.31, 0.19], "flecks": 0.5, "age": 0.1}},
+        "box": {"description": "A corrugated cardboard box.", "params": {"colour": [0.41, 0.27, 0.15], "core": [0.45, 0.31, 0.19], "flecks": 0.35, "age": 0.1, "flute": 0.007}},
+        "coated": {"description": "White glossy carton board.", "params": {"colour": [0.8, 0.8, 0.78], "gloss": 1, "fibres": 0.2, "flecks": 0, "age": 0.1}}
+      }
+    },
+    "foil": {
+      "presets": {
+        "pouch": {"description": "A pouch, with its heat seals.", "params": {}},
+        "sheet": {"description": "Foil alone, crumpled and smoothed.", "params": {"seal": 0}}
       }
     },
     "tape": {
@@ -262,8 +289,8 @@
       "ior": 1.56,
       "presets": {
         "green": {"description": "A beetle's.", "params": {}},
-        "copper": {"description": "A thicker skin.", "params": {"thickness": 350}},
-        "blue": {"description": "A thinner one.", "params": {"thickness": 235}}
+        "copper": {"description": "A much thinner skin.", "params": {"thickness": 218}},
+        "blue": {"description": "A little thinner.", "params": {"thickness": 276}}
       }
     },
     "anodised_titanium": {
@@ -304,7 +331,8 @@
       "presets": {
         "fine": {"description": "Fine grey dust, nearly level.", "params": {"colour": [0.12, 0.117, 0.113], "settled": 0.85, "clods": 0.25, "clod": 0.007, "stones": 0.08}},
         "cloddy": {"description": "Brown soil turned over, in clods.", "params": {"colour": [0.105, 0.066, 0.04], "clods": 1, "clod": 0.024, "depth": 0.008, "settled": 0.1, "stones": 0.15}},
-        "stony": {"description": "Rust-coloured dust full of broken stone.", "params": {"colour": [0.26, 0.125, 0.06], "stone": [0.17, 0.105, 0.075], "stones": 0.85, "settled": 0.5}}
+        "stony": {"description": "Rust-coloured dust full of broken stone.", "params": {"colour": [0.26, 0.125, 0.06], "stone": [0.17, 0.105, 0.075], "stones": 0.85, "settled": 0.5}},
+        "potting": {"description": "Dark potting soil, crumbly, with white bits of perlite.", "params": {"colour": [0.042, 0.027, 0.017], "stone": [0.62, 0.6, 0.55], "stones": 0.3, "size": 0.005, "worn": 0.6, "clods": 0.9, "clod": 0.008, "grain": 0.0016, "depth": 0.005, "settled": 0}}
       }
     },
     "coated_glass": {

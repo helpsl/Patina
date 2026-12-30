@@ -4,7 +4,7 @@
 
 namespace patina::gpu {
 
-std::optional<Textures> Bake(const PartInput&) { return std::nullopt; }
+std::optional<Textures> Bake(const PartInput&, std::string&) { return std::nullopt; }
 void UseDevice(bool) { }
 void ReleaseMemory() { }
 void Close() { }

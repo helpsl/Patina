@@ -1115,32 +1115,42 @@ private:
 };
 Turns s_turns;
 
-// The parts that failed the device by themselves: the CPU's from then on.
-std::mutex s_barredMutex;
-std::set<std::string> s_barred;
+// The parts that failed the device by themselves. Other programs at work on the card may have been the reason, so each has
+// another try once the device has done some more bakes, more of them each time; after the third it is the CPU's for good.
+struct Failures {
+    int count = 0;
+    uint64_t again = 0;   // the bakes done by then (BakesDone)
+    std::string what;
+};
+constexpr int kMostFailures = 3;
+constexpr uint64_t kRest = 16;   // bakes
+std::mutex s_failuresMutex;
+std::map<std::string, Failures> s_failures;
 std::string KeyOf(const PartInput& in) {
     return std::format("{} {} {} {}", in.name ? in.name : "", in.mesh.indices.size(), in.atlas.width, in.atlas.height);
 }
 
 } // namespace
 
-std::optional<Textures> Bake(const PartInput& in) {
+std::optional<Textures> Bake(const PartInput& in, std::string& why) {
     const char* env = std::getenv("PATINA_DEVICE");
     const std::string want = env ? env : "";
     const bool only = want.starts_with("gpu");
     if (want == "cpu" || (want.empty() && !s_use))
         return std::nullopt;
     if (in.options.masksAsAlbedo) {
-        SayOnce("the masks shown as the albedo are worked out there alone");
+        why = "the masks shown as the albedo are worked out there alone";
+        SayOnce(why);
         return std::nullopt;
     }
     const char* name = in.name && *in.name ? in.name : "a part";
     const std::string key = KeyOf(in);
     {
-        std::lock_guard<std::mutex> lock(s_barredMutex);
-        if (s_barred.contains(key)) {
+        std::lock_guard<std::mutex> lock(s_failuresMutex);
+        if (const auto f = s_failures.find(key); f != s_failures.end() && (f->second.count >= kMostFailures || s_done < f->second.again)) {
+            why = "this part failed the device before: " + f->second.what;
             if (only)
-                throw GpuError("this part failed the device before");
+                throw GpuError(why);
             return std::nullopt;
         }
     }
@@ -1155,13 +1165,17 @@ std::optional<Textures> Bake(const PartInput& in) {
         } catch (const GpuError& e) {
             if (only)
                 throw;
-            SayOnce(e.what());
+            why = e.what();
+            SayOnce(why);
             return std::nullopt;
         }
         try {
             Textures t = BakeWith(device, in);
+            t.by = "vulkan";
             Device::Worked();
             ++s_done;
+            std::lock_guard<std::mutex> lock(s_failuresMutex);
+            s_failures.erase(key);
             return t;
         } catch (const DeviceFailed& e) {
             Device::Failed(device);
@@ -1169,15 +1183,21 @@ std::optional<Textures> Bake(const PartInput& in) {
                 std::fprintf(stderr, "patina: %s: %s with other bakes at work: again alone\n", name, e.what());
                 continue;
             }
+            why = e.what();
+            bool last;
             {
-                std::lock_guard<std::mutex> lock(s_barredMutex);
-                s_barred.insert(key);
+                std::lock_guard<std::mutex> lock(s_failuresMutex);
+                Failures& f = s_failures[key];
+                f.what = why;
+                f.again = s_done + (kRest << f.count);
+                last = ++f.count >= kMostFailures;
             }
             if (only)
                 throw;
-            std::fprintf(stderr, "patina: %s baked on the CPU, now and later: %s with no other bake at work\n", name, e.what());
+            std::fprintf(stderr, "patina: %s baked on the CPU, now and %s: %s with no other bake at work\n", name, last ? "later" : "for a while", e.what());
             return std::nullopt;
         } catch (const GpuError& e) {   // (this part's alone: each is named)
+            why = e.what();
             if (only)
                 throw;
             std::fprintf(stderr, "patina: %s baked on the CPU: %s\n", name, e.what());
@@ -1207,8 +1227,8 @@ uint64_t BakesDone() { return s_done; }
 void DispatchGroups(uint32_t groups) { s_pace.fixed = groups; }
 void FailNext(Failure what, bool forget) {
     if (forget) {
-        std::lock_guard<std::mutex> lock(s_barredMutex);
-        s_barred.clear();
+        std::lock_guard<std::mutex> lock(s_failuresMutex);
+        s_failures.clear();
     }
     Device::FailNext(what, forget);
 }

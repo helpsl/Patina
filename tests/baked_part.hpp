@@ -79,6 +79,8 @@ struct Baked {
     std::unique_ptr<PatinaBaked, void (*)(PatinaBaked*)> baked{nullptr, patina_baked_free};
     std::string error;
     PatinaImage image(int kind) const { return patina_baked_image(baked.get(), kind); }
+    std::string by() const { return patina_baked_by(baked.get()); }
+    std::string why() const { return patina_baked_why(baked.get()); }
 };
 inline Baked Bake(const std::string& smart, const std::string& dir, int mode, const char* name = "gpu_test",
                   const Part* other = nullptr, const PatinaPose* pose = nullptr) {
