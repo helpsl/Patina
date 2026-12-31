@@ -373,7 +373,7 @@
       "sample": {"wetness": 0.7, "surfaceTemperature": 35, "days": 600},
       "presets": {
         "white": {"description": "Lime.", "params": {}},
-        "rust_runs": {"description": "Rust carried down by the water.", "params": {"colour": [0.27, 0.1, 0.03], "stain": [0.36, 0.16, 0.055], "depth": 0.0002, "coat": 0, "runs": 1.6}},
+        "rust_runs": {"description": "Rust carried down by the water.", "params": {"colour": [0.27, 0.1, 0.03], "stain": [0.36, 0.16, 0.055], "depth": 0.0002, "coat": 0, "veil": 0, "runs": 1.6}},
         "salt": {"description": "Salt: white, loose.", "params": {"colour": [0.85, 0.85, 0.84], "stain": [0.7, 0.69, 0.67], "ring": 0.003}}
       }
     },

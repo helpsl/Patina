@@ -69,9 +69,9 @@
     "slubZ": "wZ * smooth(0.64, 0.78, fbm(260, 2, 9, 1, 1, 0.3))",
     "slub": "$slubs * slubPatch * max(slubX, slubY, slubZ)",
     "thin": "$slubs * (1 - slubPatch) * wX * smooth(0.66, 0.8, fbm(260, 2, 17, 0.3, 1, 1))",
-    "stainField": "0.65 * fbm(8, 3, 23) + 0.35 * fbm(28, 3, 24)",
-    "stain": "$stains * smooth(0.56, 0.62, stainField)",
-    "tide": "$stains * smooth(0.55, 0.58, stainField) * (1 - smooth(0.59, 0.63, stainField))",
+    "stainField": "0.6 * fbm(12, 3, 23) + 0.28 * fbm(40, 3, 24) + 0.12 * fbm(260, 2, 26)",
+    "stain": "$stains * smooth(0.52, 0.72, stainField) * (0.35 + 1.1 * smooth(0.3, 0.7, 0.6 * fbm(30, 3, 27) + 0.4 * fbm(110, 2, 29)))",
+    "tide": "$stains * smooth(0.525, 0.57, stainField) * (1 - smooth(0.57, 0.65, stainField)) * smooth(0.35, 0.7, fbm(16, 2, 31))",
     "rag": "fbm(60, 3, 25)",
     "edgeMask": "smooth(0.08, 0.4, convex)",
     "band": "smooth(0.04, 0.3, edgeBand)",
@@ -131,7 +131,7 @@
       "name": "stains",
       "albedo": {
         "to": "below * mix(0.55, 0.8, pale)",
-        "mask": "stain * 0.7 + tide * 0.6"
+        "mask": "clamp01(stain * 0.8 + tide * 0.5)"
       }
     },
     {
