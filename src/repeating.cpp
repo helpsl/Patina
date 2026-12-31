@@ -510,6 +510,9 @@ Textures BakeRepeating(const Look& given, const RepeatingTile& square, bool norm
     // The corrections hold for these parameters only: they become the material's defaults, and the look sets none.
     const std::vector<Val> params = ParamsOf(*rewritten, given);
     rewritten->defaults = params;
+    if (!given.transmission)
+        for (Material::Impl::Layer& layer : rewritten->layers)
+            std::erase_if(layer.ops, [](const Material::Impl::Op& op) { return Material::Impl::OfLight(op.channel); });
     const float texel = metres / float(pixels);
     const float reach = RewriteMaterial(*rewritten, params, given.detail, metres, texel, facing);
     const Material repeating = Material::Of(rewritten);
@@ -530,7 +533,7 @@ Textures BakeRepeating(const Look& given, const RepeatingTile& square, bool norm
     if (up)
         options.weathering = {.up = *up, .rain = *up, .sun = *up};
     Textures out = BakeLaidOut(mesh, atlas, look, options, normals);
-    for (Image* image : {&out.albedo, &out.pbr, &out.masks, &out.normal, &out.filmOrGrowth})
+    for (Image* image : {&out.albedo, &out.pbr, &out.masks, &out.normal, &out.filmOrGrowth, &out.transmission})
         if (!image->rgba.empty())
             CutMargin(image->rgba, side, tile, 4), image->width = image->height = pixels;
     if (!out.height.values.empty())

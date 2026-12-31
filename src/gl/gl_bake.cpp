@@ -81,7 +81,7 @@ public:
 
     Baked bake() {
         const gpu::ShaderText look = gpu::WriteMaterialText(
-            in.m, {.detailed = in.detailed, .fine = in.fine, .masked = in.masked, .height = in.height}, in.params);
+            in.m, {.detailed = in.detailed, .fine = in.fine, .masked = in.masked, .height = in.height, .light = in.light}, in.params);
         placeMaps(look.body);
         uploadTexels();
         for (size_t i = 0; i < in.plan.stages.size(); ++i)
@@ -115,7 +115,7 @@ private:
         // (a tile is flat: nothing measured round its texels is over 0, and only the last band has anything in it)
         const std::string defines = std::format("#define kMapCount {}\n#define kUniformCount {}\n#define kNoiseCount {}\n{}{}", in.plan.maps.size(),
                                                 uniforms.size() / 4, std::max<size_t>(1, text.noises.size()),
-                                                in.surface.wide[0] < 1 && !tile ? "" : "#define ONE_BAND\n", tile ? "#define REPEAT\n" : "");
+                                                in.surface.wide[0] < 1 && !tile ? "" : "#define ONE_BAND\n", tile ? "#define REPEAT\n" : "") + (in.light ? "#define LIGHT\n" : "");
         own.insert(own.begin(), {{tile ? "repeat.glsl" : "gl/none.glsl"}, {"noise.glsl"}, {"gl/read_material.glsl"}, {"bands.glsl"}, {"image.glsl"}, {"nodes.glsl"}});
         use(defines, std::move(own));
         g.Uniform2iv(uniform("uLayers[0]"), static_cast<int>(m_layers.size() / 2), m_layers.data());
@@ -649,7 +649,9 @@ private:
 
     // The part by itself, and its variant if the bake is split.
     int passes() const { return in.options.split ? 2 : 1; }
-    bool hasSecondLook() const { return in.m.extra.what != Material::Impl::SecondLook::None; }
+    bool hasSecondLook() const { return in.m.extra.what != Material::Impl::SecondLook::None || in.light; }
+    // What the shaders that take the second look are told.
+    const char* secondLookDefines() const { return in.light ? "#define EXTRA\n#define LIGHT\n" : "#define EXTRA\n"; }
     bool givesHeights() const { return in.height && in.options.height; }
     bool givesPlacement() const { return in.options.split && in.m.mask.on; }
 
@@ -670,7 +672,7 @@ private:
     // What the material gives, a band of rows at a time, and all of what is still needed whole.
     struct LookImages {
         int bandRows;
-        Texture albedo, pbr, maskAndHeight, placementAndExtra;           // a band
+        Texture albedo, pbr, maskAndHeight, placementAndExtra, light;    // a band
         Texture allAlbedo, allPbr, allHeights, allExtra, allNormals;     // the whole
     };
     LookImages newLookImages() {
@@ -679,6 +681,11 @@ private:
         for (Texture* t : {&l.albedo, &l.pbr, &l.maskAndHeight})
             *t = newImage(RGBA32F, W, l.bandRows);
         l.placementAndExtra = newImage(hasSecondLook() ? RGBA32F : R32F, W, l.bandRows);
+        if (in.light) {
+            if (g.maxDrawn < 5)
+                throw Failed("no fifth image to draw the light let through to");
+            l.light = newImage(RGBA32F, W, l.bandRows);
+        }
         l.allAlbedo = newImage(RGBA16F, W, H), l.allPbr = newImage(RGBA16F, W, H), l.allHeights = newImage(R32F, W, H), l.allNormals = newImage(RGBA16F, W, H);
         if (hasSecondLook())
             l.allExtra = newImage(RGBA16F, W, H);
@@ -694,7 +701,10 @@ private:
                 const int rows = std::min(l.bandRows, H - y);
                 use(look, body);
                 set("uPass", pass), set("uFirstRow", y);
-                drawInto({l.albedo, l.pbr, l.maskAndHeight, l.placementAndExtra});
+                if (in.light)
+                    drawInto({l.albedo, l.pbr, l.maskAndHeight, l.placementAndExtra, l.light});
+                else
+                    drawInto({l.albedo, l.pbr, l.maskAndHeight, l.placementAndExtra});
                 drawInRows(0, 0, W, rows, rows);
                 storeBand(l, y, rows);
                 writeBand(l, pass, y, rows);
@@ -708,10 +718,12 @@ private:
         }
     }
     void storeBand(const LookImages& l, int y, int rows) {
-        use(hasSecondLook() ? "#define EXTRA\n" : "", {{"gl/keep.frag"}});
+        use(hasSecondLook() ? secondLookDefines() : "", {{"gl/keep.frag"}});
         set("tAlbedo", l.albedo), set("tRough", l.pbr), set("tMaskHeight", l.maskAndHeight), set("uFirstRow", y);
         if (hasSecondLook()) {
             set("tPlacedExtra", l.placementAndExtra);
+            if (in.light)
+                set("tLight", l.light);
             drawInto({l.allAlbedo, l.allPbr, l.allHeights, l.allExtra});
         } else
             drawInto({l.allAlbedo, l.allPbr, l.allHeights});
@@ -725,12 +737,14 @@ private:
             const Slot at = slot(image);
             use(defines, {{"gl/bytes.glsl"}, {shader}});
             set("tSource", from), set("uOrigin", at.x, at.y), set("uFirstRow", y), set("uSrgb", srgb);
+            if (image == to.extra && in.light)
+                set("tLight", l.light);
             drawInRows(at.x, at.y + y, W, rows, rows);
         };
         write(l.albedo, to.albedo, "", "gl/bytes.frag", true);
         write(l.pbr, to.pbr, "", "gl/bytes.frag");
         if (hasSecondLook())
-            write(l.placementAndExtra, to.extra, "#define EXTRA\n", "gl/bytes.frag");
+            write(l.placementAndExtra, to.extra, secondLookDefines(), "gl/bytes.frag");
         if (givesHeights())
             write(l.maskAndHeight, to.height, "#define HEIGHT\n", "gl/float_bytes.frag");
         if (!pass)

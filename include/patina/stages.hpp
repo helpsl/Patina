@@ -82,6 +82,7 @@ struct Layer {
     Channel albedo = {}, roughness = {}, metalness = {}, height = {};
     Channel film = {}, filmThickness = {};   // of a material with a "film" (MaterialChain::more)
     Channel arrival = {}, thickness = {};    // of a growth by itself ("arrival": growth.hpp)
+    Channel transmission = {}, haze = {};    // the light it lets through (not given: none, where it paints), and how much of that is scattered
 };
 // The last layer, drawn by the renderer over a bake that copies of a part share: a value of the placement's times one of the
 // part's own (its largest: noiseMax).
@@ -97,6 +98,7 @@ struct Growth {
     std::string arrival, where = "1", amount = "1", soft = "0.05";
     std::string albedo = "0.5", roughness = "0.9", metalness = "0";
     std::string thickness = "0", thickest = "0.001";   // metres
+    std::string transmission = "0", haze = "0";        // of the light that comes to it, how much goes on; and of that, how much is scattered
 };
 // A sub-flow: stages kept under a name of their own, with inputs and outputs (the README's "Sub-flows"). Its type is that name.
 struct Subflow {

@@ -22,11 +22,13 @@ struct DrawnParts {
     bool masked = false;
     bool height = false;
     bool extra = false;   // a film's or a growth's two channels
+    bool light = false;   // the light let through
+    bool secondLook() const { return extra || light; }   // either: they share an image until the end
 };
 DrawnParts DrawnPartsOf(const Material::Impl& material, const Look& look, const BakeOptions& options);
 
 struct TexelLook {
-    std::array<float, 4> albedo, pbr, masks, extra;   // (extra: two numbers, 0 and 1)
+    std::array<float, 4> albedo, pbr, masks, extra;   // (extra: a film's or a growth's two, then the light let through scattered and straight)
     float height = 0;
 };
 

@@ -63,6 +63,8 @@ const own = { name: 'own', subflows: { half: { inputs: { x: 1 }, stages: [], out
 assert.equal(patina.subflows(own).subflows[0].type, 'half');
 assert(patina.bake(mesh, { material: own, texel: 0.004 }).images.pbr);
 assert(patina.bake(mesh, { material: 'titanium_heat', texel: 0.004 }).images.film);
+assert(patina.bake(mesh, { material: 'used_glass', texel: 0.004, transmission: true }).images.transmission.rgba[0] > 100);
+assert(!patina.bake(mesh, { material: 'used_glass', texel: 0.004 }).images.transmission);
 {
   const { images, height } = patina.bakeRepeating({ material: 'rock', normals: true, height: true }, { metres: 0.4, pixels: 64, facing: 'x' });
   assert(images.albedo.width === 64 && images.normal.height === 64 && height.values.length === 64 * 64 && !images.variantAlbedo);

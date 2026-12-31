@@ -129,10 +129,10 @@ Prepared Prepare(const Device& device, const PartInput& in) {
     const bool fine = in.look.detail && m.fineDetail.on;
     out.split = options.split;
     out.masked = (options.split || options.intrinsic) && m.mask.on;
-    out.extra = m.extra.what != Material::Impl::SecondLook::None;
+    out.extra = m.extra.what != Material::Impl::SecondLook::None || in.look.transmission;
     // (bake.cpp keeps heights it isn't asked for as well: only time is lost there)
     out.hasHeight = m.hasHeight && (in.normals || options.height) && !(fine && !m.fineDetail.normals);
-    out.graph = {.detailed = in.look.detail && !m.detailLayers.empty(), .fine = fine, .masked = out.masked, .height = out.hasHeight};
+    out.graph = {.detailed = in.look.detail && !m.detailLayers.empty(), .fine = fine, .masked = out.masked, .height = out.hasHeight, .light = in.look.transmission};
     out.look = Written([&] {
         const Spirv& shader = options.tile.pixels ? kMaterial_REPEAT : kMaterial;
         return WriteMaterial(shader.code, shader.words, m, out.graph, out.params);

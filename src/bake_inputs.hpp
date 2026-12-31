@@ -24,4 +24,7 @@ BranchOptions BranchOptionsOf(const Material::Impl::Generator& g, const BakeOpti
 // Bakes a mesh whose UVs are the atlas's already, with nothing round it: on whichever device bakes parts.
 Textures BakeLaidOut(const Mesh& mesh, const Atlas& atlas, const Look& look, const BakeOptions& options, bool normals);
 
+// Takes the light let through out of the image it shares with a film or a growth until then (material.glsl's extra).
+void SeparateTransmission(Textures& textures, bool hasFilmOrGrowth);
+
 } // namespace patina::detail

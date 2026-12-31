@@ -3,7 +3,7 @@
 struct Look {
     vec4 albedo;    // and the mask's noise
     vec4 rough;     // detail, roughness, metalness, detail
-    vec2 extra;     // a film's amount and thickness; or when a growth arrives, and how thick it gets
+    vec4 extra;     // a film's amount and thickness, or when a growth arrives and how thick it gets; the light let through scattered, and straight
     vec3 mask;
     float height;
 };
@@ -24,6 +24,8 @@ void out1_(const int what, const float v) {
     case 9: oLook.mask.z = v; break;
     case 10: oLook.extra.x = v; break;
     case 11: oLook.extra.y = v; break;
+    case 12: oLook.extra.z = v; break;
+    case 13: oLook.extra.w = v; break;
     }
 }
 void out3_(const vec3 v) { oLook.albedo.xyz = v; }
@@ -59,7 +61,7 @@ void WorkOutBand(const Spot spot, const int band, const float part, const int fr
         Noises();
         for (int pass = from; pass < to; ++pass) {
             cNeutral = P.split != 0u && pass == 0;
-            oLook = Look(vec4(0, 0, 0, 1), vec4(1, 1, 0, 1), vec2(0), vec3(0), 0.0);
+            oLook = Look(vec4(0, 0, 0, 1), vec4(1, 1, 0, 1), vec4(0, 0, 0, 1), vec3(0), 0.0);
             oPlacement = 0.0;
             material_();
             if ((s < 0 || n == 1) && pass == to - 1)
@@ -82,7 +84,7 @@ void WorkOut(uint idx, uvec2 at, int from, int to) {
         spot.dx = Across(idx, 1u, at.x > 0u, at.x + 1u < P.width);
         spot.dy = Across(idx, P.width, at.y > 0u, at.y + 1u < P.height2);
     }
-    cLooks[0] = cLooks[1] = Look(vec4(0), vec4(0), vec2(0), vec3(0), 0.0);
+    cLooks[0] = cLooks[1] = Look(vec4(0), vec4(0), vec4(0), vec3(0), 0.0);
     cPlacement = 0.0;
 #ifdef ONE_BAND
     WorkOutBand(spot, 0, 1.0, from, to);

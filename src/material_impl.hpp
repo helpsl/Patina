@@ -83,8 +83,10 @@ struct Material::Impl {
     std::vector<Let> lets;
     int letCount = 0;
 
-    // (Extra, ExtraDepth: a film's amount and thickness, or when a growth arrives and how thick it gets)
-    enum Channel { Albedo, Roughness, Metalness, Height, Extra, ExtraDepth, kChannels };
+    // (Extra, ExtraDepth: a film's amount and thickness, or when a growth arrives and how thick it gets;
+    // Transmission, Haze: the light let through, and how much of that is scattered, for a look that asks)
+    enum Channel { Albedo, Roughness, Metalness, Height, Extra, ExtraDepth, Transmission, Haze, kChannels };
+    static bool OfLight(Channel channel) { return channel == Transmission || channel == Haze; }
     // A channel set (mask empty) or blended over what is below.
     struct Op {
         Channel channel;

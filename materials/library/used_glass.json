@@ -1,0 +1,44 @@
+{
+  "name": "used_glass",
+  "description": "Clear glass after years of use: a cover, a window, an instrument's face. Fine scratches every way, arcs where it was wiped, grease where it is touched and toward the rim, grime gathered along the rim or the frame, and a thin even film of dust that clings on every side alike. Each has an amount, 0 (none) to 1 (neglected). Seen on black: what it lets through is its transmission.",
+  "params": {
+    "colour": [0.006, 0.006, 0.007],
+    "roughness": 0.03,
+    "scratches": 0.35,
+    "wipes": 0.35,
+    "grease": 0.35,
+    "grime": 0.3,
+    "dust": 0.25,
+    "greaseColour": [0.03, 0.029, 0.026],
+    "grimeColour": [0.05, 0.043, 0.034],
+    "dustColour": [0.3, 0.285, 0.26],
+    "contact": 1
+  },
+  "generators": [
+    {"type": "scratches", "name": "scratch", "width": 0.0002, "amount": "2.5 * $scratches", "density": "0.22 + 0.5 * contact"}
+  ],
+  "let": {
+    "hand": "clamp01(contact * $contact)",
+    "rim": "clamp01(smooth(0, 0.35, broadConvex) + smooth(0.02, 0.3, occlusion) + smooth(0.03, 0.3, crease))",
+    "edge": "clamp01(smooth(0.12, 0.42, broadConvex + 0.22 * (noise(position, 150, 4, 39) - 0.5)) + smooth(0.06, 0.4, occlusion) + smooth(0.04, 0.35, crease))",
+    "stroke": "grains(position, 0.21, 31, 0.5)",
+    "swung": "grainPoint(position, 0.21, 31, 0.5)",
+    "streak": "layers(sqrt(dot(swung, swung)), 0.0016, 1, 32)",
+    "wiped": "smooth(0, 0.03, stroke.x) * smooth(0.42, 0.62, noise(position, 13, 2, 33)) * smooth(0.45, 0.95, rand(streak.x + 97 * floor(stroke.z * 9973), 34)) * (0.45 + 0.55 * noise(position, 60, 2, 35))",
+    "wipe": "clamp01(1.5 * $wipes * wiped)",
+    "smear": "noise(position, 260, 3, 36)",
+    "greasy": "clamp01($grease * (1.3 * hand * smooth(0.3, 0.6, smear) + 0.55 * rim * smooth(0.4, 0.7, noise(position, 45, 3, 37)) + 0.8 * smooth(0.56, 0.74, noise(position, 17, 3, 38)) * smooth(0.35, 0.65, smear)))",
+    "dirt": "clamp01($grime * edge * (0.55 + 0.9 * noise(position, 420, 3, 42)))",
+    "lint": "noise(position, 900, 3, 40)",
+    "dusty": "clamp01($dust * (0.45 + 0.35 * noise(position, 11, 3, 41) + 0.4 * (lint - 0.5)) * (1 - 0.55 * wiped * smooth(0, 0.3, $wipes)) * (1 - 0.7 * hand))"
+  },
+  "layers": [
+    {"name": "glass", "albedo": "$colour", "roughness": "$roughness", "metalness": 0, "transmission": 1},
+    {"name": "wipe marks", "albedo": {"to": "below + 0.012", "mask": "wipe"}, "roughness": {"to": 0.22, "mask": "wipe"}, "transmission": {"to": "0.97 * below", "mask": "wipe"}, "haze": {"to": "max(below, 0.35)", "mask": "wipe"}},
+    {"name": "grease", "albedo": {"to": "$greaseColour", "mask": "greasy"}, "roughness": {"to": 0.4, "mask": "greasy"}, "transmission": {"to": "0.88 * below", "mask": "greasy"}, "haze": {"to": "max(below, 0.7)", "mask": "greasy"}},
+    {"name": "scratches", "albedo": {"to": "below + 0.06", "mask": "scratch"}, "roughness": {"to": 0.45, "mask": "scratch"}, "transmission": {"to": "0.85 * below", "mask": "scratch"}, "haze": {"to": 1, "mask": "scratch"}, "height": {"to": "below - 0.000004", "mask": "scratch"}},
+    {"name": "grime", "albedo": {"to": "$grimeColour * (0.7 + 0.6 * smear)", "mask": "dirt"}, "roughness": {"to": 0.85, "mask": "dirt"}, "transmission": {"to": "0.12 * below", "mask": "dirt"}, "haze": {"to": "max(below, 0.5)", "mask": "dirt"}},
+    {"name": "dust", "albedo": {"to": "$dustColour", "mask": "dusty"}, "roughness": {"to": 0.95, "mask": "dusty"}, "transmission": {"to": "0.35 * below", "mask": "dusty"}, "haze": {"to": "max(below, 0.7)", "mask": "dusty"}}
+  ],
+  "debug": ["wiped", "greasy", "dirt"]
+}

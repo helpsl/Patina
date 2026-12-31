@@ -219,8 +219,8 @@ struct Climate {
 
 class Expander {
 public:
-    Expander(const MaterialChain& c, bool alone, GrowthLook* look)
-      : m_in(c), m_out(c), m_growthOnly(alone), m_look(look), m_named(c.name.empty() ? "material" : c.name) { }
+    Expander(const MaterialChain& c, bool alone, GrowthLook* look, bool transmission)
+      : m_in(c), m_out(c), m_growthOnly(alone), m_look(look), m_transmission(transmission), m_named(c.name.empty() ? "material" : c.name) { }
 
     // Whether it is as plain as it stands: no sub-flow or growth, and nothing that reads a condition.
     bool plain() const {
@@ -414,6 +414,8 @@ private:
         EachText(s, [&](const char*, std::string& t) { t = text(t, names, DrawsMap(s)); });
         if (const auto* g = std::get_if<stage::Growth>(&s.does))
             return growth(*g, own + s.name, alone);
+        if (auto* l = std::get_if<stage::Layer>(&s.does); l && !m_transmission)
+            l->transmission = l->haze = {};
         if (m_growthOnly) {
             if (std::holds_alternative<stage::Mask>(s.does))
                 return;
@@ -577,6 +579,10 @@ private:
             layer.arrival = {arrival, {}}, layer.thickness = {share, {}};   // (the image has the share: GrowthLook::thickest is its metres)
         else if (m_film)
             layer.film = {"0", mask};
+        if (m_transmission && Trimmed(g.transmission) != "0")   // (a layer that says nothing stops it all)
+            layer.transmission = {"below * clamp01(" + of(g.transmission) + ")", mask};
+        if (m_transmission && Trimmed(g.haze) != "0")
+            layer.haze = {"max(below, " + of(g.haze) + ")", mask};
         m_out.stages.push_back({name, layer});
         if (alone && m_look) {
             const auto number = [&](const std::string& t, const char* key) { return Evaluated(t, m_out, where + "." + key); };
@@ -626,6 +632,7 @@ private:
     MaterialChain m_out;
     const bool m_growthOnly;
     GrowthLook* const m_look;
+    const bool m_transmission;   // (else left out: a text, and so a key, is as it was before layers said anything of light)
     const std::string m_named;
     bool m_film = false;
     std::set<std::string> m_ours;   // the values and ($) the parameters made here
@@ -633,8 +640,8 @@ private:
 
 } // namespace
 
-MaterialChain Expand(const MaterialChain& c, bool alone, GrowthLook* look) {
-    Expander e(c, alone, look);
+MaterialChain Expand(const MaterialChain& c, bool alone, GrowthLook* look, bool transmission) {
+    Expander e(c, alone, look, transmission);
     if (!e.plain())
         return e.run();
     MaterialChain out = c;

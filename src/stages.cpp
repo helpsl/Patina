@@ -97,6 +97,8 @@ void Fields(V& v, stage::Layer& s) {
     v.channel("filmThickness", s.filmThickness, "that film's, nm");
     v.channel("arrival", s.arrival, "when a growth arrives, 0 to 1");
     v.channel("thickness", s.thickness, "how thick a growth gets, metres");
+    v.channel("transmission", s.transmission, "how much light it lets through, 0 to 1; none where it paints, if not given");
+    v.channel("haze", s.haze, "how much of that light is scattered, 0 to 1");
 }
 template <class V>
 void Fields(V& v, stage::Mask& s) {
@@ -120,6 +122,8 @@ void Fields(V& v, stage::Growth& s) {
     v.expression("metalness", s.metalness, "0 to 1");
     v.expression("thickness", s.thickness, "metres; may read grown");
     v.expression("thickest", s.thickest, "the most that comes to, metres: of the parameters only");
+    v.expression("transmission", s.transmission, "how much of the light that comes to it goes on, 0 to 1; may read grown");
+    v.expression("haze", s.haze, "how much of that is scattered, 0 to 1; may read grown");
 }
 
 struct Kind {

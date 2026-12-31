@@ -41,6 +41,8 @@ struct Look {
     // The material's runtime detail layer (if it has one): its chip layers
     // left to the renderer, their fields baked into the pbr texture's R and A.
     bool detail = false;
+    // The light the surface lets through is wanted too (Textures.transmission).
+    bool transmission = false;
 };
 
 // Heights in 16 bits: metres along the normal, least where a value is 0 and most where it is 65535.
@@ -67,6 +69,8 @@ struct Textures {
     // KHR_materials_iridescence has its textures: R how much of it, G its thickness from the least to the most (FilmLook).
     // A growth: R when it arrives, G how thick it gets, of the most (GrowthLook).
     Image filmOrGrowth, variantFilmOrGrowth;
+    // The light it lets through, if asked for (Look.transmission): R straight on, G scattered; what is left of 1 it stops.
+    Image transmission, variantTransmission;
     // The heights the normals come from, if asked for (BakeOptions.height) and the material sets any; the variant's in the
     // same range, where there is one.
     HeightImage height, variantHeight;

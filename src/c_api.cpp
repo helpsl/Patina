@@ -117,8 +117,9 @@ std::vector<Contact> ContactsOf(const PatinaPartDesc& part, const PartFrame& fra
 void DropNormals(Textures& t) {
     t.normal = {}, t.variantNormal = {};
     if (t.variantAlbedo.rgba == t.albedo.rgba && t.variantPbr.rgba == t.pbr.rgba && t.variantFilmOrGrowth.rgba == t.filmOrGrowth.rgba &&
+        t.variantTransmission.rgba == t.transmission.rgba &&
         t.variantHeight.values == t.height.values)
-        t.variantAlbedo = {}, t.variantPbr = {}, t.variantFilmOrGrowth = {}, t.variantHeight = {};
+        t.variantAlbedo = {}, t.variantPbr = {}, t.variantFilmOrGrowth = {}, t.variantTransmission = {}, t.variantHeight = {};
 }
 
 PatinaBaked* BakePart(const PatinaPartDesc& part) {
@@ -394,6 +395,8 @@ PatinaImage patina_baked_image(const PatinaBaked* b, int kind) {
                          : kind == PATINA_PLACEMENT_MASK   ? &b->textures.placementMask
                          : kind == PATINA_FILM             ? &b->textures.filmOrGrowth
                          : kind == PATINA_VARIANT_FILM     ? &b->textures.variantFilmOrGrowth
+                         : kind == PATINA_TRANSMISSION     ? &b->textures.transmission
+                         : kind == PATINA_VARIANT_TRANSMISSION ? &b->textures.variantTransmission
                                                            : nullptr;
     if (image && !image->rgba.empty())
         out = {image->width, image->height, image->rgba.data()};

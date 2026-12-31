@@ -82,7 +82,7 @@ bool IsPlain(const std::string& material, const json::Value* conditions) {
 }
 
 // The block's material as the plain stages it stands for, with the block's growths and conditions ("" if it is plain).
-std::string GrownText(const json::Value& block, const std::string& material, const char* materialDir, GrowthLook* look = nullptr) {
+std::string GrownText(const json::Value& block, const std::string& material, const char* materialDir, bool transmission, GrowthLook* look = nullptr) {
     const json::Value *growths = block.get("growths"), *alone = block.get("growth"), *conditions = block.get("conditions");
     if (growths && growths->type != json::Value::Array)
         throw std::runtime_error("\"growths\": a list expected");
@@ -93,7 +93,7 @@ std::string GrownText(const json::Value& block, const std::string& material, con
         requests.push_back(ReadGrowth(*alone, materialDir));
     if (requests.empty() && IsPlain(material, conditions))
         return {};
-    return WithGrowths(material, requests, conditions ? json::write(*conditions) : std::string(), alone, look);
+    return WithGrowths(material, requests, conditions ? json::write(*conditions) : std::string(), alone, look, transmission);
 }
 
 void ReadMaterial(SmartBlock& smart, const json::Value& block, const char* materialDir) {
@@ -126,6 +126,8 @@ void ReadSetting(SmartBlock& smart, const std::string& key, const json::Value& v
         smart.normals = IsOn(value);
     else if (key == "height")
         smart.height = IsOn(value);
+    else if (key == "transmission")
+        smart.look.transmission = IsOn(value);
     else {
         std::vector<double>& numbers = smart.look.params[key];
         const auto add = [&](const json::Value& v) {
@@ -183,7 +185,7 @@ SmartBlock ParseSmartBlock(const std::string& text, const char* materialDir) {
     for (const auto& [key, value] : block.o)
         if (key != "material" && key != "growths" && key != "growth" && key != "conditions")
             ReadSetting(smart, key, value);
-    smart.grownText = GrownText(block, smart.writtenText(), materialDir, &smart.growthLook);
+    smart.grownText = GrownText(block, smart.writtenText(), materialDir, smart.look.transmission, &smart.growthLook);
     if (!smart.grownText.empty()) {
         smart.ownMaterial = std::make_shared<const Material>(Material::Parse(smart.grownText));
         smart.look.material = smart.ownMaterial.get();
@@ -217,7 +219,8 @@ MaterialChain ParseMaterialChain(const std::string& given, const char* materialD
         const std::string text = material && material->type == json::Value::Object ? json::write(*material)
                                  : !BuiltinText(name).empty()                      ? BuiltinText(name)
                                                                                    : FileContents((std::filesystem::path(materialDir ? materialDir : ".") / name).string());
-        const std::string grown = GrownText(block, text, materialDir);
+        const json::Value* transmission = block.get("transmission");
+        const std::string grown = GrownText(block, text, materialDir, transmission && IsOn(*transmission));
         return MaterialChain::Parse(!grown.empty() ? grown : given);
     }
     return !BuiltinText(given).empty() ? MaterialChain::Builtin(given)

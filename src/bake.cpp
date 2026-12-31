@@ -227,10 +227,10 @@ TexelImages ShadeTexels(const Material::Impl& m, const TexelShader& shader, cons
     const size_t N = size_t(W) * H;
     TexelImages out;
     out.covered.assign(N, 0);
-    out.albedo.resize(N), out.pbr.resize(N), out.masks.resize(N), out.extra.resize(parts.extra ? N : 0);
+    out.albedo.resize(N), out.pbr.resize(N), out.masks.resize(N), out.extra.resize(parts.secondLook() ? N : 0);
     out.height.assign(parts.height ? N : 0, 0.0f);
     if (split) {
-        out.variantAlbedo.resize(N), out.variantPbr.resize(N), out.variantExtra.resize(parts.extra ? N : 0);
+        out.variantAlbedo.resize(N), out.variantPbr.resize(N), out.variantExtra.resize(parts.secondLook() ? N : 0);
         out.variantHeight.assign(parts.height ? N : 0, 0.0f), out.placement.assign(m.mask.on ? N : 0, 0.0f);
         out.differs.assign(N, 0);
     }
@@ -255,7 +255,7 @@ TexelImages ShadeTexels(const Material::Impl& m, const TexelShader& shader, cons
             out.albedo[idx] = own.albedo, out.pbr[idx] = own.pbr, out.masks[idx] = own.masks;
             if (parts.height)
                 out.height[idx] = own.height;
-            if (parts.extra)
+            if (parts.secondLook())
                 out.extra[idx] = own.extra;
             if (!split)
                 continue;
@@ -263,7 +263,7 @@ TexelImages ShadeTexels(const Material::Impl& m, const TexelShader& shader, cons
             out.variantAlbedo[idx] = variant.albedo, out.variantPbr[idx] = variant.pbr;
             if (parts.height)
                 out.variantHeight[idx] = variant.height;
-            if (parts.extra)
+            if (parts.secondLook())
                 out.variantExtra[idx] = variant.extra;
             if (m.mask.on)
                 out.placement[idx] = shared::Clamp01(placement);
@@ -308,7 +308,7 @@ Textures ToTextures(TexelImages& images, const Material::Impl& m, const SurfaceM
     out.masks = ToBytes(images.masks, W, H);
     if (parts.height)
         out.normal = NormalsOf(images.height, surface, atlas, images.covered);
-    if (parts.extra)
+    if (parts.secondLook())
         out.filmOrGrowth = ToBytes(filled(images.extra), W, H);
 
     // The variant, if any texel of it still differs once in 8 bits.
@@ -316,13 +316,15 @@ Textures ToTextures(TexelImages& images, const Material::Impl& m, const SurfaceM
         Image albedo = ToSrgbBytes(filled(images.variantAlbedo), W, H), pbr = ToBytes(filled(images.variantPbr), W, H), normal, extra;
         if (parts.height)
             normal = NormalsOf(images.variantHeight, surface, atlas, images.covered);
-        if (parts.extra)
+        if (parts.secondLook())
             extra = ToBytes(filled(images.variantExtra), W, H);
         if (albedo.rgba != out.albedo.rgba || pbr.rgba != out.pbr.rgba || normal.rgba != out.normal.rgba || extra.rgba != out.filmOrGrowth.rgba) {
             out.variantAlbedo = std::move(albedo), out.variantPbr = std::move(pbr);
             out.variantNormal = std::move(normal), out.variantFilmOrGrowth = std::move(extra);
         }
     }
+    if (parts.light)
+        SeparateTransmission(out, parts.extra);
     if (options.split && m.mask.on)
         out.placementMask = HalfMask(surface, images.placement);
     if (parts.height && options.height)
@@ -339,7 +341,7 @@ std::optional<Textures> BakeInWebGL2(PartMaps& maps, const Material::Impl& m, co
     std::optional<gl::Baked> baked = gl::Bake({.m = m, .params = params, .surface = maps.surface, .atlas = atlas, .plan = maps.plan,
                                                .here = here, .neutralValues = maps.neutralValues, .points = *maps.points, .scene = scene,
                                                .contacts = contacts, .options = options, .stock = maps.stock ? &*maps.stock : nullptr,
-                                               .seed = seed, .detailed = parts.detailed, .fine = parts.fine, .masked = parts.masked, .height = parts.height}, why);
+                                               .seed = seed, .detailed = parts.detailed, .fine = parts.fine, .masked = parts.masked, .height = parts.height, .light = parts.light}, why);
     if (!baked)
         return {};
     Textures out;
@@ -351,6 +353,8 @@ std::optional<Textures> BakeInWebGL2(PartMaps& maps, const Material::Impl& m, co
         out.variantAlbedo = std::move(baked->variantAlbedo), out.variantPbr = std::move(baked->variantPbr);
         out.variantNormal = std::move(baked->variantNormal), out.variantFilmOrGrowth = std::move(baked->variantFilmOrGrowth);
     }
+    if (parts.light)
+        SeparateTransmission(out, parts.extra);
     if (options.split && m.mask.on)
         out.placementMask = HalfMask(maps.surface, baked->placement);
     if (!baked->height.empty()) {
@@ -364,6 +368,21 @@ std::optional<Textures> BakeInWebGL2(PartMaps& maps, const Material::Impl& m, co
 #endif
 
 } // namespace
+
+void detail::SeparateTransmission(Textures& textures, bool hasFilmOrGrowth) {
+    const auto separate = [&](Image& both, Image& light) {
+        light = both;
+        for (size_t i = 0; i < both.rgba.size(); i += 4) {
+            uint8_t *from = &both.rgba[i], *to = &light.rgba[i];
+            to[0] = from[3], to[1] = from[2], to[2] = 0, to[3] = 255;
+            from[2] = 0, from[3] = 255;
+        }
+        if (!hasFilmOrGrowth)
+            both = {};
+    };
+    separate(textures.filmOrGrowth, textures.transmission);
+    separate(textures.variantFilmOrGrowth, textures.variantTransmission);
+}
 
 Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look& look, const PointCloud& scene,
               const std::vector<Contact>& contacts, const BakeOptions& options) {

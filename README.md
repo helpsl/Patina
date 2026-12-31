@@ -111,6 +111,7 @@ Drips are a `flow` started where paint gathers (a top edge, from `convex` and a 
 - **`let`**: values worked out per texel, in order. Each can use the ones before it. `"speck, bigSpeck": "specks(...)"` names both halves of a pair.
 - **`layers`**: painted bottom to top. Each sets `albedo`, `roughness`, `metalness` and `height`, either outright (`"albedo": "$paint"`) or blended over what is below through a mask (`"roughness": {"to": 0.45, "mask": "rub"}`).
   - `height` is in metres, raised positive.
+  - `transmission` and `haze` are for a host that asks for the light let through (see [below](#the-light-it-lets-through)).
   - When a material sets a height, the bake also gives a tangent-space normal map from its slopes: x along u, y along v, RGB = n × 0.5 + 0.5, at the albedo's size.
   - `worn_paint` uses 150 µm of paint over 50 µm of primer. Chips step down through both, and scratches cut into the paint.
 - **`stock`**: for a material that is a solid, not a coat: stone, wood, a laminate, a casting, a printed part. The part is then cut from a block, a log or a build, and the pattern is that of the place it was cut from, so it runs on over edges, into holes and across a broken face. `{}` or its defaults for the four parameters it adds, which a part's settings override like any other:
@@ -160,7 +161,7 @@ The expressions are evaluated in float, one operation at a time, in the order th
 
 ### The library
 
-`materials/library` has 52 more, compiled in like the others (`-DPATINA_LIBRARY=OFF` leaves them out; embedded, they are out unless asked for): stones, woods, laminates, castings, printed parts, foams, ice, outdoor panels, things aged for decades, cloths, foils, tapes, and finishes whose colour goes with the angle. Most of the first are solids, with a `stock`.
+`materials/library` has 53 more, compiled in like the others (`-DPATINA_LIBRARY=OFF` leaves them out; embedded, they are out unless asked for): stones, woods, laminates, castings, printed parts, foams, ice, outdoor panels, things aged for decades, cloths, foils, tapes, and finishes whose colour goes with the angle. Most of the first are solids, with a `stock`.
 
 `catalogue.json` (`patina_catalogue`) goes with them, for whatever lets a person choose: the materials by group, each one's named presets (a description and the parameters to set: marble's `carrara`, wood's `walnut`), and two things for a renderer that no texture says, the index of refraction and how far light spreads inside, in metres for red, green and blue. They are hints from general knowledge, not measurements. [SOURCES.md](materials/library/SOURCES.md) says what the patterns are based on.
 
@@ -179,6 +180,18 @@ A film a few hundred nanometres thick over a surface colours what it reflects, a
 `film` is how much of it there is, 0 to 1, so wear can rub it off; `filmThickness` is in nanometres. They come out as an image of their own (`PATINA_FILM`: R how much, G the thickness from `least` to `most`), and `patina_film_look` gives the three numbers. That is what glTF's `KHR_materials_iridescence` takes: the image as both `iridescenceTexture` and `iridescenceThicknessTexture`, `index` as `iridescenceIor`, `least` and `most` as the thickness limits. The colour itself is the renderer's to work out, since it depends on the view. A material without `film` has no such image, and costs nothing more.
 
 A film goes with a runtime detail too (`"detail": true` in the smart block), which has the pbr image's R and A as it does without one. A chip layer that the renderer cuts can say what it has of the film (`film`, 0 unless given, and `filmThickness`, in its entry under `detail`), and the scratches of a `fineDetail` how much of it they leave (`film` under `scratch`, 1 unless given): `patina_detail_look` gives both. In the library, `titanium_heat` and `anodised_titanium` are scratched through their oxide this way, and `stainless_heat` is brushed.
+
+### The light it lets through
+
+With `"transmission": true` in the smart block, a bake also says how much of the light behind the surface comes through it, so dirt, scratches, frost or dust can be laid over something lit or clear: `PATINA_TRANSMISSION`, R how much goes straight on (1 where glass is clean), G how much goes on scattered. What is left of 1 it stops: grime stops light, grease and frost scatter it. Both can be filtered and shrunk like any image.
+
+It works with any material and growth. What a layer paints stops all light where its albedo's mask is 1, unless the layer says how much gets through (`transmission`, 0 to 1) and how much of that is scattered (`haze`, 0 to 1). A clear material begins with a layer of `"transmission": 1`, as `used_glass` does; those after it say what they take:
+
+```json
+{"name": "grease", "albedo": {"to": "$grease", "mask": "greasy"}, "transmission": {"to": "0.9 * below", "mask": "greasy"}, "haze": {"to": "max(below, 0.7)", "mask": "greasy"}}
+```
+
+A `growth` stage has both too, as plain expressions of what it is where it covers; dust, frost and limescale let some light through, and the others none. What the renderer draws itself (the runtime `detail`, the mask of a split bake) isn't in the image. A part that doesn't ask has the key it always had.
 
 ### Heights
 

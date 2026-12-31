@@ -14,6 +14,6 @@
     {"type": "value", "name": "place", "expression": "position + $seed * vec(0.37, 0.53, 0.71)"},
     {"type": "value", "name": "rest", "expression": "clamp01(upward * (0.8 + 0.5 * occlusion) + 0.5 * upward * crease - 0.45 * convex)"},
     {"type": "value", "name": "lint", "expression": "noise(place, 700, 3, 81)"},
-    {"type": "growth", "name": "dust", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(1.05 - rest - 0.25 * (lint - 0.5)), smooth(0.05, 0.3, rest)) + contact", "soft": "0.7", "albedo": "$colour * (0.85 + 0.3 * lint)", "roughness": 0.96, "metalness": 0, "thickness": "$depth * rest", "thickest": "$depth"}
+    {"type": "growth", "name": "dust", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(1.05 - rest - 0.25 * (lint - 0.5)), smooth(0.05, 0.3, rest)) + contact", "soft": "0.7", "albedo": "$colour * (0.85 + 0.3 * lint)", "roughness": 0.96, "metalness": 0, "thickness": "$depth * rest", "thickest": "$depth", "transmission": 0.35, "haze": 0.7}
   ]
 }

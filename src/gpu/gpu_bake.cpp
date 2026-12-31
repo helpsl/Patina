@@ -56,6 +56,8 @@ Textures ReadTextures(const Recording& recording, const Outputs& out, const Part
         if (prepared.extra)
             t.variantFilmOrGrowth = image(out.vExtra, width, height);
     }
+    if (in.look.transmission)
+        SeparateTransmission(t, prepared.material.extra.what != Material::Impl::SecondLook::None);
     if (flags.placement && flags.placed8)
         t.placementMask = image(out.placement, out.halfWidth, out.halfHeight);
     if (out.height.size) {

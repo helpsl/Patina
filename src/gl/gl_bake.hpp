@@ -38,7 +38,7 @@ struct Input {
     const BakeOptions& options;
     const detail::StockFrame* stock;
     uint64_t seed;
-    bool detailed, fine, masked, height;
+    bool detailed, fine, masked, height, light;
 };
 struct Baked {
     Image albedo, pbr, masks, normal, filmOrGrowth, variantAlbedo, variantPbr, variantNormal, variantFilmOrGrowth;   // (the variant's: with a split)

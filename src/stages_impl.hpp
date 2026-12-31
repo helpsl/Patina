@@ -71,7 +71,7 @@ struct Definition {
 std::shared_ptr<const Definition> DefinitionOf(const std::string& name, const MaterialChain* in);
 
 // `alone`: the last stage's growth by itself, as an "arrival" material (growth.hpp).
-MaterialChain Expand(const MaterialChain& c, bool alone = false, GrowthLook* look = nullptr);
+MaterialChain Expand(const MaterialChain& c, bool alone = false, GrowthLook* look = nullptr, bool transmission = true);
 // Whether something grows in it, by its stages or its sub-flows'.
 bool Grows(const MaterialChain& c);
 

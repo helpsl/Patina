@@ -7,6 +7,9 @@ layout(location = 2) out float oHeight;
 #ifdef EXTRA
 uniform highp sampler2D tPlacedExtra;
 layout(location = 3) out vec4 oExtra;
+#ifdef LIGHT
+uniform highp sampler2D tLight;
+#endif
 #endif
 vec4 Halves(vec4 v) { return vec4(ToHalf(v.x), ToHalf(v.y), ToHalf(v.z), ToHalf(v.w)); }
 void main() {
@@ -15,6 +18,11 @@ void main() {
     oRough = Halves(texelFetch(tRough, at, 0));
     oHeight = texelFetch(tMaskHeight, at, 0).w;
 #ifdef EXTRA
-    oExtra = Halves(vec4(texelFetch(tPlacedExtra, at, 0).yz, 0, 1));
+#ifdef LIGHT
+    vec2 light = texelFetch(tLight, at, 0).xy;
+#else
+    vec2 light = vec2(0, 1);
+#endif
+    oExtra = Halves(vec4(texelFetch(tPlacedExtra, at, 0).yz, light));
 #endif
 }

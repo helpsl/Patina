@@ -59,6 +59,8 @@ void AddLook(Sha256& sha, const SmartBlock& smart) {
         sha.add(std::string("detail"));
     if (smart.height)
         sha.add(std::string("height"));
+    if (smart.look.transmission)
+        sha.add(std::string("transmission"));
 }
 
 // What a material's generators read of where the part is.

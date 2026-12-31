@@ -9,6 +9,7 @@
     {"name": "Made", "materials": ["laminate", "casting", "printed", "foam", "nacre"]},
     {"name": "Outdoor panels and covers", "materials": ["radiator", "solar_cells", "quilt", "film"]},
     {"name": "Aged for decades", "materials": ["aged_paint", "old_paint", "aged_bare", "old_bare", "aged_metal", "aged_plastic", "aged_fabric"]},
+    {"name": "Glass", "materials": ["used_glass"]},
     {"name": "Cloth, paper, foil and tape", "materials": ["cloth", "coated_cloth", "pleather", "paper", "foil", "tape"]},
     {"name": "Colour by angle", "materials": ["nacre_pearl", "titanium_heat", "structural_green", "anodised_titanium", "stainless_heat", "oil_film", "coated_glass"]}
   ],
@@ -333,6 +334,14 @@
         "cloddy": {"description": "Brown soil turned over, in clods.", "params": {"colour": [0.105, 0.066, 0.04], "clods": 1, "clod": 0.024, "depth": 0.008, "settled": 0.1, "stones": 0.15}},
         "stony": {"description": "Rust-coloured dust full of broken stone.", "params": {"colour": [0.26, 0.125, 0.06], "stone": [0.17, 0.105, 0.075], "stones": 0.85, "settled": 0.5}},
         "potting": {"description": "Dark potting soil, crumbly, with white bits of perlite.", "params": {"colour": [0.042, 0.027, 0.017], "stone": [0.62, 0.6, 0.55], "stones": 0.3, "size": 0.005, "worn": 0.6, "clods": 0.9, "clod": 0.008, "grain": 0.0016, "depth": 0.005, "settled": 0}}
+      }
+    },
+    "used_glass": {
+      "ior": 1.52,
+      "presets": {
+        "nearly_new": {"description": "A few fine scratches and a touch.", "params": {"scratches": 0.1, "wipes": 0.08, "grease": 0.1, "grime": 0, "dust": 0.05}},
+        "wiped": {"description": "Cleaned often, with a dry cloth: scratched, and streaked in arcs.", "params": {"scratches": 0.7, "wipes": 0.9, "grease": 0.25, "grime": 0.35, "dust": 0.08}},
+        "neglected": {"description": "Never cleaned: greasy, grimy round its rim, dusty all over.", "params": {"scratches": 0.8, "wipes": 0.3, "grease": 1, "grime": 1, "dust": 1}}
       }
     },
     "coated_glass": {

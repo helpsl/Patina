@@ -113,7 +113,7 @@ void Drawing::set(const char* name, const Texture& t) {
 void Drawing::drawInto(const std::vector<Texture>& targets, const Texture* depth) {
     g.BindFramebuffer(FRAMEBUFFER, m_framebuffer);
     std::vector<unsigned> buffers;
-    for (unsigned k = 0; k < 4; ++k) {
+    for (unsigned k = 0; k < std::max<size_t>(targets.size(), m_attached); ++k) {
         const bool used = k < targets.size();
         if (used || k < m_attached)
             g.FramebufferTexture2D(FRAMEBUFFER, COLOR_ATTACHMENT0 + k, TEXTURE_2D, used ? targets[k].id : 0, 0);

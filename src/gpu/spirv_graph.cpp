@@ -37,7 +37,7 @@ constexpr float kHashLikeScale = 5000;
 // What of a texel's look out1_ is given (shaders/material.glsl).
 enum LookOutput {
     MaskNoise = 0, Detail = 1, Roughness = 2, Metalness = 3, SecondDetail = 4, Height = 5, Placement = 6, FirstDebug = 7,
-    ExtraAmount = 10, ExtraDepth = 11,
+    ExtraAmount = 10, ExtraDepth = 11, Scattered = 12, Straight = 13,
 };
 
 // A value: one number a component. Known: worked out here, from numbers and parameters alone (its place in
@@ -603,7 +603,7 @@ std::vector<Value> WriteLets(Writer& w, const Material::Impl& m, const GraphOpti
 using Channels = std::array<Value, Material::Impl::kChannels>;
 
 Channels WriteLayers(Writer& w, const Material::Impl& m, const GraphOptions& o, const std::vector<Value>& lets) {
-    Channels channel = {w.constantOf(Val{{0, 0, 0}, 3}, false), w.number(1), w.number(0), w.number(0), w.number(0), w.number(0)};
+    Channels channel = {w.constantOf(Val{{0, 0, 0}, 3}, false), w.number(1), w.number(0), w.number(0), w.number(0), w.number(0), w.number(1), w.number(0)};
     if (m.extra.what != Material::Impl::SecondLook::None)
         channel[Material::Impl::ExtraDepth] = w.expression(m.extra.least, {});
     for (size_t li = 0; li < m.layers.size(); ++li) {
@@ -618,6 +618,8 @@ Channels WriteLayers(Writer& w, const Material::Impl& m, const GraphOptions& o, 
         for (const Material::Impl::Op& op : m.layers[li].ops) {
             if ((cutLater && op.channel != Material::Impl::Height) || (op.channel == Material::Impl::Height && !o.height && !m.readsUnder))
                 continue;   // (a height nobody asked for, unless a layer reads it)
+            if (!o.light && Material::Impl::OfLight(op.channel))
+                continue;
             Value& below = channel[op.channel];
             const uint8_t n = op.channel == Material::Impl::Albedo ? 3 : 1;
             const Value to = w.expression(op.to, lets, &below, under);
@@ -657,6 +659,11 @@ void WriteLook(Writer& w, const Material::Impl& m, const GraphOptions& o) {
         const Value least = w.expression(m.extra.least, {}), most = w.expression(m.extra.most, {});
         w.output(ExtraAmount, w.clamp01(channel[Material::Impl::Extra]));
         w.output(ExtraDepth, w.clamp01(w.quotient(w.binary(OpFSub, channel[Material::Impl::ExtraDepth], least), w.binary(OpFSub, most, least))));
+    }
+    if (o.light) {
+        const Value through = w.clamp01(channel[Material::Impl::Transmission]), haze = w.clamp01(channel[Material::Impl::Haze]);
+        w.output(Scattered, w.binary(OpFMul, through, haze));
+        w.output(Straight, w.binary(OpFMul, through, w.binary(OpFSub, w.number(1), haze)));
     }
     if (m.mask.on)
         w.output(Placement, lets[m.mask.placement]);

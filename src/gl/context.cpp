@@ -1,6 +1,7 @@
 #include "context.hpp"
 #include "gl_bake.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 namespace patina::gl {
@@ -119,6 +120,9 @@ std::string Use(GetProc get) {
         return "no EXT_color_buffer_float";
     g->GetIntegerv(MAX_TEXTURE_SIZE, &g->maxSize);
     g->GetIntegerv(MAX_ARRAY_TEXTURE_LAYERS, &g->maxLayers);
+    int attached = 0;
+    g->GetIntegerv(MAX_DRAW_BUFFERS, &g->maxDrawn), g->GetIntegerv(MAX_COLOR_ATTACHMENTS, &attached);
+    g->maxDrawn = std::min(g->maxDrawn, attached);
     g->GenVertexArrays(1, &g->vertexArray);
     g->thread = detail::ThisThread();
     s_context = std::move(g);

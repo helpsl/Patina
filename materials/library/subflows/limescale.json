@@ -20,6 +20,6 @@
     {"type": "value", "name": "band", "expression": "abs(2 * (rings * 3.5 - floor(rings * 3.5)) - 1)"},
     {"type": "value", "name": "where", "expression": "clamp01($runs * (0.8 * runDeposit + 0.35 * run) + 0.45 * crease + 0.35 * wet * (1 - occlusion) * band * band)"},
     {"type": "value", "name": "crumb", "expression": "noise(place, 1500, 3, 52)"},
-    {"type": "growth", "name": "limescale", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(1.02 - 1.35 * where - 0.25 * (crumb - 0.5)), wet) + 0.6 * contact", "soft": "0.18", "albedo": "mix($stain, $colour, smooth(0.05, 0.5, grown + 0.4 * (crumb - 0.5)))", "roughness": "0.85 + 0.12 * crumb", "metalness": 0, "thickness": "$depth * (0.3 + 0.7 * where) * (0.5 + crumb)", "thickest": "$depth"}
+    {"type": "growth", "name": "limescale", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(1.02 - 1.35 * where - 0.25 * (crumb - 0.5)), wet) + 0.6 * contact", "soft": "0.18", "albedo": "mix($stain, $colour, smooth(0.05, 0.5, grown + 0.4 * (crumb - 0.5)))", "roughness": "0.85 + 0.12 * crumb", "metalness": 0, "thickness": "$depth * (0.3 + 0.7 * where) * (0.5 + crumb)", "thickest": "$depth", "transmission": 0.5, "haze": 0.9}
   ]
 }

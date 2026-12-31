@@ -32,7 +32,7 @@
 extern "C" {
 #endif
 
-#define PATINA_C_API 14u  /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split; 7: bakes at once; 8: WebGL2; 9: stages; 10: the library, films, growths; 11: what baked a part; 12: the pace on the card; 13: heights, a film with runtime detail; 14: textures that repeat */
+#define PATINA_C_API 16u  /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split; 7: bakes at once; 8: WebGL2; 9: stages; 10: the library, films, growths; 11: what baked a part; 12: the pace on the card; 13: heights, a film with runtime detail; 14: textures that repeat; 15: which way they face, images of the host's; 16: the light let through */
 
 /* How a part is baked (PatinaPartDesc.mode). */
 enum PatinaBakeMode {
@@ -118,6 +118,10 @@ enum PatinaImageKind {
                                 * the least to the most (patina_film_look): one image for glTF's iridescenceTexture and
                                 * iridescenceThicknessTexture (KHR_materials_iridescence) */
   PATINA_VARIANT_FILM = 9,
+  PATINA_TRANSMISSION = 10,    /* (C API 16) linear, if the smart block asks for it ("transmission": true): how much of the
+                                * light behind it goes straight on in R, and how much goes on scattered in G; it stops the
+                                * rest. Clean glass is 1, 0. What a layer paints stops it all, unless the material says */
+  PATINA_VARIANT_TRANSMISSION = 11,
   PATINA_GROWTH = 8            /* a growth baked by itself: R when it arrives, G how thick it gets, of the thickest */
 };
 

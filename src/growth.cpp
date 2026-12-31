@@ -21,7 +21,7 @@ const std::vector<Condition>& Conditions() {
     return all;
 }
 
-std::string WithGrowths(const std::string& material, const std::vector<GrowthRequest>& growths, const std::string& conditions, bool alone, GrowthLook* look) {
+std::string WithGrowths(const std::string& material, const std::vector<GrowthRequest>& growths, const std::string& conditions, bool alone, GrowthLook* look, bool transmission) {
     MaterialChain c = MaterialChain::Parse(material);
     const std::string named = c.name.empty() ? "material" : c.name;
     if (!conditions.empty()) {   // (over the material's own)
@@ -52,7 +52,7 @@ std::string WithGrowths(const std::string& material, const std::vector<GrowthReq
     }
     if (alone && !detail::Grows(c))
         throw std::runtime_error(named + ": \"growth\": nothing grows in it");
-    return detail::Expand(c, alone, look).json();
+    return detail::Expand(c, alone, look, transmission).json();
 }
 
 } // namespace patina

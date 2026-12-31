@@ -47,10 +47,10 @@ void main() {
     U1(P.outMask).v[idx] = Linear8(vec4(cLooks[0].mask, 1));
     H4(P.albedo16).v[idx] = PackHalf(cLooks[0].albedo);
     H4(P.rough16).v[idx] = PackHalf(cLooks[0].rough);
-    const uint extra = Linear8(vec4(cLooks[0].extra, 0, 1));
+    const uint extra = Linear8(cLooks[0].extra);
     if (P.extra16 != 0UL) {
         U1(P.outExtra).v[idx] = extra;
-        H4(P.extra16).v[idx] = PackHalf(vec4(cLooks[0].extra, 0, 1));
+        H4(P.extra16).v[idx] = PackHalf(cLooks[0].extra);
     }
     if (P.hasHeight != 0)
         F1(P.height).v[idx] = cLooks[0].height;
@@ -67,10 +67,10 @@ void main() {
         U1(P.outVRough).v[idx] = vr;
         H4(P.vAlbedo16).v[idx] = PackHalf(v.albedo);
         H4(P.vRough16).v[idx] = PackHalf(v.rough);
-        const uint ve = Linear8(vec4(v.extra, 0, 1));
+        const uint ve = Linear8(v.extra);
         if (P.extra16 != 0UL) {
             U1(P.outVExtra).v[idx] = ve;
-            H4(P.vExtra16).v[idx] = PackHalf(vec4(v.extra, 0, 1));
+            H4(P.vExtra16).v[idx] = PackHalf(v.extra);
         }
         if (P.hasHeight != 0)
             F1(P.vHeight).v[idx] = v.height;

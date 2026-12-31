@@ -303,19 +303,32 @@ private:
     }
 
     void readLayer(const json::Value& l, const std::string& unnamed) {
-        const char* channels[] = {"albedo", "roughness", "metalness", "height", arrival ? "arrival" : "film", arrival ? "thickness" : "filmThickness"};
-        const int sizes[] = {3, 1, 1, 1, 1, 1};
+        const char* channels[] = {"albedo", "roughness", "metalness", "height", arrival ? "arrival" : "film", arrival ? "thickness" : "filmThickness", "transmission", "haze"};
+        const int sizes[] = {3, 1, 1, 1, 1, 1, 1, 1};
         Material::Impl::Layer layer;
         if (const json::Value* name = l.get("name"))
             layer.name = name->s;
         const std::string at = where + ": " + (layer.name.empty() ? unnamed : layer.name);
-        OnlyKeys(l, {"name", "description", "albedo", "roughness", "metalness", "height", channels[4], channels[5]}, at);
+        OnlyKeys(l, {"name", "description", "albedo", "roughness", "metalness", "height", channels[4], channels[5], "transmission", "haze"}, at);
         if (!film && !arrival && (l.get("film") || l.get("filmThickness")))
             Fail(at, "a film's channel, but the material has no \"film\" (its index, least and most)");
         for (int c = 0; c < Material::Impl::kChannels; ++c)
             if (const json::Value* v = l.get(channels[c]))
                 layer.ops.push_back(readChannel(*v, static_cast<Material::Impl::Channel>(c), sizes[c], at + "." + channels[c]));
+        if (!l.get("transmission"))
+            stopLight(layer);
         m.layers.push_back(std::move(layer));
+    }
+
+    // What a layer paints lets no light through, unless it says.
+    void stopLight(Material::Impl::Layer& layer) const {
+        const auto albedo = std::find_if(layer.ops.begin(), layer.ops.end(), [](const auto& op) { return op.channel == Material::Impl::Albedo; });
+        if (albedo == layer.ops.end())
+            return;
+        Material::Impl::Op stopped = *albedo;
+        stopped.channel = Material::Impl::Transmission;
+        stopped.to = Expr::Compile("0", names);
+        layer.ops.push_back(std::move(stopped));
     }
 
     Material::Impl::Op readChannel(const json::Value& given, Material::Impl::Channel channel, int size, const std::string& at) {
@@ -403,6 +416,7 @@ private:
             op.blend = true;
             layer.ops.push_back(std::move(op));
         }
+        stopLight(layer);
         mk.layer = static_cast<int>(m.layers.size());
         m.layers.push_back(std::move(layer));
         mk.on = true;

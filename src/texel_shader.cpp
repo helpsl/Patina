@@ -10,7 +10,8 @@ DrawnParts DrawnPartsOf(const Material::Impl& m, const Look& look, const BakeOpt
             .fine = fine,
             .masked = (options.split || options.intrinsic) && m.mask.on,
             .height = m.hasHeight && !(fine && !m.fineDetail.normals),
-            .extra = m.extra.what != Material::Impl::SecondLook::None};
+            .extra = m.extra.what != Material::Impl::SecondLook::None,
+            .light = look.transmission};
 }
 
 TexelShader::TexelShader(const Material::Impl& m, const std::vector<Val>& params, const SurfaceMaps& surface, const DrawnParts& parts)
@@ -66,7 +67,8 @@ TexelLook TexelShader::atPoint(ExprContext& c, const Val* lets) const {
     TexelLook t{};
     c.lets = lets;
     Val channel[Material::Impl::kChannels] = {Val{{0, 0, 0}, 3}, Val{{1, 0, 0}, 1}, Val{{0, 0, 0}, 1},
-                                              Val{{0, 0, 0}, 1}, Val{{0, 0, 0}, 1}, Val{{m_extraLeast, 0, 0}, 1}};
+                                              Val{{0, 0, 0}, 1}, Val{{0, 0, 0}, 1}, Val{{m_extraLeast, 0, 0}, 1},
+                                              Val{{1, 0, 0}, 1}, Val{{0, 0, 0}, 1}};
     Val under[4];
     c.under = under;
     for (size_t li = 0; li < m_material.layers.size(); ++li) {
@@ -75,7 +77,7 @@ TexelLook TexelShader::atPoint(ExprContext& c, const Val* lets) const {
         if (m_material.readsUnder)
             std::copy(channel, channel + 4, under);
         for (const Material::Impl::Op& op : m_material.layers[li].ops) {
-            if (m_onlyHeight[li] && op.channel != Material::Impl::Height)
+            if ((m_onlyHeight[li] && op.channel != Material::Impl::Height) || (!m_parts.light && Material::Impl::OfLight(op.channel)))
                 continue;
             Val& below = channel[op.channel];
             c.below = below;
@@ -103,8 +105,12 @@ TexelLook TexelShader::atPoint(ExprContext& c, const Val* lets) const {
         }
     if (m_parts.fine)
         t.pbr[0] = shared::Clamp01(m_material.fineDetail.amount.eval(c).v[0]);
+    t.extra = {0, 0, 0, 1};
+    if (m_parts.light) {
+        const float through = shared::Clamp01(channel[Material::Impl::Transmission].v[0]), haze = shared::Clamp01(channel[Material::Impl::Haze].v[0]);
+        t.extra[2] = through * haze, t.extra[3] = through * (1 - haze);
+    }
     if (m_parts.extra) {
-        t.extra[3] = 1;
         t.extra[0] = shared::Clamp01(channel[Material::Impl::Extra].v[0]);
         t.extra[1] = shared::Clamp01(shared::Div(channel[Material::Impl::ExtraDepth].v[0] - m_extraLeast, m_extraMost - m_extraLeast));
     }

@@ -192,6 +192,11 @@ inline std::vector<Case> BuiltinCases() {
     out.push_back({kFilmChips, "", ""});
     if (all.find("\"chipped_paint\"") != std::string::npos)
         out.push_back({"titanium_heat", "", ", \"detail\": true"});
+    // The light let through: with nothing else in its image, beside a film, and through a growth.
+    out.push_back({"worn_paint", "", ", \"transmission\": true, \"height\": true"});
+    out.push_back({kFilmChips, "", ", \"transmission\": true"});
+    if (all.find("\"frost\"") != std::string::npos)
+        out.push_back({"used_glass", "", ", \"transmission\": true, \"growths\": [{\"growth\": \"frost\", \"amount\": 0.6}]"});
     // Sub-flows, one in another, and growths where a mask says, two of one kind.
     if (all.find("\"chipped_paint\"") != std::string::npos)
         out.push_back({std::string(kFlows), "", ""});
@@ -206,7 +211,7 @@ struct Heights {
     double at(size_t i) const { return least + values[i] / 65535.0 * (most - least); }
 };
 inline bool Same(const Baked& a, const Baked& b) {
-    for (int kind = PATINA_ALBEDO; kind <= PATINA_VARIANT_FILM; ++kind) {
+    for (int kind = PATINA_ALBEDO; kind <= PATINA_VARIANT_TRANSMISSION; ++kind) {
         const PatinaImage x = a.image(kind), y = b.image(kind);
         if (x.width != y.width || x.height != y.height || !x.rgba != !y.rgba ||
             (x.rgba && !std::equal(x.rgba, x.rgba + size_t(x.width) * x.height * 4, y.rgba)))
@@ -225,7 +230,7 @@ inline bool Same(const Baked& a, const Baked& b) {
 // border: a grain's, a layer's). `oneMask`: how many debug values may differ, which can be lines far finer than a texel;
 // `oneMaskFar`: 1 in 5 of these by more (`one` if not given).
 inline void Compare(const std::string& what, const Baked& cpu, const Baked& other, size_t one, size_t oneMask = 0, size_t oneMaskFar = 0) {
-    for (int kind = PATINA_ALBEDO; kind <= PATINA_VARIANT_FILM; ++kind) {
+    for (int kind = PATINA_ALBEDO; kind <= PATINA_VARIANT_TRANSMISSION; ++kind) {
         const PatinaImage a = cpu.image(kind), b = other.image(kind);
         CHECK(a.width == b.width && a.height == b.height && !a.rgba == !b.rgba);
         if (!a.rgba || !b.rgba || a.width != b.width || a.height != b.height)

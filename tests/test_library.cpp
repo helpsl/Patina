@@ -177,6 +177,44 @@ int main() {
         }
     }
 
+    // The light let through: none through what is painted, all through clean glass; grime stops it, dust and frost scatter it; and
+    // nothing else changes for being asked.
+    {
+        struct Light {
+            double straight = 0, scattered = 0;
+        };
+        const auto lightOf = [](const std::string& material, bool asked = true) {
+            const Baked b = Bake(R"({"texel": 0.003, "transmission": )" + std::string(asked ? "true, " : "false, ") + material + "}", "", PATINA_POSED);
+            CHECK(b.baked);
+            Light mean;
+            const PatinaImage image = b.image(PATINA_TRANSMISSION);
+            CHECK(!image.rgba == !asked);
+            const size_t n = size_t(image.width) * image.height;
+            for (size_t i = 0; image.rgba && i < n; ++i)
+                mean.straight += image.rgba[4 * i] / 255.0 / n, mean.scattered += image.rgba[4 * i + 1] / 255.0 / n;
+            return mean;
+        };
+        const std::string glass = R"("material": "used_glass", "scratches": 0, "wipes": 0, "grease": 0, "grime": 0, "dust": 0)";
+        const auto with = [&](const std::string& effect) { return lightOf(std::string(glass).replace(glass.find("\"" + effect + "\": 0"), effect.size() + 5, "\"" + effect + "\": 1")); };
+        const Light clean = lightOf(glass), grime = with("grime"), dust = with("dust"), scratched = with("scratches"), wiped = with("wipes"), greasy = with("grease");
+        CHECK(clean.straight > 0.99999 && clean.scattered == 0);
+        CHECK(grime.straight < 0.98 && 1 - grime.straight - grime.scattered > 2 * grime.scattered);
+        CHECK(dust.straight < 0.9 && dust.scattered > 0.03);
+        for (const Light& l : {scratched, wiped, greasy})
+            CHECK(l.straight < 0.999 && l.scattered > 1 - l.straight - l.scattered);
+        const Light paint = lightOf(R"("material": "worn_paint")"), film = lightOf(R"("material": "titanium_heat")");
+        CHECK(paint.straight == 0 && paint.scattered == 0 && film.straight == 0);
+        const Light frosted = lightOf(glass + R"(, "growths": [{"growth": "frost", "amount": 1}], "conditions": {"surfaceTemperature": -10})");
+        const Light mossy = lightOf(glass + R"(, "growths": [{"growth": "moss", "amount": 1}], "conditions": {"wetness": 1, "days": 1000})");
+        CHECK(frosted.scattered > 0.2 && frosted.straight < 0.7 && mossy.straight < 1 && mossy.scattered < 0.01);
+        lightOf(glass, false);
+        const Baked asked = Bake(R"({"material": "titanium_heat", "texel": 0.003, "transmission": true})", "", PATINA_SPLIT), not_ = Bake(R"({"material": "titanium_heat", "texel": 0.003})", "", PATINA_SPLIT);
+        for (int kind = PATINA_ALBEDO; kind <= PATINA_VARIANT_FILM; ++kind) {
+            const PatinaImage a = asked.image(kind), b = not_.image(kind);
+            CHECK(a.width == b.width && !a.rgba == !b.rgba && (!a.rgba || std::equal(a.rgba, a.rgba + 4 * size_t(a.width) * a.height, b.rgba)));
+        }
+    }
+
     // A film: in an image of its own, the roughness image's spare channels left white; worn off where hands rest; none elsewhere.
     size_t films = 0;
     for (const std::string& name : builtins) {
