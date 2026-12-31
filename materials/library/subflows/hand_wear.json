@@ -1,12 +1,20 @@
 {
   "name": "hand_wear",
-  "description": "Where hands rest: `rubbed`, polished in the middle, and `grease`, the ring round it.",
+  "description": "Where hands rest: `rubbed`, polished in the middle, and `grease`, the ring round it (`ring` goes on over 1); and what they have worn through, `through`, with its `rim`.",
   "inputs": {
     "amount": {"default": 1, "description": "how much it is handled", "least": 0, "most": 2},
-    "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"}
+    "hand": {"default": "contact * $amount", "description": "where hands rest, instead: any mask"},
+    "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"},
+    "fine": {"default": "fbm(380, 3, 3)", "description": "what breaks up the rim of what is worn through, 0 to 1"},
+    "rimFrom": {"default": 0.5, "description": "how far worn the rim begins", "least": 0, "most": 1},
+    "rimTo": {"default": 0.6, "description": "and is whole", "least": 0, "most": 1},
+    "throughFrom": {"default": 0.6, "description": "how far worn it begins to be through", "least": 0, "most": 1},
+    "throughTo": {"default": 0.8, "description": "and is through", "least": 0, "most": 1}
   },
   "stages": [
-    {"type": "value", "name": "hand", "expression": "contact * $amount"}
+    {"type": "value", "name": "worn", "expression": "hand + (noise - 0.5) * 0.6 + (fine - 0.5) * 0.2"},
+    {"type": "value", "name": "through", "expression": "smooth($throughFrom, $throughTo, worn)"},
+    {"type": "value", "name": "ring", "expression": "smooth(0.05, 0.4, hand) * (1 - smooth(0.55, 0.9, hand)) * (0.5 + noise)"}
   ],
-  "outputs": {"rubbed": "smooth(0.15, 0.7, hand) * (0.6 + 0.4 * noise)", "grease": "clamp01(smooth(0.05, 0.4, hand) * (1 - smooth(0.55, 0.9, hand)) * (0.5 + noise))"}
+  "outputs": {"rubbed": "smooth(0.15, 0.7, hand) * (0.6 + 0.4 * noise)", "grease": "clamp01(ring)", "ring": "ring", "through": "through", "rim": "smooth($rimFrom, $rimTo, worn) * (1 - through)"}
 }

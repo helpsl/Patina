@@ -1,0 +1,18 @@
+{
+  "name": "fibre_bundles",
+  "description": "Bundles of fibres along z, cut across or along: where they are, 0 to 1; and the `cell` of each, as `grains` gives it.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "piece": {"default": 0, "description": "the strip's own number: other bundles"},
+    "size": {"default": 0.0011, "description": "from one to the next, metres", "least": 0.0002, "most": 0.02},
+    "crowd": {"default": 0.55, "description": "how crowded", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "sway", "expression": "0.0006 * vec(noise(vec(0, 0, place.z), 9, 2, 1), noise(vec(0, 0, place.z), 9, 2, 2), 0)"},
+    {"type": "value", "name": "along", "expression": "vec(place.x + sway.x + 0.37 * piece, place.y + sway.y, place.z * 0.0003)"},
+    {"type": "value", "name": "g", "expression": "grains(along, $size, 3, 0.25)"},
+    {"type": "value", "name": "from", "expression": "grainPoint(along, $size, 3, 0.25)"},
+    {"type": "value", "name": "bundles", "expression": "inside((0.16 + 0.22 * $crowd * (0.5 + rand(g.z * 9973, 11))) * $size - sqrt(from.x * from.x + from.y * from.y))"}
+  ],
+  "outputs": {"bundles": "bundles", "cell": "g"}
+}

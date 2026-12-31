@@ -1,0 +1,29 @@
+{
+  "name": "mould_colonies",
+  "description": "Colonies of mould on a damp wall: round furry spots of three sizes, denser and larger where it is wetter, on a stain. It is all there at once; the growth `mould` spreads.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: its own point moved, for another"},
+    "wet": {"default": "smooth(0.4, 0.65, noise(position, 5, 3, 57))", "description": "where it is damp, 0 to 1: any mask"},
+    "blot": {"default": "noise(position, 24, 4, 34)", "description": "small blotches, 0 to 1"},
+    "colour": {"default": [0.055, 0.06, 0.052], "description": "its colour"},
+    "everywhere": {"default": 0.2, "description": "how much of it is out of its patches", "least": 0, "most": 1},
+    "inPatches": {"default": 1, "description": "and how much more is in them", "least": 0, "most": 2},
+    "patchFrom": {"default": 0.32, "description": "where a patch begins: less, more of them", "least": 0, "most": 1},
+    "patchTo": {"default": 0.5, "description": "and is whole", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "furred", "expression": "place + 0.007 * vec(noise(place, 130, 3, 90) - 0.5, noise(place, 130, 3, 91) - 0.5, noise(place, 130, 3, 92) - 0.5)"},
+    {"type": "value", "name": "g1", "expression": "grains(furred, 0.017, 81, 0.9)"},
+    {"type": "value", "name": "col1", "expression": "1 - smooth(0.35, 1, g1.y / (0.017 * 0.72 * (0.12 + 0.88 * rand(g1.z * 9973, 82)) * smooth(0.3, 1, wet) + 0.00001))"},
+    {"type": "value", "name": "g2", "expression": "grains(furred, 0.0085, 83, 0.9)"},
+    {"type": "value", "name": "col2", "expression": "1 - smooth(0.35, 1, g2.y / (0.0085 * 0.72 * (0.12 + 0.88 * rand(g2.z * 9973, 84)) * smooth(0.12, 1, wet) + 0.00001))"},
+    {"type": "value", "name": "g3", "expression": "grains(furred, 0.0045, 85, 0.9)"},
+    {"type": "value", "name": "col3", "expression": "1 - smooth(0.35, 1, g3.y / (0.0045 * 0.72 * (0.12 + 0.88 * rand(g3.z * 9973, 86)) * smooth(0.0, 1, wet) + 0.00001))"},
+    {"type": "value", "name": "fuzz", "expression": "0.55 + 0.9 * (noise(place, 900, 2, 87) - 0.5)"},
+    {"type": "value", "name": "colony", "expression": "clamp01(max(max(col1, 0.85 * col2), 0.7 * col3) * smooth(0.04, 0.25, wet) * ($everywhere + $inPatches * smooth($patchFrom, $patchTo, noise(place, 11, 3, 88))) * fuzz * 1.35)"},
+    {"type": "value", "name": "bloomed", "expression": "smooth(0.15, 0.85, wet) * (0.4 + 0.6 * blot)"},
+    {"type": "layer", "name": "mould stain", "description": "the paint greyed round the colonies", "albedo": {"to": "below * 0.55", "mask": "bloomed * 0.5"}},
+    {"type": "layer", "name": "mould", "albedo": {"to": "$colour", "mask": "colony * 0.85"}, "roughness": {"to": 0.96, "mask": "colony"}, "metalness": {"to": 0, "mask": "colony"}}
+  ],
+  "outputs": {"colony": "colony"}
+}

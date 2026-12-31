@@ -1,0 +1,19 @@
+{
+  "name": "sheets",
+  "description": "Thin crinkled sheets laid down one on another, in beds: what of them is dark, 0 to 1; `at`, how high in them it is, metres; and `weed`, the beds that grew over plants, 0 to 1.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "bed": {"default": 0.013, "description": "how thick a bed is, metres", "least": 0.001, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "z", "expression": "place.z + 0.035 * (noise(vec(place.x, place.y, place.z * 0.25), 6, 2, 1) - 0.5) + 0.008 * (noise(vec(place.x, place.y, place.z * 0.5), 32, 3, 2) - 0.5)"},
+    {"type": "value", "name": "crinkle", "expression": "0.0016 * (noise(vec(place.x, place.y, place.z * 0.6), 170, 3, 3) - 0.5)"},
+    {"type": "value", "name": "bed", "expression": "layers(z, $bed, 0.95, 4)"},
+    {"type": "value", "name": "grown", "expression": "rand(bed.x, 5)"},
+    {"type": "value", "name": "weed", "expression": "smooth(0.5, 0.62, grown) * smooth(0, 0.25, bed.y) * (1 - smooth(0.75, 1, bed.y))"},
+    {"type": "value", "name": "sheet", "expression": "layers(z + crinkle, 0.0021, 0.95, 6)"},
+    {"type": "value", "name": "fine", "expression": "layers(z + crinkle, 0.0007, 0.9, 7)"},
+    {"type": "value", "name": "tone", "expression": "clamp01(0.42 * grown + 0.34 * rand(sheet.x, 8) + 0.14 * rand(fine.x, 9) + 0.32 * (noise(vec(place.x, place.y, z * 3), 22, 3, 10) - 0.5) + 0.25 * weed * noise(vec(place.x, place.y, z), 330, 3, 11))"}
+  ],
+  "outputs": {"tone": "tone", "at": "z", "weed": "weed"}
+}

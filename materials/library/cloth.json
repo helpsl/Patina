@@ -2,11 +2,7 @@
   "name": "cloth",
   "description": "Woven cloth seen from arm's length (book cloth, cotton, canvas, felt, towel): the threads are finer than a texel (but for `weave`: a plain, uneven weave of threads `pitch` metres apart, which wants texels of half that or finer), so a smooth even tone with a faint thread grain along the warp, a few short slubs (thicker runs of thread), broad uneven dye and fading toward the light, old stains and greasy patches, rubbed pale and fuzzy in patches, a grimy band in from the edges, rubbed through to the pale threads at worn edges and corners, grimy in the creases. Pale cloth yellows rather than greys. Felt (slubs 0, nap 1) is matted with combed, swirled tufts and a fuzzy edge; terry (loops 1) is a pile of loops standing close together, each a little its own way, shaded in between.",
   "params": {
-    "colour": [
-      0.3,
-      0.05,
-      0.05
-    ],
+    "colour": [0.3, 0.05, 0.05],
     "roughness": 0.9,
     "slubs": 1,
     "dye": 1,
@@ -19,193 +15,47 @@
     "edgeGrime": 0.3,
     "contact": 1,
     "grease": 0,
-    "thread": [
-      0.62,
-      0.56,
-      0.48
-    ],
-    "dirt": [
-      0.5,
-      0.45,
-      0.38
-    ],
-    "yellowing": [
-      1.0,
-      0.93,
-      0.78
-    ],
+    "thread": [0.62, 0.56, 0.48],
+    "dirt": [0.5, 0.45, 0.38],
+    "yellowing": [1, 0.93, 0.78],
     "stains": 1,
     "weave": 0,
     "pitch": 0.002
   },
-  "generators": [
-    {
-      "type": "blur",
-      "name": "edgeBand",
-      "source": "smooth(0.06, 0.25, convex)",
-      "radius": 0.008
-    },
-    {
-      "type": "facing",
-      "name": "facingUp",
-      "direction": "up"
-    }
-  ],
-  "let": {
-    "lum": "($colour.x + $colour.y + $colour.z) / 3",
-    "pale": "smooth(0.3, 0.65, lum)",
-    "broad": "smooth(0.3, 0.7, fbm(6, 3, 1))",
-    "blotch": "smooth(0.3, 0.7, 0.6 * fbm(20, 3, 3) + 0.4 * fbm(60, 2, 4))",
-    "medium": "fbm(40, 3, 2)",
-    "wX": "1 - abs(normal.x)",
-    "wY": "0.5 * (1 - abs(normal.y))",
-    "wZ": "0.7 * (1 - abs(normal.z))",
-    "h0": "floor(position.x * 3971 + 0.37) + 4096 * rand(floor(position.y * 3971 + 0.37) + 4096 * rand(position.z * 3971 + 0.37, 41), 42)",
-    "h1": "rand(h0 + 0.5, 43)",
-    "h2": "rand(h0 + 0.5, 44)",
-    "speckle": "0.5 * (h1 + h2)",
-    "threadGrain": "smooth(0.3, 0.7, (wX * fbm(330, 1, 5, 0.3, 1, 1) + wY * fbm(330, 1, 6, 1, 0.3, 1) + wZ * fbm(330, 1, 13, 1, 1, 0.3)) / (wX + wY + wZ + 0.01))",
-    "faceX": "smooth(0.49, 0.51, normal.x * normal.x)",
-    "faceY": "smooth(0.49, 0.51, normal.y * normal.y)",
-    "faceZ": "clamp01(1 - faceX - faceY)",
-    "drawn": "position + $pitch * (1.3 * (vec(fbm(35, 2, 71), fbm(35, 2, 72), fbm(35, 2, 73)) - 0.5) + 0.5 * (vec(fbm(170, 2, 74), fbm(170, 2, 75), fbm(170, 2, 76)) - 0.5))",
-    "threads": "0.5 / $pitch",
-    "over": "0.5 * (faceZ * (wave(drawn, threads, threads, 0) + wave(drawn, threads, 0 - threads, 0)) + faceY * (wave(drawn, threads, 0, threads) + wave(drawn, threads, 0, 0 - threads)) + faceX * (wave(drawn, 0, threads, threads) + wave(drawn, 0, threads, 0 - threads)))",
-    "thickX": "fbm(1 / $pitch, 2, 77, 1, 0.05, 0.05)",
-    "thickY": "fbm(1 / $pitch, 2, 78, 0.05, 1, 0.05)",
-    "thickZ": "fbm(1 / $pitch, 2, 79, 0.05, 0.05, 1)",
-    "thick": "0.5 * ((1 - faceX) * thickX + (1 - faceY) * thickY + (1 - faceZ) * thickZ) - 0.5",
-    "woven": "$weave * (over * (0.45 + 0.9 * smooth(0.3, 0.7, fbm(60, 3, 80))) + 1.6 * thick)",
-    "slubPatch": "smooth(0.55, 0.7, fbm(20, 2, 30))",
-    "slubX": "wX * smooth(0.64, 0.78, fbm(260, 2, 7, 0.3, 1, 1))",
-    "slubY": "wY * smooth(0.64, 0.78, fbm(260, 2, 8, 1, 0.3, 1))",
-    "slubZ": "wZ * smooth(0.64, 0.78, fbm(260, 2, 9, 1, 1, 0.3))",
-    "slub": "$slubs * slubPatch * max(slubX, slubY, slubZ)",
-    "thin": "$slubs * (1 - slubPatch) * wX * smooth(0.66, 0.8, fbm(260, 2, 17, 0.3, 1, 1))",
-    "stainField": "0.6 * fbm(12, 3, 23) + 0.28 * fbm(40, 3, 24) + 0.12 * fbm(260, 2, 26)",
-    "stain": "$stains * smooth(0.52, 0.72, stainField) * (0.35 + 1.1 * smooth(0.3, 0.7, 0.6 * fbm(30, 3, 27) + 0.4 * fbm(110, 2, 29)))",
-    "tide": "$stains * smooth(0.525, 0.57, stainField) * (1 - smooth(0.57, 0.65, stainField)) * smooth(0.35, 0.7, fbm(16, 2, 31))",
-    "rag": "fbm(60, 3, 25)",
-    "edgeMask": "smooth(0.08, 0.4, convex)",
-    "band": "smooth(0.04, 0.3, edgeBand)",
-    "corner": "smooth(0.35, 0.75, convex)",
-    "hand": "contact * $contact",
-    "rubbed": "$rub * smooth(0.5, 0.75, 0.6 * fbm(28, 3, 40) + 0.4 * fbm(12, 2, 41)) * smooth(0.3, 0.65, 0.5 * fbm(220, 2, 42, 0.35, 1, 1) + 0.5 * fbm(220, 2, 44, 1, 0.35, 1))",
-    "greasy": "$grease * clamp01(0.7 * smooth(0.52, 0.62, stainField) + 0.6 * smooth(0.2, 0.7, hand))",
-    "faded": "$fade * clamp01(0.75 * broad * smooth(0.35, 0.65, fbm(14, 2, 43)) + 0.35 * smooth(0.2, 0.9, facingUp) + 0.3 * band * smooth(0.4, 0.6, rag) + 0.1 * smooth(0.05, 0.4, broadConvex))",
-    "worn": "$wear * clamp01(smooth(0.6, 1, (0.8 * edgeMask + 0.25 * band) * (3.2 * rag - 1) + 0.3 * corner * smooth(0.5, 0.7, rag)) + 0.5 * smooth(0.3, 0.9, hand))",
-    "dirty": "$grime * (1 - 0.55 * pale) * clamp01((0.5 * smooth(0.02, 0.2, occlusion) + 0.5 * smooth(0.03, 0.25, crease)) * (0.6 + medium) + $edgeGrime * band * (1 - worn) * (0.5 + 1.5 * (rag - 0.35)) + 0.35 * smooth(0.2, 0.8, hand))",
-    "phi": "fbm(18, 1, 50)",
-    "comb": "(0.6 + 0.4 * sin(phi * 60)) * smooth(0.3, 0.75, mix(fbm(420, 2, 52, 0.2, 1, 1), fbm(420, 2, 55, 1, 0.2, 1), smooth(0.4, 0.6, fbm(30, 2, 56))))",
-    "tuftPatch": "smooth(0.56, 0.68, 0.7 * fbm(22, 3, 51) + 0.3 * fbm(120, 2, 53))",
-    "mat": "smooth(0.3, 0.7, 0.5 * fbm(35, 3, 21) + 0.5 * fbm(110, 2, 22))",
-    "feltEdge": "smooth(0.15, 0.5, edgeBand) * smooth(0.3, 0.6, fbm(200, 2, 54))",
-    "fluff, bigFluff": "specks(0.003, 0.5, 28)",
-    "loop": "grains(position, 0.0024, 61, 0.2, 1, 0.6, 0.6, 0)",
-    "loopBehind": "grains(position, 0.0024, 64, 0.2, 1, 0.6, 0.6, 0)",
-    "pile": "clamp01(max(1 - pow(loop.y / 0.0032, 2) - 0.3 * (1 - smooth(0, 0.0003, loop.x)), 0.85 - pow(loopBehind.y / 0.0032, 2) - 0.3 * (1 - smooth(0, 0.0003, loopBehind.x))))",
-    "twist": "rand(loop.z * 9973, 62)",
-    "pilled": "$loops * smooth(0.55, 0.7, fbm(15, 3, 63))"
-  },
-  "layers": [
-    {
-      "name": "cloth",
-      "albedo": "$colour * (1 + $dye * (1 - 0.5 * pale) * (0.4 * (broad - 0.5) + 0.14 * (blotch - 0.5)) + (1 - $nap) * (1 - $loops) * (0.06 * (speckle - 0.5) + 0.12 * (threadGrain - 0.5)) + 0.16 * woven + 0.09 * slub - 0.07 * thin + $nap * (0.14 * (mat - 0.5) + 0.06 * (speckle - 0.5)) + $loops * (0.55 * pile - 0.42 + 0.07 * (twist - 0.5) + 0.12 * (noise(position, 1500, 2, 63) - 0.5)))",
-      "roughness": "$roughness - 0.04 * slub + $loops * 0.04 * pile",
-      "height": "0.00002 * speckle + 0.00003 * threadGrain + 0.00005 * slub + 0.00009 * woven + $nap * (0.00025 * mat + 0.00004 * speckle) + $loops * (0.0011 * pile + 0.0001 * twist + 0.00015 * noise(position, 1500, 2, 63))"
-    },
-    {
-      "name": "pilled",
-      "albedo": {
-        "to": "below * 1.12 + 0.01",
-        "mask": "pilled * 0.6"
-      },
-      "height": {
-        "to": "below * 0.6",
-        "mask": "pilled * 0.5"
-      }
-    },
-    {
-      "name": "felt",
-      "albedo": {
-        "to": "below * 1.7 + 0.04",
-        "mask": "$nap * clamp01(1.5 * tuftPatch * comb + 0.1 * comb + 0.5 * feltEdge + 0.4 * bigFluff)"
-      },
-      "roughness": {
-        "to": 1,
-        "mask": "$nap * clamp01(tuftPatch + feltEdge)"
-      },
-      "height": {
-        "to": "below + 0.0002 * comb",
-        "mask": "$nap * clamp01(tuftPatch + 0.3)"
-      }
-    },
-    {
-      "name": "stains",
-      "albedo": {
-        "to": "below * mix(0.55, 0.8, pale)",
-        "mask": "clamp01(stain * 0.8 + tide * 0.5)"
-      }
-    },
-    {
-      "name": "faded",
-      "albedo": {
-        "to": "mix(below * 1.35 + 0.04, below * $yellowing, pale)",
-        "mask": "faded * 0.7"
-      }
-    },
-    {
-      "name": "rubbed",
-      "albedo": {
-        "to": "mix(below * 1.3 + 0.03, $thread, 0.3)",
-        "mask": "rubbed * 0.8"
-      },
-      "roughness": {
-        "to": 1,
-        "mask": "rubbed"
-      }
-    },
-    {
-      "name": "worn",
-      "albedo": {
-        "to": "mix($colour * 1.5 + 0.06, $thread, 0.6) * (0.85 + 0.3 * speckle)",
-        "mask": "worn * 0.85"
-      },
-      "roughness": {
-        "to": 1,
-        "mask": "worn"
-      },
-      "height": {
-        "to": "below + 0.0001 * speckle",
-        "mask": "worn"
-      }
-    },
-    {
-      "name": "dirt",
-      "albedo": {
-        "to": "below * $dirt",
-        "mask": "clamp01(dirty)"
-      },
-      "roughness": {
-        "to": 0.95,
-        "mask": "clamp01(dirty * 0.5)"
-      }
-    },
-    {
-      "name": "greasy",
-      "albedo": {
-        "to": "below * 0.75",
-        "mask": "greasy * 0.6"
-      },
-      "roughness": {
-        "to": "$roughness - 0.25",
-        "mask": "greasy"
-      }
-    }
-  ],
-  "debug": [
-    "slub",
-    "faded",
-    "dirty"
+  "debug": ["threadGrain_slub", "faded", "dirty"],
+  "stages": [
+    {"type": "value", "name": "lum", "expression": "($colour.x + $colour.y + $colour.z) / 3"},
+    {"type": "value", "name": "pale", "expression": "smooth(0.3, 0.65, lum)"},
+    {"type": "value", "name": "broad", "expression": "smooth(0.3, 0.7, fbm(6, 3, 1))"},
+    {"type": "value", "name": "blotch", "expression": "smooth(0.3, 0.7, 0.6 * fbm(20, 3, 3) + 0.4 * fbm(60, 2, 4))"},
+    {"type": "thread_shading", "name": "threadGrain", "slubs": "$slubs"},
+    {"type": "plain_weave", "name": "woven", "pitch": "$pitch", "amount": "$weave"},
+    {"type": "blur", "name": "edgeBand", "source": "smooth(0.06, 0.25, convex)", "radius": 0.008},
+    {"type": "nap", "name": "comb", "edge": "edgeBand"},
+    {"type": "loop_pile", "name": "pile"},
+    {"type": "layer", "name": "cloth", "albedo": "$colour * (1 + $dye * (1 - 0.5 * pale) * (0.4 * (broad - 0.5) + 0.14 * (blotch - 0.5)) + (1 - $nap) * (1 - $loops) * (0.06 * (threadGrain_speckle - 0.5) + 0.12 * (threadGrain - 0.5)) + 0.16 * woven + 0.09 * threadGrain_slub - 0.07 * threadGrain_thin + $nap * (0.14 * (comb_mat - 0.5) + 0.06 * (threadGrain_speckle - 0.5)) + $loops * (0.55 * pile - 0.42 + 0.07 * (pile_twist - 0.5) + 0.12 * (noise(position, 1500, 2, 63) - 0.5)))", "roughness": "$roughness - 0.04 * threadGrain_slub + $loops * 0.04 * pile", "height": "0.00002 * threadGrain_speckle + 0.00003 * threadGrain + 0.00005 * threadGrain_slub + 0.00009 * woven + $nap * (0.00025 * comb_mat + 0.00004 * threadGrain_speckle) + $loops * (0.0011 * pile + 0.0001 * pile_twist + 0.00015 * noise(position, 1500, 2, 63))"},
+    {"type": "value", "name": "pilled", "expression": "$loops * smooth(0.55, 0.7, fbm(15, 3, 63))"},
+    {"type": "layer", "name": "pilled", "albedo": {"to": "below * 1.12 + 0.01", "mask": "pilled * 0.6"}, "height": {"to": "below * 0.6", "mask": "pilled * 0.5"}},
+    {"type": "value", "name": "fluff, bigFluff", "expression": "specks(0.003, 0.5, 28)"},
+    {"type": "layer", "name": "felt", "albedo": {"to": "below * 1.7 + 0.04", "mask": "$nap * clamp01(1.5 * comb_tufts * comb + 0.1 * comb + 0.5 * comb_rim + 0.4 * bigFluff)"}, "roughness": {"to": 1, "mask": "$nap * clamp01(comb_tufts + comb_rim)"}, "height": {"to": "below + 0.0002 * comb", "mask": "$nap * clamp01(comb_tufts + 0.3)"}},
+    {"type": "old_stains", "name": "stain", "amount": "$stains"},
+    {"type": "layer", "name": "stains", "albedo": {"to": "below * mix(0.55, 0.8, pale)", "mask": "clamp01(stain * 0.8 + stain_tide * 0.5)"}},
+    {"type": "facing", "name": "facingUp", "direction": "up"},
+    {"type": "value", "name": "band", "expression": "smooth(0.04, 0.3, edgeBand)"},
+    {"type": "value", "name": "rag", "expression": "fbm(60, 3, 25)"},
+    {"type": "value", "name": "faded", "expression": "$fade * clamp01(0.75 * broad * smooth(0.35, 0.65, fbm(14, 2, 43)) + 0.35 * smooth(0.2, 0.9, facingUp) + 0.3 * band * smooth(0.4, 0.6, rag) + 0.1 * smooth(0.05, 0.4, broadConvex))"},
+    {"type": "layer", "name": "faded", "albedo": {"to": "mix(below * 1.35 + 0.04, below * $yellowing, pale)", "mask": "faded * 0.7"}},
+    {"type": "value", "name": "rubbed", "expression": "$rub * smooth(0.5, 0.75, 0.6 * fbm(28, 3, 40) + 0.4 * fbm(12, 2, 41)) * smooth(0.3, 0.65, 0.5 * fbm(220, 2, 42, 0.35, 1, 1) + 0.5 * fbm(220, 2, 44, 1, 0.35, 1))"},
+    {"type": "layer", "name": "rubbed", "albedo": {"to": "mix(below * 1.3 + 0.03, $thread, 0.3)", "mask": "rubbed * 0.8"}, "roughness": {"to": 1, "mask": "rubbed"}},
+    {"type": "value", "name": "edgeMask", "expression": "smooth(0.08, 0.4, convex)"},
+    {"type": "value", "name": "corner", "expression": "smooth(0.35, 0.75, convex)"},
+    {"type": "value", "name": "hand", "expression": "contact * $contact"},
+    {"type": "value", "name": "worn", "expression": "$wear * clamp01(smooth(0.6, 1, (0.8 * edgeMask + 0.25 * band) * (3.2 * rag - 1) + 0.3 * corner * smooth(0.5, 0.7, rag)) + 0.5 * smooth(0.3, 0.9, hand))"},
+    {"type": "layer", "name": "worn", "albedo": {"to": "mix($colour * 1.5 + 0.06, $thread, 0.6) * (0.85 + 0.3 * threadGrain_speckle)", "mask": "worn * 0.85"}, "roughness": {"to": 1, "mask": "worn"}, "height": {"to": "below + 0.0001 * threadGrain_speckle", "mask": "worn"}},
+    {"type": "value", "name": "medium", "expression": "fbm(40, 3, 2)"},
+    {"type": "value", "name": "dirty", "expression": "$grime * (1 - 0.55 * pale) * clamp01((0.5 * smooth(0.02, 0.2, occlusion) + 0.5 * smooth(0.03, 0.25, crease)) * (0.6 + medium) + $edgeGrime * band * (1 - worn) * (0.5 + 1.5 * (rag - 0.35)) + 0.35 * smooth(0.2, 0.8, hand))"},
+    {"type": "layer", "name": "dirt", "albedo": {"to": "below * $dirt", "mask": "clamp01(dirty)"}, "roughness": {"to": 0.95, "mask": "clamp01(dirty * 0.5)"}},
+    {"type": "value", "name": "greasy", "expression": "$grease * clamp01(0.7 * smooth(0.52, 0.62, stain_field) + 0.6 * smooth(0.2, 0.7, hand))"},
+    {"type": "layer", "name": "greasy", "albedo": {"to": "below * 0.75", "mask": "greasy * 0.6"}, "roughness": {"to": "$roughness - 0.25", "mask": "greasy"}}
   ]
 }

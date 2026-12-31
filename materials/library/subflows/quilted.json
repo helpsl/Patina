@@ -1,0 +1,19 @@
+{
+  "name": "quilted",
+  "description": "Quilted: how high it puffs between its stitches, 0 to 1; and `tuft`, the stitches.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "pitch": {"default": 0.16, "description": "from one tuft to the next, metres", "least": 0.005, "most": 2}
+  },
+  "stages": [
+    {"type": "value", "name": "a", "expression": "place.x + 0.37 * place.y"},
+    {"type": "value", "name": "b", "expression": "place.z + 0.93 * place.y"},
+    {"type": "value", "name": "p", "expression": "a / $pitch"},
+    {"type": "value", "name": "q", "expression": "b / $pitch"},
+    {"type": "value", "name": "du", "expression": "abs(2 * (p - floor(p)) - 1)"},
+    {"type": "value", "name": "dv", "expression": "abs(2 * (q - floor(q)) - 1)"},
+    {"type": "value", "name": "pillow", "expression": "sqrt(max(0, 1 - du * du)) * sqrt(max(0, 1 - dv * dv))"},
+    {"type": "value", "name": "tuft", "expression": "smooth(0.9, 0.97, min(du, dv))"}
+  ],
+  "outputs": {"pillow": "pillow", "tuft": "tuft"}
+}

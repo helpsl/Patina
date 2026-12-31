@@ -11,6 +11,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace patina::gpu {
 
@@ -606,9 +607,14 @@ Channels WriteLayers(Writer& w, const Material::Impl& m, const GraphOptions& o, 
     Channels channel = {w.constantOf(Val{{0, 0, 0}, 3}, false), w.number(1), w.number(0), w.number(0), w.number(0), w.number(0), w.number(1), w.number(0)};
     if (m.extra.what != Material::Impl::SecondLook::None)
         channel[Material::Impl::ExtraDepth] = w.expression(m.extra.least, {});
+    const Channels nothing = channel;
+    std::vector<Channels> there;   // what each look being painted goes over
+    const auto wanted = [&](int c) { return c == Material::Impl::Height ? o.height || m.readsUnder : o.light || !Material::Impl::OfLight(Material::Impl::Channel(c)); };
     for (size_t li = 0; li < m.layers.size(); ++li) {
         if (o.masked && int(li) == m.mask.layer)
             continue;
+        if (m.layers[li].fresh)
+            there.push_back(std::exchange(channel, nothing));
         bool cutLater = false;
         if (o.detailed)
             for (const Material::Impl::DetailLayer& d : m.detailLayers)
@@ -616,10 +622,8 @@ Channels WriteLayers(Writer& w, const Material::Impl& m, const GraphOptions& o, 
         Value under[4];
         std::copy(channel.begin(), channel.begin() + 4, under);
         for (const Material::Impl::Op& op : m.layers[li].ops) {
-            if ((cutLater && op.channel != Material::Impl::Height) || (op.channel == Material::Impl::Height && !o.height && !m.readsUnder))
+            if ((cutLater && op.channel != Material::Impl::Height) || !wanted(op.channel))
                 continue;   // (a height nobody asked for, unless a layer reads it)
-            if (!o.light && Material::Impl::OfLight(op.channel))
-                continue;
             Value& below = channel[op.channel];
             const uint8_t n = op.channel == Material::Impl::Albedo ? 3 : 1;
             const Value to = w.expression(op.to, lets, &below, under);
@@ -632,6 +636,23 @@ Channels WriteLayers(Writer& w, const Material::Impl& m, const GraphOptions& o, 
                 Value v = to;
                 below = w.mix(v, v, w.number(0), n);
             }
+        }
+        if (m.layers[li].puts) {
+            // (TexelShader::putOver's)
+            const Value much = w.clamp01(w.expression(m.layers[li].over, lets));
+            const Channels& was = there.back();
+            for (int c = 0; c < Material::Impl::kChannels; ++c) {
+                if (!wanted(c))
+                    continue;
+                Value look = channel[c];
+                if (c == Material::Impl::Transmission)
+                    look = w.binary(OpFMul, look, was[c]);
+                if (c == Material::Impl::Haze)
+                    look = w.larger(look, was[c]);
+                channel[c] = c == Material::Impl::Height ? w.binary(OpFAdd, was[c], w.binary(OpFMul, look, much))
+                                                         : w.mix(was[c], look, much, c == Material::Impl::Albedo ? 3 : 1);
+            }
+            there.pop_back();
         }
     }
     return channel;

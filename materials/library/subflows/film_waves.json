@@ -1,0 +1,10 @@
+{
+  "name": "film_waves",
+  "description": "Slow waves in how thick a clear film is, and so in its colours: 0 to 1.",
+  "inputs": {
+    "size": {"default": 0.05, "description": "from one to the next, metres", "least": 0.001, "most": 10},
+    "strength": {"default": 2, "description": "how strong", "least": 0, "most": 6}
+  },
+  "stages": [],
+  "outputs": {"wave": "clamp01(0.5 + $strength * (fbm(1 / max($size, 0.001), 3, 11) - 0.5))"}
+}

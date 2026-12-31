@@ -1,0 +1,15 @@
+{
+  "name": "soft_folds",
+  "description": "Lines where something thin was folded once, and `crack`, where they cracked.",
+  "inputs": {
+    "amount": {"default": 0.6, "description": "how many", "least": 0, "most": 1},
+    "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"}
+  },
+  "stages": [
+    {"type": "value", "name": "slack", "expression": "noise(position, 11, 2, 4) - 0.5"},
+    {"type": "value", "name": "fold", "expression": "$amount * line(0.09 * slack, 0.0006) * smooth(0.45, 0.6, noise(position, 7, 2, 5))"},
+    {"type": "value", "name": "crack", "expression": "fold * smooth(0.5, 0.62, noise)"},
+    {"type": "layer", "name": "old folds", "albedo": {"to": "below * 1.25 + 0.012", "mask": "fold * 0.7"}, "roughness": {"to": 0.72, "mask": "fold"}, "height": {"to": "below - 0.00006", "mask": "fold"}}
+  ],
+  "outputs": {"fold": "fold", "crack": "crack"}
+}

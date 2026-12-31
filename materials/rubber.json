@@ -9,39 +9,15 @@
     "contact": 1,
     "dustColour": [0.22, 0.21, 0.19]
   },
-  "let": {
-    "broad": "fbm(6, 3, 1)",
-    "medium": "fbm(45, 3, 2)",
-    "grain": "fbm(1800, 2, 4)",
-    "edgeMask": "smooth(0.15, 0.5, convex)",
-    "hand": "contact * $contact",
-    "rub": "smooth(0.1, 0.7, hand) * (0.7 + 0.3 * medium)",
-    "scuff": "$edge * edgeMask * smooth(0.45, 0.7, fbm(120, 3, 6)) * (1 - rub)",
-    "dusty": "$dust * clamp01((smooth(0.02, 0.25, occlusion) + 0.8 * smooth(0.04, 0.3, crease)) * (0.4 + medium)) * (1 - rub)"
-  },
-  "layers": [
-    {
-      "name": "rubber",
-      "albedo": "$colour * (1 + 0.15 * (broad - 0.5) + 0.1 * (grain - 0.5))",
-      "roughness": "$roughness * (1 + 0.06 * (grain - 0.5))",
-      "height": "0.00003 * grain"
-    },
-    {
-      "name": "worked",
-      "albedo": {"to": "below * 0.8", "mask": "rub"},
-      "roughness": {"to": 0.5, "mask": "rub"},
-      "height": {"to": "0.000015 * grain", "mask": "rub"}
-    },
-    {
-      "name": "scuffs",
-      "albedo": {"to": "below * 2.2 + 0.01", "mask": "scuff * 0.6"},
-      "roughness": {"to": 0.9, "mask": "scuff"}
-    },
-    {
-      "name": "dust",
-      "albedo": {"to": "$dustColour", "mask": "dusty * 0.5"},
-      "roughness": {"to": 0.95, "mask": "dusty * 0.5"}
-    }
-  ],
-  "debug": ["edgeMask", "dusty", "rub"]
+  "debug": ["edgeMask", "dusty", "rub"],
+  "stages": [
+    {"type": "unevenness", "name": "uneven", "grain": 1800},
+    {"type": "layer", "name": "rubber", "albedo": "$colour * (1 + 0.15 * (uneven_broad - 0.5) + 0.1 * (uneven_grain - 0.5))", "roughness": "$roughness * (1 + 0.06 * (uneven_grain - 0.5))", "height": "0.00003 * uneven_grain"},
+    {"type": "value", "name": "hand", "expression": "contact * $contact"},
+    {"type": "value", "name": "rub", "expression": "smooth(0.1, 0.7, hand) * (0.7 + 0.3 * uneven)"},
+    {"type": "layer", "name": "worked", "albedo": {"to": "below * 0.8", "mask": "rub"}, "roughness": {"to": 0.5, "mask": "rub"}, "height": {"to": "0.000015 * uneven_grain", "mask": "rub"}},
+    {"type": "edges", "name": "edgeMask", "from": 0.15, "to": 0.5, "broad": 0},
+    {"type": "scuffed", "name": "scuff", "amount": "$edge", "edge": "edgeMask", "worked": "rub"},
+    {"type": "shut_in_dust", "name": "dusty", "amount": "$dust", "noise": "uneven", "worked": "rub", "colour": "$dustColour"}
+  ]
 }

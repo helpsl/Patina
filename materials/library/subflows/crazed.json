@@ -1,0 +1,13 @@
+{
+  "name": "crazed",
+  "description": "Fine cracks, in patches and near edges.",
+  "inputs": {
+    "amount": {"default": 0.5, "description": "how many", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "ridge", "expression": "abs(noise(position, 34, 3, 39) - 0.5)"},
+    {"type": "value", "name": "crack", "expression": "$amount * (1 - smooth(0.0015, 0.0065, ridge)) * smooth(0.50, 0.66, 0.6 * noise(position, 9, 2, 40) + 0.55 * smooth(0.03, 0.4, max(convex, broadConvex)))"},
+    {"type": "layer", "name": "cracks", "albedo": {"to": "below * 0.3", "mask": "clamp01(crack * 1.6) * 0.85"}, "height": {"to": "below - 0.0001", "mask": "clamp01(crack)"}}
+  ],
+  "outputs": {"mask": "crack"}
+}

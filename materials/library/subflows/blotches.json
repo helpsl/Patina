@@ -1,0 +1,17 @@
+{
+  "name": "blotches",
+  "description": "Unevenness of an old surface: `mask`, small blotches (4 cm); `slow` (60 cm) and `zone`, the regions where that is high; and `drift` (40 cm). 0 to 1 each.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: its own point moved, for another"},
+    "slowly": {"default": 1.7, "description": "of the slow one: waves in a metre", "least": 0.1, "most": 100},
+    "drifting": {"default": 2.6, "description": "of the drift", "least": 0.1, "most": 100},
+    "blotting": {"default": 24, "description": "of the blotches", "least": 1, "most": 1000}
+  },
+  "stages": [
+    {"type": "value", "name": "slow", "expression": "noise(place, $slowly, 3, 31)"},
+    {"type": "value", "name": "zone", "expression": "smooth(0.50, 0.66, slow)"},
+    {"type": "value", "name": "drift", "expression": "smooth(0.32, 0.68, noise(place, $drifting, 4, 32))"},
+    {"type": "value", "name": "blot", "expression": "noise(place, $blotting, 4, 34)"}
+  ],
+  "outputs": {"blot": "blot", "slow": "slow", "zone": "zone", "drift": "drift"}
+}

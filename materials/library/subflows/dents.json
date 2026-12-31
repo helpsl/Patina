@@ -1,0 +1,12 @@
+{
+  "name": "dents",
+  "description": "Small dents, pressed in one way: a mask, 0 to 1.",
+  "inputs": {
+    "amount": {"default": 1, "description": "how many", "least": 0, "most": 4}
+  },
+  "stages": [
+    {"type": "flecks", "name": "dentSeed", "amount": "0.08 * $amount", "size": [0.0015, 0.005], "smear": 0.6, "direction": [1, 0.45, 0.7]},
+    {"type": "blur", "name": "dent", "source": "dentSeed * smooth(0.4, 0.6, fbm(300, 2, 51))", "radius": 0.0025}
+  ],
+  "outputs": {"mask": "dent"}
+}

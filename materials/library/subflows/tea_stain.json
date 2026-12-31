@@ -1,0 +1,17 @@
+{
+  "name": "tea_stain",
+  "description": "Brown stains on stainless steel, as tea leaves them: spots and drifts, and along welds.",
+  "inputs": {
+    "blot": {"default": "noise(position, 28, 4, 34)", "description": "small blotches, 0 to 1"},
+    "band": {"default": 0, "description": "more of it here: any mask"},
+    "amount": {"default": 0.6, "description": "how much", "least": 0, "most": 1},
+    "drift": {"default": "smooth(0.32, 0.68, noise(position, 5, 4, 32))", "description": "where more of it is, 0 to 1"},
+    "colour": {"default": [0.42, 0.3, 0.17], "description": "its colour"}
+  },
+  "stages": [
+    {"type": "value", "name": "spot, spotBig", "expression": "specks(0.0035, 0.10 + 0.55 * smooth(0.45, 0.7, blot) + 0.5 * band, 41)"},
+    {"type": "value", "name": "tea", "expression": "clamp01($amount * (0.30 * smooth(0.45, 0.72, noise(position, 55, 4, 42)) * drift + 0.75 * band + 0.7 * spot * smooth(0.4, 0.65, blot)))"},
+    {"type": "layer", "name": "tea stain", "description": "iron traces oxidised into a film too thin to scale", "albedo": {"to": "below * 0.35 + $colour * 0.45", "mask": "tea * 0.7"}, "roughness": {"to": 0.6, "mask": "tea * 0.6"}, "metalness": {"to": 0.55, "mask": "tea * 0.6"}}
+  ],
+  "outputs": {"mask": "tea"}
+}

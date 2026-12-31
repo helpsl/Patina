@@ -1,0 +1,14 @@
+{
+  "name": "small_crystals",
+  "description": "Crystals scattered in a fine dark rock: pale laths, and green olivine.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"}
+  },
+  "stages": [
+    {"type": "value", "name": "f", "expression": "grains(place, 0.0045, 11, 1.2, 1, 0.22, 0.12, 0.9)"},
+    {"type": "value", "name": "lathIn", "expression": "1 - smooth(-0.00004, 0.00004, f.y - 0.0019)"},
+    {"type": "value", "name": "o", "expression": "grains(place, 0.012, 12, 1.4, 1, 0.75, 0.65, 0.6)"},
+    {"type": "value", "name": "olivineIn", "expression": "1 - smooth(-0.00005, 0.00005, o.y - 0.0032)"}
+  ],
+  "outputs": {"laths": "lathIn", "olivine": "olivineIn", "lath_cell": "f", "olivine_cell": "o"}
+}

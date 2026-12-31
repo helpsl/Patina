@@ -1,0 +1,11 @@
+{
+  "name": "streaks",
+  "description": "Dirt washed down walls: upright streaks. A mask, 0 to 1.",
+  "inputs": {
+    "amount": {"default": 1, "description": "how much", "least": 0, "most": 2}
+  },
+  "stages": [
+    {"type": "facing", "name": "upright", "description": "1 on a wall, 0 on a floor or a ceiling (and with no placement)", "direction": "up", "side": true}
+  ],
+  "outputs": {"mask": "$amount * smooth(0.55, 0.85, fbm(70, 3, 6, 1, 0.08, 1)) * upright"}
+}

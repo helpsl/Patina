@@ -1,0 +1,14 @@
+{
+  "name": "scuffed",
+  "description": "Edges scuffed pale, where nothing has worked them smooth again.",
+  "inputs": {
+    "amount": {"default": 1, "description": "how much", "least": 0, "most": 2},
+    "edge": {"default": "smooth(0.08, 0.4, convex)", "description": "edges that stick out: any mask"},
+    "worked": {"default": 0, "description": "where it is worked smooth: any mask"}
+  },
+  "stages": [
+    {"type": "value", "name": "scuff", "expression": "$amount * edge * smooth(0.45, 0.7, fbm(120, 3, 6)) * (1 - worked)"},
+    {"type": "layer", "name": "scuffs", "albedo": {"to": "below * 2.2 + 0.01", "mask": "scuff * 0.6"}, "roughness": {"to": 0.9, "mask": "scuff"}}
+  ],
+  "outputs": {"mask": "scuff"}
+}

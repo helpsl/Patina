@@ -89,6 +89,8 @@ void Fields(V& v, stage::Value& s) {
 }
 template <class V>
 void Fields(V& v, stage::Layer& s) {
+    v.toggle("fresh", s.fresh, "what follows is a look of its own, painted on nothing, up to a layer with an \"over\"");
+    v.expression("over", s.over, "where that look then goes over what was there, 0 to 1");
     v.channel("albedo", s.albedo, "its colour, linear");
     v.channel("roughness", s.roughness, "0 to 1");
     v.channel("metalness", s.metalness, "0 to 1");
@@ -551,9 +553,9 @@ Value Head(const MaterialChain& c) {
     }
     if (!c.conditions.empty())
         out.set("conditions", json::parse(c.conditions));
-    if (!c.subflows.empty()) {
-        Value& flows = out.set("subflows", Value::object());
-        for (const auto& [name, text] : c.subflows)
+    if (!c.library.empty()) {
+        Value& flows = out.set("library", Value::object());
+        for (const auto& [name, text] : c.library)
             flows.set(name, json::parse(text));
     }
     if (!c.more.empty()) {
@@ -612,7 +614,7 @@ MaterialChain ChainOf(const Value& root) {
             c.samples = static_cast<int>(v.n);
         } else if (key == "stock" || key == "images" || key == "detail" || key == "fineDetail" || key == "film" || key == "arrival")
             more.set(key, v);
-        else if (chained && (key == "conditions" || key == "subflows")) {
+        else if (chained && (key == "conditions" || key == "library")) {
             if (v.type != Value::Object)
                 Fail(where + ": " + key, "an object expected");
             if (key == "conditions")
@@ -620,8 +622,8 @@ MaterialChain ChainOf(const Value& root) {
             else
                 for (const auto& [name, d] : v.o) {
                     if (KindOf(name))
-                        Fail(where + ": subflows." + name, "a stage is called that");
-                    c.subflows.push_back({name, json::write(d)});
+                        Fail(where + ": library." + name, "a stage is called that");
+                    c.library.push_back({name, json::write(d)});
                 }
         } else if (key != "generators" && key != "let" && key != "layers" && key != "mask")
             Fail(where, "unknown key \"" + key + "\"");

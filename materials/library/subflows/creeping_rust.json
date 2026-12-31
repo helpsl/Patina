@@ -1,0 +1,16 @@
+{
+  "name": "creeping_rust",
+  "description": "Rust that creeps under the paint from its chips: a stain round them, before it breaks out.",
+  "inputs": {
+    "amount": {"default": 0.6, "description": "how far", "least": 0, "most": 1},
+    "chipped": {"default": "smooth(0.08, 0.4, convex)", "description": "how near to chipped it is, 0 to 1"},
+    "zone": {"default": 0, "description": "whole regions that are worse, 0 to 1: any mask"},
+    "wet": {"default": "smooth(0.4, 0.65, noise(position, 5, 3, 57))", "description": "where it is damp, 0 to 1: any mask"},
+    "colour": {"default": [0.21, 0.075, 0.026], "description": "its colour"}
+  },
+  "stages": [
+    {"type": "value", "name": "under", "expression": "clamp01($amount * smooth(0.40, 0.66, chipped) * (0.35 + 0.65 * zone + 0.6 * wet))"},
+    {"type": "layer", "name": "under the paint", "description": "rust or salts creeping out from under a chip's edge", "albedo": {"to": "mix(below, $colour, 0.55)", "mask": "under * 0.55"}}
+  ],
+  "outputs": {"mask": "under"}
+}

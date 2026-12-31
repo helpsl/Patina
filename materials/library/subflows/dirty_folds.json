@@ -1,0 +1,13 @@
+{
+  "name": "dirty_folds",
+  "description": "Dirt in its folds.",
+  "inputs": {
+    "amount": {"default": 0.8, "description": "how much", "least": 0, "most": 1},
+    "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"}
+  },
+  "stages": [
+    {"type": "value", "name": "foldDirt", "expression": "clamp01($amount * (smooth(0.03, 0.25, occlusion + 0.8 * crease) + 0.45 * smooth(0.5, 0.75, noise(position, 9, 4, 47))) * (0.45 + 1.0 * noise))"},
+    {"type": "layer", "name": "dirt in the folds", "albedo": {"to": "below * 0.45 + vec(0.030, 0.029, 0.027)", "mask": "foldDirt * 0.75"}}
+  ],
+  "outputs": {"mask": "foldDirt"}
+}

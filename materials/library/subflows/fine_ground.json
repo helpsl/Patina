@@ -1,0 +1,12 @@
+{
+  "name": "fine_ground",
+  "description": "A ground of the finest grains: its shade, about 1, and a grain's `cell`, as `grains` gives it.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"}
+  },
+  "stages": [
+    {"type": "value", "name": "speck", "expression": "grains(place, 0.00045, 16, 0.5)"},
+    {"type": "value", "name": "gTone", "expression": "0.72 + 0.4 * rand(speck.z * 9973, 17) + 0.4 * (noise(place, 28, 3, 18) - 0.5) + 1.6 * smooth(0.93, 0.96, rand(speck.z * 9973, 19))"}
+  ],
+  "outputs": {"tone": "gTone", "cell": "speck"}
+}

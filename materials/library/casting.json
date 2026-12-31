@@ -1,8 +1,6 @@
 {
   "name": "casting",
   "description": "A casting: metal poured into a sand mould and set from the wall inward. The skin is the sand's own print, grain by grain, with a scab or a sand hole here and there, darker and finer than the metal under it; under the skin the crystals are coarser and the last gas and shrinkage left pores, more the deeper it goes. iron: the skin's colour (colour is only what it looks like from far off). The mould parts at the stock's zero across its axis: a fettled seam runs round there (parting 1). machined 1: the skin cut away, the grains and pores in a ground face. die 1: a steel die in place of sand: smooth, with the metal's flow lines. coat 1: painted over primer; the paint half fills the sand's print, chips at the edges and knocks down to the primer and the iron. The defaults are grey iron.",
-  "stock": {"description": "the mould: metres from its parting"},
-  "samples": 1,
   "params": {
     "colour": [0.13, 0.125, 0.12],
     "iron": [0.13, 0.125, 0.12],
@@ -24,72 +22,23 @@
     "chips": 1,
     "grime": 1
   },
-  "let": {
-    "broken": "$broke * smooth(0.03, 0.12, crease)",
-    "knock": "noise(stock, 75, 3, 1)",
-    "worn": "$edge * smooth(0.2, 0.85, convex) + 0.6 * contact * $contact",
-    "bare": "$chips * smooth(0.535, 0.555, 0.45 * worn + 0.45 * knock + 0.25 * noise(stock, 420, 3, 15))",
-    "ring": "$chips * smooth(0.505, 0.525, 0.45 * worn + 0.45 * knock + 0.25 * noise(stock, 420, 3, 15))",
-
-    "g": "grains(stock, $sand, 2, 0.9)",
-    "print": "0.65 * (1 - smooth(0.1 * $sand, 0.75 * $sand, g.y)) + 0.35 * noise(stock, 1500, 2, 14)",
-    "swell": "noise(stock, 130, 3, 3)",
-    "scab": "smooth(0.66, 0.72, noise(stock, 48, 2, 4)) * smooth(0.4, 0.6, noise(stock, 380, 2, 5))",
-    "h": "grains(stock, 0.011, 6, 1.1)",
-    "sandHole": "$pores * (1 - smooth(0.0004, 0.0009, h.y))",
-    "ridge": "$parting * (1 - smooth(0.0006, 0.0016, abs(stock.z + 0.0006 * (noise(stock, 60, 2, 7) - 0.5)))) * (1 - smooth(0.8, 0.95, abs(stockNormal.z)))",
-    "flow": "noise(vec(stock.x * 0.2, stock.y, stock.z) + 0.01 * (noise(stock, 40, 2, 17) - 0.5), 210, 3, 16)",
-    "sandy": "$rough * (1 - $die)",
-    "skin": "sandy * (0.00034 * (print - 0.5) + 0.0007 * (swell - 0.5) + 0.0003 * scab) + $die * 0.00012 * (flow - 0.5) - 0.0006 * sandHole * (1 - $die) + (0.00035 - 0.0002 * $die) * ridge",
-
-    "c": "grains(stock, $grain, 8, 0.8, 1, 0.55, 0.5, 0.2)",
-    "crystal": "rand(c.z * 9973, 9)",
-    "m": "grains(stock, 0.0035, 10, 1.2)",
-    "loose": "smooth(0.45, 0.7, noise(stock, 26, 2, 11))",
-    "pit": "$pores * (1 - smooth(0.0001, 0.0004, m.y - 0.0005 * loose))",
-    "ground": "noise(vec(stock.x * 0.04, stock.y, stock.z), 1500, 2, 12)",
-
-    "core": "clamp01(max($machined, max((1 - $coat) * smooth(0.55, 0.8, worn * 0.7 + 0.5 * knock), $coat * bare * smooth(0.66, 0.72, 0.45 * worn + 0.45 * knock + 0.25 * noise(stock, 420, 3, 15)))) + broken)",
-    "crease2": "clamp01(1.6 * occlusion - 0.15) * smooth(0.35, 0.65, noise(stock, 40, 3, 13))"
-  },
-  "layers": [
-    {
-      "name": "the metal",
-      "albedo": "$metal * (0.88 + 0.2 * crystal + 0.1 * (ground - 0.5))",
-      "roughness": "mix($roughness - 0.08 + 0.1 * crystal, 0.75, broken)",
-      "metalness": 1,
-      "height": "-0.0002 * pit + broken * 0.0006 * c.x / $grain"
-    },
-    {
-      "name": "pores",
-      "albedo": {"to": "below * 0.25", "mask": "pit"},
-      "roughness": {"to": 0.8, "mask": "pit"}
-    },
-    {
-      "name": "the cast skin",
-      "albedo": {"to": "$iron * mix(0.78 + 0.4 * print + 0.5 * (swell - 0.5), 0.9 + 0.2 * flow, $die) * (1 - 0.5 * sandHole) * (1 + 0.5 * ridge)", "mask": "1 - core"},
-      "roughness": {"to": "mix(0.72 - 0.12 * print, 0.5 + 0.1 * flow, $die) - 0.15 * ridge", "mask": "1 - core"},
-      "metalness": {"to": 0.25, "mask": "1 - core"},
-      "height": {"to": "skin", "mask": "1 - core"}
-    },
-    {
-      "name": "primer",
-      "albedo": {"to": "$primer * (0.85 + 0.3 * swell)", "mask": "$coat * (1 - bare)"},
-      "roughness": {"to": 0.75, "mask": "$coat * (1 - bare)"},
-      "metalness": {"to": 0, "mask": "$coat * (1 - bare)"},
-      "height": {"to": "0.9 * skin + 0.00005", "mask": "$coat * (1 - bare)"}
-    },
-    {
-      "name": "paint",
-      "albedo": {"to": "$paint * (0.93 + mix(0.08 * swell + 0.08 * print, 0.12, $die))", "mask": "$coat * (1 - ring)"},
-      "roughness": {"to": "$roughness + sandy * (0.12 * (swell - 0.5) + 0.12 * (0.5 - print)) - 0.1 * contact * $contact", "mask": "$coat * (1 - ring)"},
-      "height": {"to": "0.8 * skin + 0.00017", "mask": "$coat * (1 - ring)"}
-    },
-    {
-      "name": "grime in the corners",
-      "albedo": {"to": "below * 0.5 + 0.006", "mask": "$grime * 0.6 * crease2"},
-      "roughness": {"to": "max(below, 0.7)", "mask": "$grime * 0.6 * crease2"}
-    }
-  ],
-  "debug": ["core", "bare", "print"]
+  "stock": {"description": "the mould: metres from its parting"},
+  "debug": ["core", "bare", "skin_print"],
+  "stages": [
+    {"type": "cast_grains", "name": "crystal", "place": "stock", "grain": "$grain", "pores": "$pores"},
+    {"type": "value", "name": "broken", "expression": "$broke * smooth(0.03, 0.12, crease)"},
+    {"type": "layer", "name": "the metal", "albedo": "$metal * (0.88 + 0.2 * crystal + 0.1 * (crystal_ground - 0.5))", "roughness": "mix($roughness - 0.08 + 0.1 * crystal, 0.75, broken)", "metalness": 1, "height": "-0.0002 * crystal_pit + broken * 0.0006 * crystal_cell.x / $grain"},
+    {"type": "layer", "name": "pores", "albedo": {"to": "below * 0.25", "mask": "crystal_pit"}, "roughness": {"to": 0.8, "mask": "crystal_pit"}},
+    {"type": "sand_cast", "name": "skin", "place": "stock", "sand": "$sand", "pores": "$pores", "parting": "$parting", "facing": "stockNormal", "rough": "$rough", "die": "$die"},
+    {"type": "value", "name": "worn", "expression": "$edge * smooth(0.2, 0.85, convex) + 0.6 * contact * $contact"},
+    {"type": "value", "name": "knock", "expression": "noise(stock, 75, 3, 1)"},
+    {"type": "value", "name": "bare", "expression": "$chips * smooth(0.535, 0.555, 0.45 * worn + 0.45 * knock + 0.25 * noise(stock, 420, 3, 15))"},
+    {"type": "value", "name": "core", "expression": "clamp01(max($machined, max((1 - $coat) * smooth(0.55, 0.8, worn * 0.7 + 0.5 * knock), $coat * bare * smooth(0.66, 0.72, 0.45 * worn + 0.45 * knock + 0.25 * noise(stock, 420, 3, 15)))) + broken)"},
+    {"type": "layer", "name": "the cast skin", "albedo": {"to": "$iron * mix(0.78 + 0.4 * skin_print + 0.5 * (skin_swell - 0.5), 0.9 + 0.2 * skin_flow, $die) * (1 - 0.5 * skin_hole) * (1 + 0.5 * skin_ridge)", "mask": "1 - core"}, "roughness": {"to": "mix(0.72 - 0.12 * skin_print, 0.5 + 0.1 * skin_flow, $die) - 0.15 * skin_ridge", "mask": "1 - core"}, "metalness": {"to": 0.25, "mask": "1 - core"}, "height": {"to": "skin", "mask": "1 - core"}},
+    {"type": "layer", "name": "primer", "albedo": {"to": "$primer * (0.85 + 0.3 * skin_swell)", "mask": "$coat * (1 - bare)"}, "roughness": {"to": 0.75, "mask": "$coat * (1 - bare)"}, "metalness": {"to": 0, "mask": "$coat * (1 - bare)"}, "height": {"to": "0.9 * skin + 0.00005", "mask": "$coat * (1 - bare)"}},
+    {"type": "value", "name": "ring", "expression": "$chips * smooth(0.505, 0.525, 0.45 * worn + 0.45 * knock + 0.25 * noise(stock, 420, 3, 15))"},
+    {"type": "layer", "name": "paint", "albedo": {"to": "$paint * (0.93 + mix(0.08 * skin_swell + 0.08 * skin_print, 0.12, $die))", "mask": "$coat * (1 - ring)"}, "roughness": {"to": "$roughness + skin_sandy * (0.12 * (skin_swell - 0.5) + 0.12 * (0.5 - skin_print)) - 0.1 * contact * $contact", "mask": "$coat * (1 - ring)"}, "height": {"to": "0.8 * skin + 0.00017", "mask": "$coat * (1 - ring)"}},
+    {"type": "value", "name": "crease2", "expression": "clamp01(1.6 * occlusion - 0.15) * smooth(0.35, 0.65, noise(stock, 40, 3, 13))"},
+    {"type": "layer", "name": "grime in the corners", "albedo": {"to": "below * 0.5 + 0.006", "mask": "$grime * 0.6 * crease2"}, "roughness": {"to": "max(below, 0.7)", "mask": "$grime * 0.6 * crease2"}}
+  ]
 }

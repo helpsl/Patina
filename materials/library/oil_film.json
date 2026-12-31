@@ -14,14 +14,10 @@
     "contact": 1
   },
   "film": {"index": "$index", "least": "$thinnest", "most": "$thickest"},
-  "let": {
-    "drift": "fbm(1 / max($swirl, 0.001), 3, 18)",
-    "swirls": "fbm(1.6 / max($swirl, 0.001), 4, 19, 1, 0.45, 1)",
-    "where": "1 - $patchy * smooth(0.52, 0.6, fbm(0.7 / max($swirl, 0.001), 3, 20))",
-    "touched": "clamp01(contact * $contact)"
-  },
-  "layers": [
-    {"name": "wet", "albedo": "$colour", "roughness": "$roughness", "metalness": 0, "film": "$amount * where * (1 - touched)", "filmThickness": "mix($thinnest, $thickest, clamp01(0.35 * drift + 0.85 * swirls - 0.1 + 0.6 * $pool * crease))"},
-    {"name": "touched", "roughness": {"to": 0.4, "mask": "touched"}}
+  "stages": [
+    {"type": "swirls", "name": "swirls", "size": "$swirl", "patchy": "$patchy"},
+    {"type": "value", "name": "touched", "expression": "clamp01(contact * $contact)"},
+    {"type": "layer", "name": "wet", "albedo": "$colour", "roughness": "$roughness", "metalness": 0, "film": "$amount * swirls_where * (1 - touched)", "filmThickness": "mix($thinnest, $thickest, clamp01(0.35 * swirls_drift + 0.85 * swirls - 0.1 + 0.6 * $pool * crease))"},
+    {"type": "layer", "name": "touched", "roughness": {"to": 0.4, "mask": "touched"}}
   ]
 }

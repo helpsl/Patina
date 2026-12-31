@@ -1,0 +1,24 @@
+{
+  "name": "large_crystals",
+  "description": "Large crystals, small ones and dark needles, scattered in a ground that set at once. Where the large are, with their `tone` and `pale`, a tint of their own; `small` and `smallTone`; `dark`; and the `cell` of a large one and of a dark one, `darkCell`, as `grains` gives them.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "size": {"default": 0.0052, "description": "of a large crystal, metres", "least": 0.0003, "most": 0.1},
+    "crowd": {"default": 1, "description": "how crowded they are", "least": 0, "most": 2}
+  },
+  "stages": [
+    {"type": "value", "name": "p", "expression": "place + (vec(noise(place, 420, 2, 1), noise(place, 420, 2, 2), noise(place, 420, 2, 3)) - 0.5) * 0.0005"},
+    {"type": "value", "name": "knot", "expression": "noise(place, 55, 2, 4)"},
+    {"type": "value", "name": "f", "expression": "grains(p, 1.5 * $size, 5, 1, 1, 0.6, 0.42, 0.95)"},
+    {"type": "value", "name": "fIn", "expression": "1 - smooth(-0.00004, 0.00004, f.y - $size * $crowd * (0.3 + 1.1 * rand(f.z * 9973, 6) * (0.45 + knot)))"},
+    {"type": "value", "name": "s", "expression": "grains(p, 0.5 * $size, 7, 1, 1, 0.55, 0.4, 0.95)"},
+    {"type": "value", "name": "sIn", "expression": "(1 - smooth(-0.00004, 0.00004, s.y - 0.29 * $size * $crowd * (0.65 + 0.9 * rand(s.z * 9973, 8)))) * smooth(0.1, 0.12, rand(s.z * 9973, 9))"},
+    {"type": "value", "name": "h", "expression": "grains(p, 1.1 * $size, 10, 1, 1, 0.35, 0.3, 0.95)"},
+    {"type": "value", "name": "hIn", "expression": "1 - smooth(-0.00004, 0.00004, h.y - 0.27 * $size * rand(h.z * 9973, 11))"},
+    {"type": "value", "name": "rings", "expression": "0.5 + 0.5 * sin(f.y * 11000 + 6 * f.z)"},
+    {"type": "value", "name": "fTone", "expression": "0.72 + 0.4 * rand(f.z * 9973, 12) + 0.1 * (rings - 0.5) + 0.35 * (noise(p, 800, 3, 13) - 0.5)"},
+    {"type": "value", "name": "sTone", "expression": "0.6 + 0.55 * rand(s.z * 9973, 14)"},
+    {"type": "value", "name": "pale", "expression": "mix(vec(1, 1, 1), vec(1.12, 1.42, 1.5), rand(f.z * 9973, 15) * 0.7)"}
+  ],
+  "outputs": {"large": "fIn", "tone": "fTone", "pale": "pale", "small": "sIn", "smallTone": "sTone", "dark": "hIn", "cell": "f", "darkCell": "h"}
+}

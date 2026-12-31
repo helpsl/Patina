@@ -1,0 +1,17 @@
+{
+  "name": "bent_valves",
+  "description": "Larger pieces of broken shells, bent.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "shelly": {"default": 0.5, "description": "how many of them a bed has, 0 to 1"},
+    "amount": {"default": 1, "description": "how many", "least": 0, "most": 1},
+    "shell": {"default": [0.74, 0.7, 0.61], "description": "a shell's colour"},
+    "spar": {"default": [0.4, 0.34, 0.265], "description": "the clear calcite's that fills them"},
+    "roughness": {"default": 0.46, "description": "of the stone round them", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "b", "expression": "grains(vec(place.x, place.y, place.z * 1.4) + (vec(noise(place, 75, 2, 51), noise(place, 75, 2, 52), noise(place, 75, 2, 53)) - 0.5) * 0.011, 0.0105, 54, 0.9, 1, 0.5, 0.085, 0.3)"},
+    {"type": "value", "name": "broke", "expression": "(1 - smooth(-0.00004, 0.00004, b.y - 0.0125 * (0.45 + 0.8 * shelly))) * smooth(0.08, 0.12, rand(b.z * 9973, 55)) * $amount"},
+    {"type": "layer", "name": "larger broken valves, bent", "albedo": {"to": "mix($shell * 1.05, $spar * 0.85, floor(rand(b.z * 9973, 56) + 0.35)) * (0.9 + 0.2 * noise(place, 600, 2, 57))", "mask": "broke * 0.9"}, "roughness": {"to": "$roughness - 0.12", "mask": "broke"}}
+  ]
+}

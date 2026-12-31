@@ -1,0 +1,24 @@
+{
+  "name": "picked_up_dirt",
+  "description": "What sticky tape has picked up: spots, grit, dust, smears and fingerprints; more beside its wrinkles, not on their tops.",
+  "inputs": {
+    "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"},
+    "broad": {"default": "fbm(6, 3, 1)", "description": "broad unevenness, 0 to 1"},
+    "fine": {"default": "fbm(380, 3, 3)", "description": "and more finely"},
+    "amount": {"default": 1.3, "description": "how much", "least": 0, "most": 3},
+    "foot": {"default": 0, "description": "where dirt stays: any mask"},
+    "rib": {"default": 0, "description": "the ribs, 0 to 1"},
+    "crest": {"default": 0, "description": "where it is rubbed off: any mask"},
+    "colour": {"default": [0.07, 0.06, 0.045], "description": "its colour"}
+  },
+  "stages": [
+    {"type": "value", "name": "spot, bigSpot", "expression": "specks(0.005, 0.12, 10)"},
+    {"type": "value", "name": "grit, bigGrit", "expression": "specks(0.0022, 0.3, 13)"},
+    {"type": "value", "name": "dust, bigDust", "expression": "specks(0.0011, 0.12, 23)"},
+    {"type": "value", "name": "smear", "expression": "0.6 * smooth(0.52, 0.8, 0.65 * fbm(45, 3, 24, 0.3, 1, 1) + 0.35 * noise) + 0.6 * smooth(0.52, 0.8, 0.65 * fbm(45, 3, 30, 1, 1, 0.3) + 0.35 * noise)"},
+    {"type": "value", "name": "finger", "expression": "smooth(0.6, 0.8, fbm(80, 3, 32)) * smooth(0.45, 0.6, broad) * (0.6 + 0.8 * fine)"},
+    {"type": "value", "name": "dirty", "expression": "$amount * clamp01((0.4 * foot * smooth(0.4, 0.62, fbm(90, 2, 34)) + 0.45 * smear + 0.5 * finger + 0.5 * max(spot * 0.4, bigSpot) + 0.6 * max(grit * 0.5, bigGrit) + 0.5 * dust) * (0.85 + 0.3 * (1 - rib)) * (1 - 0.7 * crest))"},
+    {"type": "layer", "name": "dirt", "albedo": {"to": "$colour", "mask": "clamp01(dirty * 0.6)"}, "roughness": {"to": 0.8, "mask": "clamp01(dirty * 0.6)"}, "metalness": {"to": 0, "mask": "clamp01(dirty)"}}
+  ],
+  "outputs": {"mask": "dirty"}
+}

@@ -70,11 +70,11 @@ int main() {
             return e.from == from && e.output == output && e.to == to && e.input == input;
         });
     };
-    CHECK(linked("surface", "contact", "scratch", "density"));
-    CHECK(linked("scratch", "scratch", "sc", "expression"));
-    CHECK(linked("speck, bigSpeck", "bigSpeck", "chipMetal", "expression"));
-    CHECK(linked("chipMetal", "chipMetal", "metal", "albedo.mask"));
-    CHECK(linked("primer", "look", "metal", "below"));
+    CHECK(linked("surface", "contact", "scratched", "where"));
+    CHECK(linked("scratched", "scratched", "chips", "scratches"));
+    CHECK(linked("speck, bigSpeck", "bigSpeck", "chips", "metalToo"));
+    CHECK(linked("handled", "handled_ring", "grease", "albedo.mask"));
+    CHECK(linked("scratched", "look", "chips", "below"));
     CHECK(linked("dust", "look", "material", "look"));
     CHECK(linked("edgeMask", "edgeMask", "material", "debug"));
     char* json = patina_material_graph("worn_paint", nullptr, nullptr, 0);

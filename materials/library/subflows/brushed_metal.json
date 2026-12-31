@@ -1,0 +1,16 @@
+{
+  "name": "brushed_metal",
+  "description": "Bare metal brushed along x: fine lines in its colour, roughness and height.",
+  "inputs": {
+    "metal": {"default": [0.91, 0.92, 0.92], "description": "its colour: what it reflects"},
+    "amount": {"default": 1, "description": "how deep the brushing is: 0, none", "least": 0, "most": 2},
+    "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"},
+    "roughness": {"default": 0.3, "description": "its roughness", "least": 0, "most": 1},
+    "fine": {"default": "fbm(380, 3, 3)", "description": "and more finely"}
+  },
+  "stages": [
+    {"type": "value", "name": "brush", "expression": "fbm(900, 2, 21, 0.02, 1, 1)"},
+    {"type": "layer", "name": "metal", "albedo": "$metal * (0.97 + 0.04 * (brush - 0.5) * $amount + 0.02 * (noise - 0.5))", "roughness": "$roughness * (1 + 0.5 * (brush - 0.5) * $amount + 0.1 * (fine - 0.5))", "metalness": 1, "height": "0.000004 * brush * $amount"}
+  ],
+  "outputs": {"lines": "brush"}
+}

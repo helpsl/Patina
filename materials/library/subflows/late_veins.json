@@ -1,0 +1,18 @@
+{
+  "name": "late_veins",
+  "description": "Late veins cut across it, of coarse grains.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "amount": {"default": 1, "description": "how strong", "least": 0, "most": 1},
+    "feldspar": {"default": [0.44, 0.4, 0.355], "description": "its colour"},
+    "quartz": {"default": [0.27, 0.265, 0.255], "description": "its colour"},
+    "roughness": {"default": 0.11, "description": "of the stone", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "v", "expression": "layers(dot(place, vec(0.72, 0.6, 0.35)) + 0.12 * (noise(place, 3.5, 3, 22) - 0.5), 0.42, 0.9, 25)"},
+    {"type": "value", "name": "vein", "expression": "$amount * smooth(-0.0005, 0.0005, 0.0065 * smooth(0.42, 0.65, noise(place, 4, 3, 26)) - min(v.y, 1 - v.y) * v.z - 0.001)"},
+    {"type": "value", "name": "coarse", "expression": "grains(place, 0.0065, 27, 0.6, 1, 0.7, 0.6, 0.8)"},
+    {"type": "layer", "name": "late veins", "albedo": {"to": "mix($feldspar * 1.08, $quartz, smooth(0.6, 0.62, rand(coarse.z * 9973, 34))) * (0.82 + 0.3 * rand(coarse.z * 9973, 35))", "mask": "vein"}, "roughness": {"to": "$roughness", "mask": "vein"}}
+  ],
+  "outputs": {"vein": "vein"}
+}

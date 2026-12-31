@@ -1,0 +1,25 @@
+{
+  "name": "windings",
+  "description": "Tape wound round a bar, each turn over the one before: `shade`, one for each turn, `lip`, its hidden edge, and `edge`, the one on top.",
+  "inputs": {
+    "pitch": {"default": 0.027, "description": "from one turn to the next, metres", "least": 0.002, "most": 0.5},
+    "radius": {"default": 0.012, "description": "of the bar, metres", "least": 0.0005, "most": 1},
+    "wrinkles": {"default": 1, "description": "how crinkled it is", "least": 0, "most": 2},
+    "colour": {"default": [0.35, 0.355, 0.35], "description": "the tape's"},
+    "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"},
+    "roughness": {"default": 0.55, "description": "its roughness", "least": 0, "most": 1},
+    "thickness": {"default": 0.0006, "description": "metres", "least": 0, "most": 0.005}
+  },
+  "stages": [
+    {"type": "value", "name": "phase", "expression": "uv.v / $pitch - uv.u / (6.283185307 * $radius)"},
+    {"type": "value", "name": "turn", "expression": "floor(phase)"},
+    {"type": "value", "name": "f", "expression": "phase - turn"},
+    {"type": "value", "name": "shade", "expression": "rand(turn, 1)"},
+    {"type": "value", "name": "lip", "expression": "smooth(0.86, 1, f)"},
+    {"type": "value", "name": "crinkle", "expression": "$wrinkles * (fbm(260, 3, 7) - 0.5)"},
+    {"type": "value", "name": "edge", "expression": "1 - smooth(0, 0.1, f)"},
+    {"type": "value", "name": "lump", "expression": "fbm(30, 2, 9)"},
+    {"type": "layer", "name": "tape", "albedo": "$colour * (0.9 + 0.2 * shade + 0.12 * (noise - 0.5)) * (1 - 0.18 * lip) * (1 + 0.12 * edge)", "roughness": "$roughness + 0.08 * (shade - 0.5) + 0.12 * lip - 0.18 * edge", "height": "$thickness * (f * (1 - lip) + 0.6 * crinkle + 0.8 * (lump - 0.5))"}
+  ],
+  "outputs": {"across": "f", "shade": "shade", "lip": "lip"}
+}

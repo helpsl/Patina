@@ -1,0 +1,14 @@
+{
+  "name": "unevenness",
+  "description": "Unevenness of four sizes, 0 to 1 each, for whatever is to vary: about 2 cm across, then `broad` (15 cm), `fine` (3 mm) and `grain` (under 1 mm).",
+  "inputs": {
+    "grain": {"default": 1400, "description": "the finest: waves in a metre", "least": 400, "most": 10000}
+  },
+  "stages": [
+    {"type": "value", "name": "broad", "expression": "fbm(6, 3, 1)"},
+    {"type": "value", "name": "medium", "expression": "fbm(45, 3, 2)"},
+    {"type": "value", "name": "fine", "expression": "fbm(380, 3, 3)"},
+    {"type": "value", "name": "finest", "expression": "fbm($grain, 2, 4)"}
+  ],
+  "outputs": {"medium": "medium", "broad": "broad", "fine": "fine", "grain": "finest"}
+}

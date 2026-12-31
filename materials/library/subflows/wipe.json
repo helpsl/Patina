@@ -1,0 +1,16 @@
+{
+  "name": "wipe",
+  "description": "One wipe of a cloth in a wide arc, with the streaks it leaves: a mask, 0 to 1. On what faces z.",
+  "inputs": {
+    "middle": {"default": [0, 0, 0], "description": "what the arc goes round, metres"},
+    "place": {"default": "position", "description": "where the pattern is read: its own point moved, for another"},
+    "radius": {"default": 0.2, "description": "of the arc, metres; 0: none"}
+  },
+  "stages": [
+    {"type": "value", "name": "wr", "expression": "sqrt(pow(position.x - $middle.x, 2) + pow(position.y - $middle.y, 2) + 0.000001)"},
+    {"type": "value", "name": "wa", "expression": "(position.x - $middle.x) / wr"},
+    {"type": "value", "name": "wo", "expression": "wr + 0.10 * (noise(place, 3.5, 2, 35) - 0.5) + 0.02 * (noise(place, 14, 2, 36) - 0.5)"},
+    {"type": "value", "name": "wipe", "expression": "smooth(0, 0.001, $radius) * smooth(0.55, 0.85, wa + 0.3 * (noise(place, 5, 2, 39) - 0.5)) * max(1 - smooth(0.015, 0.075, abs(wo - $radius)), 0.6 * (1 - smooth(0.01, 0.05, abs(wo - 0.78 * $radius)))) * (0.45 + 0.55 * smooth(0.35, 0.6, noise(vec(wo, 0.04 * wa, 0), 300, 2, 37)))"}
+  ],
+  "outputs": {"wipe": "wipe"}
+}

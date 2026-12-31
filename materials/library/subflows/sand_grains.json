@@ -1,0 +1,17 @@
+{
+  "name": "sand_grains",
+  "description": "Grains of sand: the shade of each, about 1; `gap`, the joints between; `border`, how far off the next one is, metres; and its `cell`, as `grains` gives it.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "grain": {"default": 0.00042, "description": "of one, metres", "least": 0.00005, "most": 0.02},
+    "coarse": {"default": 0.5, "description": "how coarse it is here, 0 to 1"}
+  },
+  "stages": [
+    {"type": "value", "name": "g", "expression": "grains(place, $grain * (0.8 + 0.4 * floor(1.5 * coarse)), 16, 0.3)"},
+    {"type": "value", "name": "dirt", "expression": "rand(g.z * 9973, 17)"},
+    {"type": "value", "name": "sand", "expression": "0.7 + 0.5 * rand(g.z * 9973, 18) - 0.55 * smooth(0.955, 0.96, dirt) + 0.3 * smooth(0.93, 0.935, 1 - dirt)"},
+    {"type": "value", "name": "border", "expression": "grainEdge(place, $grain * (0.8 + 0.4 * floor(1.5 * coarse)), 16, 0.3)"},
+    {"type": "value", "name": "gap", "expression": "line(border, 0.00005, 1)"}
+  ],
+  "outputs": {"sand": "sand", "gap": "gap", "border": "border", "cell": "g"}
+}

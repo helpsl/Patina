@@ -1,0 +1,17 @@
+{
+  "name": "quartz_veins",
+  "description": "Veins of quartz, along cracks one way.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "amount": {"default": 1, "description": "how strong", "least": 0, "most": 1},
+    "colour": {"default": [0.5, 0.5, 0.48], "description": "their colour"}
+  },
+  "stages": [
+    {"type": "value", "name": "kw", "expression": "place + (vec(noise(place, 9, 3, 12), noise(place, 9, 3, 13), noise(place, 9, 3, 14)) - 0.5) * 0.06"},
+    {"type": "value", "name": "crack", "expression": "layers(0.55 * kw.x + 0.75 * kw.y + 0.37 * kw.z, 0.3, 0.95, 15)"},
+    {"type": "value", "name": "k", "expression": "min(crack.y, 1 - crack.y) * crack.z"},
+    {"type": "value", "name": "vein", "expression": "$amount * (1 - smooth(0.0002, 0.0007, k - 0.008 * max(0, noise(place, 9, 2, 16) - 0.45))) * smooth(0.55, 0.62, noise(place, 5, 2, 17))"},
+    {"type": "layer", "name": "quartz", "albedo": {"to": "$colour * (0.75 + 0.45 * noise(place, 330, 3, 23))", "mask": "vein * 0.9"}, "roughness": {"to": 0.34, "mask": "vein"}, "height": {"to": "below + 0.0002 * noise(place, 400, 2, 24)", "mask": "vein"}}
+  ],
+  "outputs": {"vein": "vein"}
+}

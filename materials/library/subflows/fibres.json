@@ -1,0 +1,17 @@
+{
+  "name": "fibres",
+  "description": "Fibres of paper, laid every way: about -0.5 to 0.5; and `speck`, flecks of bark or old print.",
+  "inputs": {
+    "amount": {"default": 1, "description": "how much they show", "least": 0, "most": 2},
+    "flecks": {"default": 0.1, "description": "how many flecks", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "swirl", "expression": "position + 0.004 * vec(noise(position, 90, 2, 3), noise(position, 90, 2, 4), noise(position, 90, 2, 5))"},
+    {"type": "value", "name": "fibreA", "expression": "noise(vec(swirl.x, swirl.y * 0.12, swirl.z), 1500, 2, 6)"},
+    {"type": "value", "name": "fibreB", "expression": "noise(vec(swirl.x * 0.12, swirl.y, swirl.z * 0.12), 1500, 2, 7)"},
+    {"type": "value", "name": "fibre", "expression": "$amount * (max(fibreA, fibreB) - 0.55)"},
+    {"type": "value", "name": "bit", "expression": "grains(vec(swirl.x, swirl.y * 0.35, swirl.z), 0.004, 8, 0.6, 1, 0.5, 0.4, 0.3)"},
+    {"type": "value", "name": "speck", "expression": "(1 - smooth(0.0002, 0.0005, bit.y)) * smooth(1 - $flecks, 1.02 - $flecks, rand(bit.z * 9973, 9)) * smooth(0, 0.01, $flecks)"}
+  ],
+  "outputs": {"fibre": "fibre", "speck": "speck"}
+}

@@ -1,8 +1,6 @@
 {
   "name": "gneiss",
   "description": "Gneiss, made from an older rock by heat and pressure: the minerals sorted into sheets, quartz and feldspar in the light, black mica in the dark, every flake turned to lie flat across the squeeze; larger feldspars grew as eyes and the sheets bent round them; then the whole, still soft, was folded, tight and then broad; last, coarse pale veins of melt crossed it. The stock's axis is across the sheets. Polished.",
-  "stock": {"description": "the bed: metres, its axis across the sheets"},
-  "samples": 2,
   "params": {
     "colour": [0.28, 0.267, 0.25],
     "feldspar": [0.44, 0.4, 0.355],
@@ -17,67 +15,20 @@
     "contact": 1,
     "edge": 1
   },
-  "generators": [
-    {"type": "blur", "name": "broken", "source": "smooth(0.03, 0.12, crease)", "radius": 0.006}
-  ],
-  "let": {
-    "warp": "vec(noise(stock, 3, 2, 1), noise(stock, 3, 2, 2), noise(stock, 3, 2, 3)) - 0.5",
-    "broad": "0.055 * sin(9 * (stock.x + 0.35 * stock.y) + 5 * warp.x) + 0.05 * warp.z",
-    "tight": "0.013 * sin(46 * (stock.x + 0.35 * stock.y) + 26 * (stock.z + broad) + 7 * warp.y) * smooth(0.4, 0.65, noise(stock, 5, 2, 4))",
-    "z0": "stock.z + $fold * (broad + tight)",
-    "e": "grains(vec(stock.x, stock.y, z0 * 2.2), 0.032, 5, 1, 1, 0.85, 0.8, 0.3)",
-    "eIn": "(1 - smooth(-0.0002, 0.0002, e.y - 0.0085 * rand(e.z * 9973, 6))) * smooth(0.55, 0.57, rand(e.z * 9973, 7))",
-    "z": "z0 + 0.004 * (noise(vec(stock.x, stock.y, z0 * 3), 26, 3, 8) - 0.5)",
-    "wide": "layers(z, $band, 0.95, 9)",
-    "thin": "layers(z + 0.0012 * (noise(vec(stock.x, stock.y, z * 3), 70, 2, 10) - 0.5), $band * 0.17, 0.95, 11)",
-    "pinch": "noise(vec(stock.x * 0.4, stock.y * 0.4, z), 55, 3, 12)",
-    "darkness": "clamp01(0.62 * smooth(0.35, 0.6, rand(wide.x, 13)) + 0.42 * smooth(0.2, 0.8, rand(thin.x, 14)) + 0.9 * (pinch - 0.55))",
-    "q": "vec(stock.x * 0.42, stock.y * 0.42, z)",
-    "m": "grains(q, 0.0009, 15, 0.8)",
-    "g": "grains(q, 0.0013, 16, 0.6)",
-    "isMica": "smooth(-0.03, 0.03, 0.06 + 0.86 * darkness - rand(m.z * 9973, 17))",
-    "isQuartz": "smooth(0.52, 0.54, rand(g.z * 9973, 18))",
-    "a": "grains(stock, 0.013, 19, 1)",
-    "red": "(1 - smooth(-0.0001, 0.0001, a.y - 0.0022 * rand(a.z * 9973, 20))) * smooth(0.5, 0.6, darkness) * smooth(0.55, 0.57, rand(a.z * 9973, 21))",
-    "v": "layers(dot(stock, vec(0.72, 0.6, 0.35)) + 0.12 * (noise(stock, 3.5, 3, 22) - 0.5), 0.42, 0.9, 25)",
-    "vein": "$veins * smooth(-0.0005, 0.0005, 0.0065 * smooth(0.42, 0.65, noise(stock, 4, 3, 26)) - min(v.y, 1 - v.y) * v.z - 0.001)",
-    "coarse": "grains(stock, 0.0065, 27, 0.6, 1, 0.7, 0.6, 0.8)",
-    "light": "mix($feldspar * (0.78 + 0.4 * rand(g.z * 9973, 28)), $quartz * (0.75 + 0.45 * rand(g.z * 9973, 29)), isQuartz)",
-    "rough": "broken",
-    "hand": "contact * $contact"
-  },
-  "layers": [
-    {
-      "name": "sorted sheets",
-      "albedo": "mix(light, $mica * (0.6 + 1.8 * rand(m.z * 9973, 30)), isMica)",
-      "roughness": "$roughness + 0.6 * clamp01(1 - $polish) + 0.12 * isMica",
-      "metalness": 0,
-      "height": "-0.000006 * isMica * $polish"
-    },
-    {
-      "name": "garnets",
-      "albedo": {"to": "$garnet * (0.7 + 0.6 * rand(a.z * 9973, 31))", "mask": "red"}
-    },
-    {
-      "name": "eyes",
-      "albedo": {"to": "$feldspar * (0.92 + 0.3 * (noise(stock, 420, 3, 32) - 0.5) + 0.12 * rand(e.z * 9973, 33))", "mask": "eIn * 0.92"}
-    },
-    {
-      "name": "late veins",
-      "albedo": {"to": "mix($feldspar * 1.08, $quartz, smooth(0.6, 0.62, rand(coarse.z * 9973, 34))) * (0.82 + 0.3 * rand(coarse.z * 9973, 35))", "mask": "vein"},
-      "roughness": {"to": "$roughness", "mask": "vein"}
-    },
-    {
-      "name": "broken",
-      "albedo": {"to": "below * 1.08", "mask": "rough"},
-      "roughness": {"to": "mix(0.7, 0.35, isMica)", "mask": "rough"},
-      "height": {"to": "0.0006 * noise(vec(stock.x, stock.y, z * 3), 220, 4, 90)", "mask": "rough"}
-    },
-    {
-      "name": "hands and edges",
-      "albedo": {"to": "below * 0.9", "mask": "hand * 0.5"},
-      "roughness": {"to": "below + 0.04", "mask": "hand"}
-    }
-  ],
-  "debug": ["darkness", "eIn", "vein"]
+  "stock": {"description": "the bed: metres, its axis across the sheets"},
+  "samples": 2,
+  "debug": ["darkness", "eIn", "vein"],
+  "stages": [
+    {"type": "folded", "name": "z0", "place": "stock", "amount": "$fold"},
+    {"type": "sorted_bands", "name": "darkness", "height": "z0", "place": "stock", "width": "$band"},
+    {"type": "sheeted_grains", "name": "light", "place": "stock", "height": "darkness_at", "dark": "darkness", "feldspar": "$feldspar", "quartz": "$quartz"},
+    {"type": "layer", "name": "sorted sheets", "albedo": "mix(light, $mica * (0.6 + 1.8 * rand(light_flake.z * 9973, 30)), light_mica)", "roughness": "$roughness + 0.6 * clamp01(1 - $polish) + 0.12 * light_mica", "metalness": 0, "height": "-0.000006 * light_mica * $polish"},
+    {"type": "garnets", "name": "red", "place": "stock", "dark": "darkness", "colour": "$garnet"},
+    {"type": "eyes", "name": "eIn", "place": "stock", "height": "z0", "colour": "$feldspar"},
+    {"type": "late_veins", "name": "vein", "place": "stock", "amount": "$veins", "feldspar": "$feldspar", "quartz": "$quartz", "roughness": "$roughness"},
+    {"type": "broken_face", "name": "rough"},
+    {"type": "layer", "name": "broken", "albedo": {"to": "below * 1.08", "mask": "rough"}, "roughness": {"to": "mix(0.7, 0.35, light_mica)", "mask": "rough"}, "height": {"to": "0.0006 * noise(vec(stock.x, stock.y, darkness_at * 3), 220, 4, 90)", "mask": "rough"}},
+    {"type": "value", "name": "hand", "expression": "contact * $contact"},
+    {"type": "layer", "name": "hands and edges", "albedo": {"to": "below * 0.9", "mask": "hand * 0.5"}, "roughness": {"to": "below + 0.04", "mask": "hand"}}
+  ]
 }

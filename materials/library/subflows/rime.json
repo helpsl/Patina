@@ -1,0 +1,14 @@
+{
+  "name": "rime",
+  "description": "Rime on ice, in patches.",
+  "inputs": {
+    "amount": {"default": 0.5, "description": "how much", "least": 0, "most": 1},
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "colour": {"default": [0.78, 0.84, 0.87], "description": "its colour"}
+  },
+  "stages": [
+    {"type": "value", "name": "rime", "expression": "$amount * smooth(0.45, 0.7, noise(place, 18, 3, 11)) * (0.4 + 0.6 * noise(place, 900, 2, 12))"},
+    {"type": "layer", "name": "frost", "albedo": {"to": "$colour", "mask": "rime * 0.7"}, "roughness": {"to": 0.75, "mask": "rime"}, "height": {"to": "below + 0.00015 * noise(place, 1500, 2, 15)", "mask": "rime"}}
+  ],
+  "outputs": {"rime": "rime"}
+}

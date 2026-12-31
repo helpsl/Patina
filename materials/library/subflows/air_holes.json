@@ -1,0 +1,13 @@
+{
+  "name": "air_holes",
+  "description": "Air holes left in something cast, few and small.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "amount": {"default": 1, "description": "how deep", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "air", "expression": "grains(place, 0.012, 4, 0.5)"},
+    {"type": "value", "name": "bubble", "expression": "$amount * (1 - smooth(0.0010, 0.0014, air.y + 0.0009 * rand(air.z * 9973, 5)))"}
+  ],
+  "outputs": {"bubble": "bubble"}
+}

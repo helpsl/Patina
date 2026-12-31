@@ -1,8 +1,6 @@
 {
   "name": "onyx",
   "description": "Onyx marble (banded calcite; the onyx of buildings), as water laid it on the wall of a vein: film on film of calcite over a knobbly floor, the knobs keeping their place as the bands thicken; clear while the water was clean, white where it was hurried, honey to brown where it carried iron; the crystals standing across the bands like fibres. Now and then it stopped, was eaten back, and began again on a new floor. Last, a few cracks healed clear. The stock's axis is the way it grew: a face across it shows bands, a face along it eyes and clouds. Polished.",
-  "stock": {"description": "the vein: metres, its axis out from the wall"},
-  "samples": 2,
   "params": {
     "colour": [0.585, 0.459, 0.301],
     "clear": [0.55, 0.44, 0.27],
@@ -16,58 +14,36 @@
     "contact": 1,
     "edge": 1
   },
-  "generators": [
-    {"type": "blur", "name": "broken", "source": "smooth(0.03, 0.12, crease)", "radius": 0.006}
-  ],
-  "let": {
-    "floor0": "0.05 * (noise(vec(stock.x, stock.y, stock.z * 0.15), 4, 2, 1) - 0.5)",
-    "stop": "layers(stock.z + floor0 + 0.016 * (noise(vec(stock.x, stock.y, 0), 21, 2, 2) - 0.5), 0.14, 0.8, 3)",
-    "k": "grains(vec(stock.x, stock.y, stop.x * 0.37) + (vec(noise(stock, 40, 2, 4), noise(stock, 40, 2, 5), 0.5) - 0.5) * 0.02, 0.05, 6, 0.7)",
-    "knob": "$knobs * (0.4 + 0.9 * rand(stop.x, 7)) * (0.012 * sqrt(max(0, 1 - k.y * k.y / 0.0016)) + 0.02 * (noise(vec(stock.x, stock.y, stop.x * 0.37), 13, 3, 8) - 0.5))",
-    "g": "stop.y * stop.z - knob * (0.35 + 0.65 * stop.y) + 0.0009 * (noise(vec(stock.x, stock.y, stock.z * 0.5), 260, 2, 9) - 0.5)",
-    "age": "g + stop.x * 0.7",
-    "wide": "layers(age, $bands, 0.95, 10)",
-    "mid": "layers(age, $bands * 0.2, 0.95, 11)",
-    "fine": "layers(age, $bands * 0.035, 0.9, 12)",
-    "season": "rand(wide.x, 13)",
-    "ironed": "clamp01(smooth(0.6, 0.95, season) * smooth(0.25, 0.7, rand(mid.x, 14)) + 0.6 * smooth(0.8, 0.92, rand(mid.x, 15)) + 0.34 * smooth(0.55, 0.9, rand(fine.x, 16)))",
-    "milky": "clamp01(smooth(0.5, 0.2, season) * (0.35 + 0.65 * rand(mid.x, 17)) + 0.6 * smooth(0.6, 0.85, rand(mid.x, 18)) + 0.35 * (rand(fine.x, 19) - 0.3))",
-    "fibre": "noise(vec(stock.x, stock.y, age * 0.06), 700, 3, 20)",
-    "fan": "noise(vec(stock.x, stock.y, age * 0.15), 120, 3, 21)",
-    "cloud": "noise(stock, 9, 3, 22)",
-    "eaten": "1 - smooth(0.0002, 0.0012, stop.y * stop.z)",
-    "c": "grainEdge(stock + (vec(noise(stock, 14, 3, 23), noise(stock, 14, 3, 24), noise(stock, 14, 3, 25)) - 0.5) * 0.06, 0.3, 26, 0.6)",
-    "vein": "$veins * line(c, 0.0007, 1) * smooth(0.52, 0.62, noise(stock, 6, 2, 27))",
-    "rough": "broken",
-    "hand": "contact * $contact"
-  },
-  "layers": [
-    {
-      "name": "calcite, band on band",
-      "albedo": "mix(mix($clear, $milk, clamp01(milky + 0.5 * (cloud - 0.5))), mix($honey, $iron, smooth(0.55, 1, ironed)), smooth(0.05, 0.75, ironed)) * (0.86 + 0.16 * fibre + 0.14 * fan)",
-      "roughness": "$roughness + 0.03 * (fibre - 0.5)",
-      "metalness": 0,
-      "height": "0"
-    },
-    {
-      "name": "where it was eaten back",
-      "albedo": {"to": "$iron * 1.2", "mask": "eaten * 0.7"}
-    },
-    {
-      "name": "healed cracks",
-      "albedo": {"to": "$milk", "mask": "vein * 0.6"}
-    },
-    {
-      "name": "broken",
-      "albedo": {"to": "below * 1.04", "mask": "rough"},
-      "roughness": {"to": 0.45, "mask": "rough"},
-      "height": {"to": "0.0007 * noise(stock, 150, 4, 90)", "mask": "rough"}
-    },
-    {
-      "name": "hands and edges",
-      "albedo": {"to": "below * vec(0.95, 0.92, 0.87)", "mask": "hand * 0.5"},
-      "roughness": {"to": "below + 0.06", "mask": "hand"}
+  "stock": {"description": "the vein: metres, its axis out from the wall"},
+  "samples": 2,
+  "debug": ["ironed", "ironed_milky"],
+  "library": {
+    "mended_cracks": {
+      "description": "A few cracks, healed white.",
+      "inputs": {
+        "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+        "amount": {"default": 1, "description": "how strong", "least": 0, "most": 1},
+        "colour": {"default": [0.8, 0.75, 0.63], "description": "of what fills them"}
+      },
+      "stages": [
+        {"type": "value", "name": "c", "expression": "grainEdge(place + (vec(noise(place, 14, 3, 23), noise(place, 14, 3, 24), noise(place, 14, 3, 25)) - 0.5) * 0.06, 0.3, 26, 0.6)"},
+        {"type": "value", "name": "vein", "expression": "$amount * line(c, 0.0007, 1) * smooth(0.52, 0.62, noise(place, 6, 2, 27))"},
+        {"type": "layer", "name": "healed cracks", "albedo": {"to": "$colour", "mask": "vein * 0.6"}}
+      ]
     }
-  ],
-  "debug": ["ironed", "milky"]
+  },
+  "stages": [
+    {"type": "grown_knobs", "name": "age", "place": "stock", "knobs": "$knobs"},
+    {"type": "growth_bands", "name": "ironed", "age": "age", "width": "$bands"},
+    {"type": "value", "name": "cloud", "expression": "noise(stock, 9, 3, 22)"},
+    {"type": "value", "name": "fibre", "expression": "noise(vec(stock.x, stock.y, age * 0.06), 700, 3, 20)"},
+    {"type": "value", "name": "fan", "expression": "noise(vec(stock.x, stock.y, age * 0.15), 120, 3, 21)"},
+    {"type": "layer", "name": "calcite, band on band", "albedo": "mix(mix($clear, $milk, clamp01(ironed_milky + 0.5 * (cloud - 0.5))), mix($honey, $iron, smooth(0.55, 1, ironed)), smooth(0.05, 0.75, ironed)) * (0.86 + 0.16 * fibre + 0.14 * fan)", "roughness": "$roughness + 0.03 * (fibre - 0.5)", "metalness": 0, "height": 0},
+    {"type": "layer", "name": "where it was eaten back", "albedo": {"to": "$iron * 1.2", "mask": "age_eaten * 0.7"}},
+    {"type": "mended_cracks", "name": "vein", "place": "stock", "amount": "$veins", "colour": "$milk"},
+    {"type": "broken_face", "name": "rough"},
+    {"type": "layer", "name": "broken", "albedo": {"to": "below * 1.04", "mask": "rough"}, "roughness": {"to": 0.45, "mask": "rough"}, "height": {"to": "0.0007 * noise(stock, 150, 4, 90)", "mask": "rough"}},
+    {"type": "value", "name": "hand", "expression": "contact * $contact"},
+    {"type": "layer", "name": "hands and edges", "albedo": {"to": "below * vec(0.95, 0.92, 0.87)", "mask": "hand * 0.5"}, "roughness": {"to": "below + 0.06", "mask": "hand"}}
+  ]
 }

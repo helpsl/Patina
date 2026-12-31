@@ -6,6 +6,7 @@
 
 #include "expr.hpp"
 #include "material_impl.hpp"
+#include "threads.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -93,8 +94,10 @@ std::string Trimmed(const std::string& s) {
 }
 
 // Each inside the one before.
-std::vector<std::string>& DefinitionsBeingRead() {
-    static thread_local std::vector<std::string> open;
+// Each with whose it is: a material's own can have the name of a built-in one that is inside it.
+using BeingRead = std::pair<std::string, const MaterialChain*>;
+std::vector<BeingRead>& DefinitionsBeingRead() {
+    static thread_local std::vector<BeingRead> open;
     return open;
 }
 
@@ -151,11 +154,58 @@ void LookThroughStages(Definition& d, const std::string& where, const MaterialCh
         o.map = maps.contains(o.expression);
 }
 
+// How a whole material as a stage names where it goes: an input beside its parameters.
+constexpr const char* kWhere = "where";
+
+// The mask of a material, which the renderer draws last, as the layer it comes to under another look.
+Value AsLayer(const Value& mask) {
+    const auto text = [&](const char* key) {
+        const Value* v = mask.get(key);
+        return v->type == Value::Number ? json::number(v->n) : v->s;
+    };
+    const std::string settled = "clamp01(" + text("placement") + " * " + text("noise") + " * ";
+    Value layer = Value::object();
+    layer.set("type", "layer"), layer.set("name", text("name"));
+    const char* channels[] = {"albedo", "roughness", "metalness"};
+    for (int c = 0; c < 3; ++c) {
+        const Value& weight = mask.get("weight")->a[c];
+        Value& channel = layer.set(channels[c], Value::object());
+        channel.set("to", text(channels[c]));
+        channel.set("mask", settled + In(weight.type == Value::Number ? json::number(weight.n) : weight.s) + ")");
+    }
+    return layer;
+}
+
+// A whole material's stages between a layer that starts a look of its own and one that puts it over what was there.
+void ReadMaterial(Definition& d, const std::string& where) {
+    d.material = std::make_shared<const MaterialChain>(MaterialChain::Parse(d.text));
+    d.description = d.material->description;
+    d.inputs.push_back(ReadInput(where, kWhere, json::parse(R"({"default": 1, "description": "where it goes over what is there, 0 to 1"})")));
+    const Value written = json::parse(d.material->json());
+    if (const Value* params = written.get("params"))
+        for (const auto& [name, standard] : params->o) {
+            if (name == kWhere)
+                Fail(where, "a parameter called \"where\": that says where the material goes");
+            d.inputs.push_back({name, {}, standard});
+        }
+    d.outputs.push_back({"mask", "clamp01($where)"});
+    const auto layer = [](const char* key, Value v) {
+        Value stage = Value::object();
+        stage.set("type", "layer"), stage.set(key, std::move(v));
+        return stage;
+    };
+    d.stages.push_back(layer("fresh", Value(true)));
+    for (const Value& stage : written.get("stages")->a)
+        d.stages.push_back(stage.get("type")->s == "mask" ? AsLayer(stage) : stage);
+    d.stages.push_back(layer("over", "$where"));
+}
+
 std::shared_ptr<const Definition> ReadDefinition(const std::string& name, const std::string& text, bool builtin, const MaterialChain* in) {
     const std::string where = "sub-flow " + name;
-    if (std::find(DefinitionsBeingRead().begin(), DefinitionsBeingRead().end(), name) != DefinitionsBeingRead().end())
+    const BeingRead key{name, in};
+    if (std::find(DefinitionsBeingRead().begin(), DefinitionsBeingRead().end(), key) != DefinitionsBeingRead().end())
         Fail(where, "it is made of itself");
-    DefinitionsBeingRead().push_back(name);
+    DefinitionsBeingRead().push_back(key);
     struct Close {
         ~Close() { DefinitionsBeingRead().pop_back(); }
     } close;
@@ -164,6 +214,11 @@ std::shared_ptr<const Definition> ReadDefinition(const std::string& name, const 
         Fail(where, "an object expected");
     auto d = std::make_shared<Definition>();
     d->name = name, d->text = text, d->builtin = builtin;
+    if (root.get("params") || root.get("layers")) {
+        ReadMaterial(*d, where);
+        LookThroughStages(*d, where, d->material.get());
+        return d;
+    }
     for (const auto& [key, v] : root.o) {
         if (key == "description")
             d->description = v.s;
@@ -186,14 +241,35 @@ std::shared_ptr<const Definition> ReadDefinition(const std::string& name, const 
 
 } // namespace
 
+namespace {
+
+// (kept once read: it is the same in every material)
+std::shared_ptr<const Definition> MaterialReadOnce(const std::string& name, const char* text) {
+    static Mutex mutex;
+    static std::map<std::string, std::shared_ptr<const Definition>> read;
+    {
+        const Locked lock(mutex);
+        if (const auto it = read.find(name); it != read.end())
+            return it->second;
+    }
+    auto d = ReadDefinition(name, text, true, nullptr);
+    const Locked lock(mutex);
+    return read.emplace(name, std::move(d)).first->second;
+}
+
+} // namespace
+
 std::shared_ptr<const Definition> DefinitionOf(const std::string& name, const MaterialChain* in) {
     if (in)
-        for (const auto& [own, text] : in->subflows)
+        for (const auto& [own, text] : in->library)
             if (own == name)
                 return ReadDefinition(name, text, false, in);
     for (size_t i = 0; i < kBuiltinSubflowCount; ++i)
         if (name == kBuiltinSubflows[i].name)
             return ReadDefinition(name, kBuiltinSubflows[i].json, true, in);
+    for (size_t i = 0; i < kBuiltinMaterialCount; ++i)
+        if (name == kBuiltinMaterials[i].name)
+            return MaterialReadOnce(name, kBuiltinMaterials[i].json);
     return nullptr;
 }
 
@@ -242,7 +318,7 @@ public:
     }
 
     MaterialChain run() {
-        m_out.stages.clear(), m_out.subflows.clear(), m_out.conditions.clear();
+        m_out.stages.clear(), m_out.library.clear(), m_out.conditions.clear();
         if (Grows(m_in))
             keep();
         Names names;
@@ -254,9 +330,11 @@ public:
                 for (const std::string& n : Listed(s.name))
                     names.texel.erase(n), names.once.erase(n);
         for (size_t i = 0; i < m_in.stages.size(); ++i)
-            stage(m_in.stages[i], "", names, climate, m_growthOnly && i + 1 == m_in.stages.size());
+            stage(m_in.stages[i], "", names, climate, m_growthOnly && i + 1 == m_in.stages.size(), m_in);
         for (std::string& d : m_out.debug)
             d = named(d, names);
+        if (m_wholeMaterials)
+            leaveOutDetail();
         renameInDetail(names);
         prune();
         return std::move(m_out);
@@ -276,6 +354,62 @@ private:
             kept.set("arrival", map);
         }
         m_out.more = kept.o.empty() ? "" : json::write(kept);
+    }
+
+    // (the renderer would draw it over the materials that lie on this one)
+    void leaveOutDetail() {
+        if (m_out.more.empty())
+            return;
+        Value kept = Value::object();
+        for (const auto& [key, v] : json::parse(m_out.more).o)
+            if (key != "detail" && key != "fineDetail")
+                kept.set(key, v);
+        m_out.more = kept.o.empty() ? "" : json::write(kept);
+    }
+
+    // What a material that lies on this one needs beside its stages: its stock, its film and its images, where this one has none
+    // of its own; and its samples.
+    void takeAlong(const MaterialChain& whole, Names& names) {
+        m_wholeMaterials = true;
+        m_out.samples = std::max(m_out.samples, whole.samples);
+        const Value its = whole.more.empty() ? Value::object() : json::parse(whole.more);
+        Value ours = m_out.more.empty() ? Value::object() : json::parse(m_out.more);
+        if (const Value* stock = its.get("stock")) {
+            if (const Value* shared = ours.get("stock"))
+                names.texel["stock"] = names.once["stock"] = stockMoved(*shared, *stock);
+            else
+                ours.set("stock", *stock);
+        }
+        if (const Value* film = its.get("film"); film && !m_growthOnly) {
+            m_film = true;
+            if (!ours.get("film")) {
+                Value brought = *film;
+                for (auto& [key, v] : brought.o)
+                    if (v.type == Value::String)
+                        v.s = text(v.s, names);
+                ours.set("film", brought);
+            }
+        }
+        if (const Value* images = its.get("images")) {
+            Value all = ours.get("images") ? *ours.get("images") : Value::object();
+            for (const auto& [name, image] : images->o)
+                if (!all.get(name))
+                    all.set(name, image);
+            ours.set("images", all);
+        }
+        m_out.more = ours.o.empty() ? "" : json::write(ours);
+    }
+    // The stock as a material sees it that was cut from it at another place than the one it lies on.
+    static std::string stockMoved(const Value& shared, const Value& its) {
+        std::string by;
+        bool moved = false;
+        for (int k = 0; k < 3; ++k) {
+            const auto at = [&](const Value& stock) { return stock.get("at") ? stock.get("at")->a.at(k).n : 0.0; };
+            const double d = at(its) - at(shared);
+            moved = moved || d != 0;
+            by += (k ? ", " : "") + (d < 0 ? "0 - " + json::number(-d) : json::number(d));
+        }
+        return moved ? "(stock + vec(" + by + "))" : "stock";
     }
 
     // The runtime detail's expressions read the material's values too, by the names they have now.
@@ -417,10 +551,11 @@ private:
 
     // ---- the stages
 
-    // One stage as it is here: `own` goes before its name, `names` is what it can read (and gets what it makes).
-    void stage(Stage s, const std::string& own, Names& names, const Climate& climate, bool alone) {
+    // One stage as it is here: `own` goes before its name, `names` is what it can read (and gets what it makes); it may be a
+    // sub-flow of the material `in`.
+    void stage(Stage s, const std::string& own, Names& names, const Climate& climate, bool alone, const MaterialChain& in) {
         if (const auto* f = std::get_if<stage::Subflow>(&s.does))
-            return subflow(s, *f, own, names, climate, alone);
+            return subflow(s, *f, own, names, climate, alone, in);
         const std::vector<std::string> made = Listed(s.name);
         EachText(s, [&](const char*, std::string& t) { t = text(t, names, DrawsMap(s)); });
         if (const auto* g = std::get_if<stage::Growth>(&s.does))
@@ -471,8 +606,8 @@ private:
     };
     using Numbers = std::map<std::string, Value>;   // the inputs that are numbers or colours, for a stage's own numbers: a radius
 
-    void subflow(const Stage& s, const stage::Subflow& f, const std::string& before, Names& outer, const Climate& around, bool alone) {
-        const auto d = DefinitionOf(f.of, &m_in);
+    void subflow(const Stage& s, const stage::Subflow& f, const std::string& before, Names& outer, const Climate& around, bool alone, const MaterialChain& in) {
+        const auto d = DefinitionOf(f.of, &in);
         const std::string where = m_named + ": " + s.name;
         if (!d)
             Fail(where, "there is no \"" + f.of + "\" stage");
@@ -483,8 +618,11 @@ private:
         Names names;
         apply(climate, names);
         const Numbers numbers = takeInputs(flow, outer, names);
+        if (d->material)
+            takeAlong(*d->material, names);
+        const MaterialChain& home = d->material ? *d->material : in;
         for (size_t k = 0; k < d->stages.size(); ++k)
-            stage(withNumbers(flow, d->stages[k], numbers), flow.own, names, climate, alone && k + 1 == d->stages.size());
+            stage(withNumbers(flow, d->stages[k], numbers, home), flow.own, names, climate, alone && k + 1 == d->stages.size(), home);
         giveOutputs(flow, names, outer);
     }
 
@@ -538,16 +676,17 @@ private:
                 if (!Plain(t))
                     t = value(flow.own + i.name, t);
             }
-            names.texel[i.name] = names.params[i.name] = t;
-            names.once[i.name] = names.paramsOnce[i.name] = once;
+            names.params[i.name] = t, names.paramsOnce[i.name] = once;
+            if (!flow.of.material)   // (a material's parameter is only ever $name: name may be a map, as contact is)
+                names.texel[i.name] = t, names.once[i.name] = once;
         }
         return numbers;
     }
 
     // A stage of it, with the inputs that its own numbers are ("$radius") put in.
-    Stage withNumbers(const Use& flow, Value v, const Numbers& numbers) const {
+    Stage withNumbers(const Use& flow, Value v, const Numbers& numbers, const MaterialChain& in) const {
         const std::string type = v.get("type")->s;
-        const bool handed = DefinitionOf(type, &m_in) != nullptr;
+        const bool handed = DefinitionOf(type, &in) != nullptr;
         for (auto& [key, x] : v.o)
             if (x.type == Value::String && x.s.starts_with("$") && (handed || !IsExpression(type, key))) {
                 const auto it = numbers.find(x.s.substr(1));   // (handed on as the number it is, for a radius further in)
@@ -557,7 +696,7 @@ private:
                     Fail(flow.where, "its " + key + " takes a number, not an expression");
                 x = it->second;
             }
-        return ReadStage(type, v, flow.where, &m_in);
+        return ReadStage(type, v, flow.where, &in);
     }
 
     void giveOutputs(const Use& flow, const Names& names, Names& outer) {
@@ -645,7 +784,7 @@ private:
     GrowthLook* const m_look;
     const bool m_transmission;   // (else left out: a text, and so a key, is as it was before layers said anything of light)
     const std::string m_named;
-    bool m_film = false;
+    bool m_film = false, m_wholeMaterials = false;
     std::set<std::string> m_ours;   // the values and ($) the parameters made here
 };
 
@@ -656,7 +795,7 @@ MaterialChain Expand(const MaterialChain& c, bool alone, GrowthLook* look, bool 
     if (!e.plain())
         return e.run();
     MaterialChain out = c;
-    out.subflows.clear(), out.conditions.clear();
+    out.library.clear(), out.conditions.clear();
     return out;
 }
 
@@ -665,15 +804,18 @@ MaterialChain Expand(const MaterialChain& c, bool alone, GrowthLook* look, bool 
 std::vector<SubflowType> SubflowTypes(const MaterialChain* material) {
     std::vector<std::string> names;
     if (material)
-        for (const auto& [name, text] : material->subflows)
+        for (const auto& [name, text] : material->library)
             names.push_back(name);
     for (size_t i = 0; i < detail::kBuiltinSubflowCount; ++i)
         if (std::find(names.begin(), names.end(), detail::kBuiltinSubflows[i].name) == names.end())
             names.push_back(detail::kBuiltinSubflows[i].name);
+    for (const std::string& name : Material::Builtins())
+        if (std::find(names.begin(), names.end(), name) == names.end())
+            names.push_back(name);
     std::vector<SubflowType> out;
     for (const std::string& name : names) {
         const auto d = detail::DefinitionOf(name, material);
-        SubflowType t{{name, d->look ? "layer" : "value", d->description, {}}, {}, d->growth, d->builtin, d->text};
+        SubflowType t{{name, d->look ? "layer" : "value", d->description, {}}, {}, d->growth, d->builtin, d->material != nullptr, d->text};
         const auto add = [&](const std::string& n, const std::string& about, const Value& standard, bool limited, double least, double most) {
             StageType::Property p{.name = n, .kind = "expression", .description = about, .standard = json::write(standard)};
             while (!p.standard.empty() && p.standard.back() == '\n')

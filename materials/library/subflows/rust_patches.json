@@ -1,0 +1,17 @@
+{
+  "name": "rust_patches",
+  "description": "Rust where water stays: in blotches, creases and beside welds.",
+  "inputs": {
+    "amount": {"default": 0.6, "description": "how much", "least": 0, "most": 1},
+    "blot": {"default": "noise(position, 28, 4, 34)", "description": "small blotches, 0 to 1"},
+    "weld": {"default": 0, "description": "how near a seam it is, 0 to 1"},
+    "slow": {"default": "noise(position, 2.2, 3, 31)", "description": "whole regions with more of it, 0 to 1"},
+    "colour": {"default": [0.21, 0.075, 0.026], "description": "its colour"},
+    "fine": {"default": "fbm(380, 3, 3)", "description": "and more finely"}
+  },
+  "stages": [
+    {"type": "value", "name": "rusted", "expression": "clamp01($amount * smooth(0.52, 0.68, 0.5 * blot + 0.3 * noise(position, 210, 3, 44) + 0.45 * smooth(0.04, 0.25, max(crease, weld)) + 0.15 * smooth(0.02, 0.2, occlusion) + 0.2 * (slow - 0.4)))"},
+    {"type": "layer", "name": "rust", "albedo": {"to": "$colour * (0.6 + 1.0 * (fine - 0.1))", "mask": "rusted * 0.9"}, "roughness": {"to": 0.95, "mask": "rusted"}, "metalness": {"to": 0, "mask": "rusted"}}
+  ],
+  "outputs": {"mask": "rusted"}
+}

@@ -1,0 +1,30 @@
+{
+  "name": "opened_cracks",
+  "description": "Cracks opened along two directions in belts, and one great one; with `stain` and `halo` beside them.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "amount": {"default": 1, "description": "how many", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "swing", "expression": "(vec(noise(place, 1.1, 2, 60), noise(place, 1.1, 2, 61), noise(place, 1.1, 2, 62)) - 0.5) * 0.5"},
+    {"type": "value", "name": "e", "expression": "place + swing + (vec(noise(place, 9, 4, 41), noise(place, 9, 4, 42), noise(place, 9, 4, 43)) - 0.5) * 0.06"},
+    {"type": "value", "name": "across", "expression": "dot(e, vec(0.8, -0.5, 0.33))"},
+    {"type": "value", "name": "along", "expression": "vec(across, 0.22 * dot(e, vec(0.53, 0.85, 0)), 0.22 * dot(e, vec(-0.28, 0.17, 0.94)))"},
+    {"type": "value", "name": "belt", "expression": "smooth(0.46, 0.68, noise(along, 5.5, 3, 63))"},
+    {"type": "value", "name": "main", "expression": "layers(across, 0.34, 0.9, 64)"},
+    {"type": "value", "name": "lineM", "expression": "min(main.y, 1 - main.y) * main.z"},
+    {"type": "value", "name": "openM", "expression": "smooth(0.3, 0.6, noise(along + vec(0, 0, main.x * 0.37), 6, 3, 65))"},
+    {"type": "value", "name": "great", "expression": "$amount * openM * (1 - smooth(0.001, 0.003 + 0.011 * openM * noise(e, 24, 3, 66), lineM))"},
+    {"type": "value", "name": "greatHalo", "expression": "$amount * openM * (1 - smooth(0, 0.07, lineM)) * noise(along, 34, 4, 67)"},
+    {"type": "value", "name": "setA", "expression": "layers(dot(e, vec(0.8, -0.5, 0.33)), 0.075, 0.95, 44)"},
+    {"type": "value", "name": "setB", "expression": "layers(dot(e, vec(0.35, 0.85, -0.4)), 0.12, 0.95, 45)"},
+    {"type": "value", "name": "lineA", "expression": "min(setA.y, 1 - setA.y) * setA.z"},
+    {"type": "value", "name": "lineB", "expression": "min(setB.y, 1 - setB.y) * setB.z"},
+    {"type": "value", "name": "openA", "expression": "belt * smooth(0.44, 0.68, noise(e + vec(0, 0, setA.x * 0.37), 9, 3, 46))"},
+    {"type": "value", "name": "openB", "expression": "0.8 * belt * smooth(0.55, 0.72, noise(e + vec(0, 0, setB.x * 0.37), 9, 3, 47))"},
+    {"type": "value", "name": "ragged", "expression": "0.0012 * noise(place, 120, 3, 48)"},
+    {"type": "value", "name": "tension", "expression": "$amount * max(openA * (1 - smooth(0, 0.0009 + 0.0028 * openA * openA, lineA - ragged)), openB * (1 - smooth(0, 0.0008 + 0.002 * openB * openB, lineB - ragged)))"},
+    {"type": "value", "name": "stain", "expression": "$amount * max(openA * (1 - smooth(0, 0.016, lineA)), openB * (1 - smooth(0, 0.012, lineB))) * noise(e, 60, 3, 49)"}
+  ],
+  "outputs": {"tension": "tension", "great": "great", "halo": "greatHalo", "stain": "stain", "opened": "openM"}
+}

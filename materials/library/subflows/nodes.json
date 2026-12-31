@@ -1,0 +1,14 @@
+{
+  "name": "nodes",
+  "description": "The rings where a cane has its joints.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "apart": {"default": 0.24, "description": "from one to the next, metres", "least": 0.01, "most": 2},
+    "piece": {"default": 0, "description": "the strip's own number: joints elsewhere"}
+  },
+  "stages": [
+    {"type": "value", "name": "joint", "expression": "layers(place.z + $apart * 7 * piece, $apart, 0.2, 4)"},
+    {"type": "value", "name": "ring", "expression": "1 - smooth(0.0015, 0.005, abs(joint.y - 0.5) * 2 * $apart * 0.5)"}
+  ],
+  "outputs": {"ring": "ring"}
+}

@@ -1,0 +1,20 @@
+{
+  "name": "lint",
+  "description": "Felt of lint caught behind a grille or a filter, thicker in its corners, in strands. In a frame that faces z.",
+  "inputs": {
+    "frame": {"default": [0.3, 0.15, 0], "description": "half the frame's width and height and its depth, metres"},
+    "amount": {"default": 1, "description": "how much", "least": 0, "most": 1},
+    "colour": {"default": [0.31, 0.305, 0.29], "description": "its colour"}
+  },
+  "stages": [
+    {"type": "value", "name": "back", "expression": "$frame.z - position.z"},
+    {"type": "value", "name": "inside", "expression": "smooth(0, 0.001, $amount) * smooth(-0.0016, -0.0004, back) * smooth(0, 0.0015, $frame.x + 0.0005 - abs(position.x)) * smooth(0, 0.0015, $frame.y + 0.0005 - abs(position.y))"},
+    {"type": "value", "name": "corner", "expression": "(1 - smooth(0.0, 0.075, $frame.x - abs(position.x) + 0.6 * max(0, $frame.y - abs(position.y)))) * smooth(0.25, 0.85, abs(position.y) / $frame.y)"},
+    {"type": "value", "name": "pull", "expression": "1 - smooth(0.0, 0.34, abs(sqrt(pow(position.x, 2) + pow(position.y, 2)) / $frame.y - 0.62))"},
+    {"type": "value", "name": "depthOf", "expression": "(0.0011 + 0.0042 * smooth(0.30, 0.72, noise(vec(position.x, position.y * 3, 0), 17, 3, 51)) + 0.0085 * corner) * (1 - 0.8 * pull)"},
+    {"type": "value", "name": "strands", "expression": "noise(vec(position.x * 900, position.y * 170, position.z * 230), 1, 4, 52)"},
+    {"type": "value", "name": "felt", "expression": "clamp01($amount * inside * (1 - smooth(0.40, 1.25, back / depthOf + 0.95 * (strands - 0.5))) * (0.72 + 0.5 * noise(position, 420, 3, 53)))"},
+    {"type": "layer", "name": "lint", "description": "grey felt caught on a return grille", "albedo": {"to": "$colour * (0.72 + 0.55 * strands)", "mask": "felt"}, "roughness": {"to": 1, "mask": "felt"}, "metalness": {"to": 0, "mask": "felt"}}
+  ],
+  "outputs": {"mask": "felt"}
+}

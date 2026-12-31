@@ -1,8 +1,6 @@
 {
   "name": "foam",
   "description": "Foam risen in a block or a mould, then sliced: bubbles that grew until they met, drawn out the way it rose (the stock's axis), a few that ran together into big ones, the density in soft bands where the rise slowed. A cut opens every bubble it passes. Handled edges crumble; pressed places shine. The defaults are grey polyurethane packing foam. cell: a bubble across; closed 1: a tight-celled moulded foam (toys, grips, seals) with only a faint grain.",
-  "stock": {"description": "the block: metres, the axis the way it rose"},
-  "samples": 2,
   "params": {
     "colour": [0.16, 0.16, 0.17],
     "cell": 0.0016,
@@ -14,35 +12,15 @@
     "grime": 1,
     "contact": 1
   },
-  "let": {
-    "p": "vec(stock.x, stock.y, stock.z / $rise)",
-    "c": "grains(p, $cell, 1, 0.5)",
-    "hollow": "smooth(0.04 * $cell, 0.3 * $cell, c.x) * (1 - 0.8 * $closed)",
-    "b": "grains(vec(p.x, p.y, p.z * 0.8), 0.016, 2, 1.2)",
-    "run": "$coarse * (1 - $closed) * (1 - smooth(0.0010, 0.0019, b.y + 0.0012 * rand(b.z * 9973, 3)))",
-    "band": "noise(vec(p.x * 0.25, p.y * 0.25, p.z), 28, 3, 4)",
-    "blotch": "noise(stock, 9, 2, 5)",
-    "bite": "$crumble * smooth(0.25, 0.75, convex) * smooth(0.55, 0.68, noise(stock, 170, 3, 6))",
-    "hand": "contact * $contact"
-  },
-  "layers": [
-    {
-      "name": "cells",
-      "albedo": "$colour * (1.12 - 0.09 * $closed + 0.24 * (band - 0.5) + 0.12 * (blotch - 0.5) + 0.14 * (rand(c.z * 9973, 7) - 0.5)) * (1 - 0.42 * hollow) * (1 - 0.45 * run)",
-      "roughness": "$roughness",
-      "metalness": 0,
-      "height": "-0.35 * $cell * hollow - 0.0009 * run"
-    },
-    {
-      "name": "crumbled edges",
-      "albedo": {"to": "below * 1.12", "mask": "bite"},
-      "height": {"to": "below - 0.0008 * bite", "mask": "bite"}
-    },
-    {
-      "name": "hands and corners",
-      "albedo": {"to": "below * 0.72", "mask": "$grime * clamp01(0.5 * hand + 0.5 * smooth(0.1, 0.5, occlusion) * band)"},
-      "roughness": {"to": "$roughness - 0.2", "mask": "hand * 0.6"}
-    }
-  ],
-  "debug": ["hollow", "run", "bite"]
+  "stock": {"description": "the block: metres, the axis the way it rose"},
+  "samples": 2,
+  "debug": ["hollow", "hollow_large", "bite"],
+  "stages": [
+    {"type": "foam_cells", "name": "hollow", "place": "stock", "rise": "$rise", "size": "$cell", "closed": "$closed", "coarse": "$coarse"},
+    {"type": "value", "name": "blotch", "expression": "noise(stock, 9, 2, 5)"},
+    {"type": "layer", "name": "cells", "albedo": "$colour * (1.12 - 0.09 * $closed + 0.24 * (hollow_band - 0.5) + 0.12 * (blotch - 0.5) + 0.14 * (rand(hollow_cell.z * 9973, 7) - 0.5)) * (1 - 0.42 * hollow) * (1 - 0.45 * hollow_large)", "roughness": "$roughness", "metalness": 0, "height": "-0.35 * $cell * hollow - 0.0009 * hollow_large"},
+    {"type": "bitten_edges", "name": "bite", "amount": "$crumble", "place": "stock"},
+    {"type": "value", "name": "hand", "expression": "contact * $contact"},
+    {"type": "layer", "name": "hands and corners", "albedo": {"to": "below * 0.72", "mask": "$grime * clamp01(0.5 * hand + 0.5 * smooth(0.1, 0.5, occlusion) * hollow_band)"}, "roughness": {"to": "$roughness - 0.2", "mask": "hand * 0.6"}}
+  ]
 }

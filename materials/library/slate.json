@@ -1,8 +1,6 @@
 {
   "name": "slate",
   "description": "Slate, as mud became it: beds of mud and silt, folded, then squeezed until every flake of mica turned to lie one way, so it splits along that and not along the beds, which cross the split face as faint ribbons; pale spots where the iron was drawn out, flattened with the rest; a few cracks filled with quartz, and cubes of pyrite grown last. The stock's axis is across the cleavage: a face across the axis is the split one. Split (riven): leaves breaking off in shallow steps, a dull sheen.",
-  "stock": {"description": "the quarry block, its axis across the cleavage: metres"},
-  "samples": 2,
   "params": {
     "colour": [0.066, 0.076, 0.09],
     "silt": [0.115, 0.125, 0.135],
@@ -19,69 +17,19 @@
     "contact": 1,
     "edge": 1
   },
-  "generators": [
-    {"type": "blur", "name": "broken", "source": "smooth(0.03, 0.12, crease)", "radius": 0.004}
-  ],
-  "let": {
-    "face": "smooth(0.6, 0.9, abs(stockNormal.z))",
-    "old": "0.8 * stock.x + 0.12 * stock.y + 0.58 * stock.z + 0.05 * sin(7 * stock.x - 9 * stock.z) + 0.012 * (noise(stock, 12, 3, 1) - 0.5)",
-    "bed": "layers(old, 0.032, 0.95, 2)",
-    "thin": "layers(old, 0.005, 0.95, 3)",
-    "silty": "$ribbons * clamp01(0.75 * smooth(0.6, 0.95, rand(bed.x, 4)) * (1 - 0.8 * bed.y) + 0.22 * rand(thin.x, 5))",
-
-    "l": "vec(stock.x, stock.y * 0.14, stock.z * 4)",
-    "mica": "noise(l, 420, 3, 6)",
-    "drift": "0.004 * (noise(vec(stock.x, stock.y * 0.35, stock.z), 13, 3, 7) - 0.5) + 0.0007 * (noise(vec(stock.x, stock.y * 0.4, stock.z), 70, 3, 8) - 0.5)",
-    "leaf": "layers(stock.z + drift, $leaf, 0.95, 9)",
-    "lip": "leaf.y * leaf.z",
-
-    "s": "vec(stock.x, stock.y * 0.62, stock.z * 5)",
-    "a": "grains(s, 0.075, 10, 1.5)",
-    "spotIn": "$spots * (1 - smooth(-0.0012, 0.0012, a.y - 0.021 + 0.004 * noise(stock, 90, 2, 11)))",
-
-    "kw": "stock + (vec(noise(stock, 9, 3, 12), noise(stock, 9, 3, 13), noise(stock, 9, 3, 14)) - 0.5) * 0.06",
-    "crack": "layers(0.55 * kw.x + 0.75 * kw.y + 0.37 * kw.z, 0.3, 0.95, 15)",
-    "k": "min(crack.y, 1 - crack.y) * crack.z",
-    "vein": "$veins * (1 - smooth(0.0002, 0.0007, k - 0.008 * max(0, noise(stock, 9, 2, 16) - 0.45))) * smooth(0.55, 0.62, noise(stock, 5, 2, 17))",
-    "y": "grains(stock, 0.028, 18, 1.2, 1, 1, 1, 1)",
-    "cube": "$pyrite * (1 - smooth(-0.00005, 0.00005, y.y - 0.0045)) * smooth(0.8, 0.81, rand(y.z * 9973, 19))",
-    "weep": "$pyrite * (1 - smooth(0.0045, 0.0085, y.y)) * smooth(0.8, 0.81, rand(y.z * 9973, 19)) * 0.5",
-
-    "hand": "contact * $contact"
-  },
-  "layers": [
-    {
-      "name": "mud turned to mica",
-      "albedo": "mix($colour, $silt, silty) * (0.92 + 0.3 * (mica - 0.5) + 0.3 * (noise(stock, 35, 3, 20) - 0.5) + 0.22 * (rand(leaf.x, 21) - 0.5))",
-      "roughness": "$roughness + 0.1 * silty + 0.12 * (mica - 0.5) + 0.12 * (1 - face)",
-      "metalness": 0,
-      "height": "mix(0.00012 * rand(leaf.x, 22), $riven * (0.00005 * mica - lip), face)"
-    },
-    {
-      "name": "drawn spots",
-      "albedo": {"to": "$spot * (0.9 + 0.3 * (mica - 0.5))", "mask": "spotIn * 0.6"}
-    },
-    {
-      "name": "quartz",
-      "albedo": {"to": "$quartz * (0.75 + 0.45 * noise(stock, 330, 3, 23))", "mask": "vein * 0.9"},
-      "roughness": {"to": 0.34, "mask": "vein"},
-      "height": {"to": "below + 0.0002 * noise(stock, 400, 2, 24)", "mask": "vein"}
-    },
-    {
-      "name": "pyrite",
-      "albedo": {"to": "$rust", "mask": "weep * (1 - cube)"},
-      "roughness": {"to": 0.3, "mask": "cube"},
-      "metalness": {"to": 1, "mask": "cube"}
-    },
-    {
-      "name": "pyrite's face",
-      "albedo": {"to": "vec(0.62, 0.52, 0.34)", "mask": "cube"}
-    },
-    {
-      "name": "hands and edges",
-      "albedo": {"to": "below * 1.45", "mask": "clamp01($edge * smooth(0.25, 0.8, convex) * 0.35)"},
-      "roughness": {"to": "below - 0.12", "mask": "hand"}
-    }
-  ],
-  "debug": ["silty", "vein", "spotIn"]
+  "stock": {"description": "the quarry block, its axis across the cleavage: metres"},
+  "samples": 2,
+  "debug": ["silty", "vein", "spotIn"],
+  "stages": [
+    {"type": "silty_bands", "name": "silty", "place": "stock", "amount": "$ribbons"},
+    {"type": "cleaved", "name": "leaf", "place": "stock", "leaf": "$leaf"},
+    {"type": "value", "name": "face", "expression": "smooth(0.6, 0.9, abs(stockNormal.z))"},
+    {"type": "layer", "name": "mud turned to mica", "albedo": "mix($colour, $silt, silty) * (0.92 + 0.3 * (leaf_mica - 0.5) + 0.3 * (noise(stock, 35, 3, 20) - 0.5) + 0.22 * (rand(leaf.x, 21) - 0.5))", "roughness": "$roughness + 0.1 * silty + 0.12 * (leaf_mica - 0.5) + 0.12 * (1 - face)", "metalness": 0, "height": "mix(0.00012 * rand(leaf.x, 22), $riven * (0.00005 * leaf_mica - leaf_lip), face)"},
+    {"type": "drawn_spots", "name": "spotIn", "place": "stock", "amount": "$spots", "colour": "$spot", "grain": "leaf_mica"},
+    {"type": "quartz_veins", "name": "vein", "place": "stock", "amount": "$veins", "colour": "$quartz"},
+    {"type": "pyrite", "name": "cube", "place": "stock", "amount": "$pyrite", "rust": "$rust"},
+    {"type": "value", "name": "hand", "expression": "contact * $contact"},
+    {"type": "layer", "name": "hands and edges", "albedo": {"to": "below * 1.45", "mask": "clamp01($edge * smooth(0.25, 0.8, convex) * 0.35)"}, "roughness": {"to": "below - 0.12", "mask": "hand"}},
+    {"type": "broken_face", "name": "rough", "radius": 0.004}
+  ]
 }

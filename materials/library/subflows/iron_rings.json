@@ -1,0 +1,16 @@
+{
+  "name": "iron_rings",
+  "description": "Rings and bands that iron leaves in stone as water soaks through it.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "amount": {"default": 1, "description": "how much", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "front", "expression": "noise(vec(place.x, place.y, place.z * 1.6), 5.5, 3, 19) + 0.02 * noise(place, 90, 2, 20)"},
+    {"type": "value", "name": "ring", "expression": "front * 26"},
+    {"type": "value", "name": "ringUp", "expression": "ring - floor(ring)"},
+    {"type": "value", "name": "bands", "expression": "smooth(0.35, 0.95, ringUp) * (1 - smooth(0.95, 1, ringUp)) * smooth(0.25, 0.8, rand(ring, 21))"},
+    {"type": "value", "name": "soaked", "expression": "$amount * clamp01(0.85 * bands * smooth(0.44, 0.6, noise(place, 4, 2, 22)) + 0.35 * smooth(0.5, 0.75, front))"}
+  ],
+  "outputs": {"soaked": "soaked"}
+}

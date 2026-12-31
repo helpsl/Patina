@@ -1,0 +1,17 @@
+{
+  "name": "growth_bands",
+  "description": "Bands of three widths, as each season left them: where iron came, 0 to 1, and `milky`, where it is clouded.",
+  "inputs": {
+    "age": {"default": "position.z", "description": "how far out it grew, metres"},
+    "width": {"default": 0.03, "description": "of the widest, metres", "least": 0.0005, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "wide", "expression": "layers(age, $width, 0.95, 10)"},
+    {"type": "value", "name": "mid", "expression": "layers(age, $width * 0.2, 0.95, 11)"},
+    {"type": "value", "name": "fine", "expression": "layers(age, $width * 0.035, 0.9, 12)"},
+    {"type": "value", "name": "season", "expression": "rand(wide.x, 13)"},
+    {"type": "value", "name": "ironed", "expression": "clamp01(smooth(0.6, 0.95, season) * smooth(0.25, 0.7, rand(mid.x, 14)) + 0.6 * smooth(0.8, 0.92, rand(mid.x, 15)) + 0.34 * smooth(0.55, 0.9, rand(fine.x, 16)))"},
+    {"type": "value", "name": "milky", "expression": "clamp01(smooth(0.5, 0.2, season) * (0.35 + 0.65 * rand(mid.x, 17)) + 0.6 * smooth(0.6, 0.85, rand(mid.x, 18)) + 0.35 * (rand(fine.x, 19) - 0.3))"}
+  ],
+  "outputs": {"ironed": "ironed", "milky": "milky"}
+}

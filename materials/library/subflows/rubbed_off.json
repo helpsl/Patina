@@ -1,0 +1,10 @@
+{
+  "name": "rubbed_off",
+  "description": "A thin coat rubbed off: where it is handled, and along its edges, ragged. A mask, 0 to 1.",
+  "inputs": {
+    "handled": {"default": 1, "description": "how much hands take off", "least": 0, "most": 2},
+    "edge": {"default": 0.5, "description": "and edges lose", "least": 0, "most": 2}
+  },
+  "stages": [],
+  "outputs": {"mask": "clamp01(contact * $handled + $edge * smooth(0.35, 0.8, convex + 0.25 * (fbm(160, 3, 71) - 0.5)))"}
+}

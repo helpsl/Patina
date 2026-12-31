@@ -1,0 +1,20 @@
+{
+  "name": "sheeted_grains",
+  "description": "Grains sorted into sheets: feldspar and quartz, their colour; and `mica`, where the dark flakes are, with `flake`, one's own cell.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "height": {"default": "position.z", "description": "how high in the beds, metres"},
+    "dark": {"default": 0.5, "description": "how dark the band is, 0 to 1"},
+    "feldspar": {"default": [0.44, 0.4, 0.355], "description": "its colour"},
+    "quartz": {"default": [0.27, 0.265, 0.255], "description": "its colour"}
+  },
+  "stages": [
+    {"type": "value", "name": "q", "expression": "vec(place.x * 0.42, place.y * 0.42, height)"},
+    {"type": "value", "name": "m", "expression": "grains(q, 0.0009, 15, 0.8)"},
+    {"type": "value", "name": "g", "expression": "grains(q, 0.0013, 16, 0.6)"},
+    {"type": "value", "name": "isMica", "expression": "smooth(-0.03, 0.03, 0.06 + 0.86 * dark - rand(m.z * 9973, 17))"},
+    {"type": "value", "name": "isQuartz", "expression": "smooth(0.52, 0.54, rand(g.z * 9973, 18))"},
+    {"type": "value", "name": "light", "expression": "mix($feldspar * (0.78 + 0.4 * rand(g.z * 9973, 28)), $quartz * (0.75 + 0.45 * rand(g.z * 9973, 29)), isQuartz)"}
+  ],
+  "outputs": {"light": "light", "mica": "isMica", "flake": "m"}
+}

@@ -1,0 +1,16 @@
+{
+  "name": "healed_veins",
+  "description": "Old veins healed, wandering and of every width; `halo`: beside the largest; `off`: how far they are, 0 to 0.5.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "amount": {"default": 1, "description": "how many", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "v", "expression": "place + (vec(noise(place, 5, 4, 13), noise(place, 5, 4, 14), noise(place, 5, 4, 15)) - 0.5) * 0.14"},
+    {"type": "value", "name": "oldA", "expression": "abs(noise(vec(v.x, v.y * 0.45, v.z), 6.5, 2, 16) - 0.5)"},
+    {"type": "value", "name": "oldB", "expression": "abs(noise(vec(v.x * 0.5, v.y, v.z), 15, 2, 17) - 0.5)"},
+    {"type": "value", "name": "thick", "expression": "smooth(0.35, 0.75, noise(place, 8, 3, 18))"},
+    {"type": "value", "name": "healed", "expression": "$amount * (0.15 + 0.85 * smooth(0.4, 0.62, noise(place, 2.6, 2, 68))) * clamp01(0.95 * (1 - smooth(0.001, 0.007 + 0.03 * thick * thick, oldA)) * (0.35 + 0.65 * thick) + 0.7 * (1 - smooth(0.002, 0.02, oldB)) * smooth(0.42, 0.65, noise(place, 10, 2, 19)))"}
+  ],
+  "outputs": {"healed": "healed", "oldA": "oldA", "thick": "thick"}
+}

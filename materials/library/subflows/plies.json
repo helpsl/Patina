@@ -1,0 +1,21 @@
+{
+  "name": "plies",
+  "description": "Plies on each other, each laid its own way: the ply, as `layers` gives it; and its `angle`, radians.",
+  "inputs": {
+    "ply": {"default": 0.00025, "description": "how thick one is, metres", "least": 0.00002, "most": 0.02},
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "facing": {"default": "normal", "description": "which way it is cut there: `stockNormal` in a stone"},
+    "turn": {"default": 45, "description": "from one to the next, degrees", "least": 0, "most": 180},
+    "wound": {"default": 0, "description": "whether it is wound: 0 or 1", "least": 0, "most": 1},
+    "hoop": {"default": 0, "description": "how many go round", "least": 0, "most": 1},
+    "domed": {"default": 0, "description": "where it is a dome"}
+  },
+  "stages": [
+    {"type": "value", "name": "sag", "expression": "$ply * 0.5 * (noise(place, 90, 2, 2) - 0.5) * (1 - abs(facing.z))"},
+    {"type": "value", "name": "sheet", "expression": "layers(place.z + sag, $ply, 0, 3)"},
+    {"type": "value", "name": "four", "expression": "sheet.x - 4 * floor(sheet.x / 4)"},
+    {"type": "value", "name": "two", "expression": "sheet.x - 2 * floor(sheet.x / 2)"},
+    {"type": "value", "name": "angle", "expression": "0.0174532925 * mix($turn * mix(four, 2 * two - 1, $wound), 90, $wound * $hoop * (1 - domed) * smooth(1.4, 1.6, four))"}
+  ],
+  "outputs": {"sheet": "sheet", "angle": "angle"}
+}

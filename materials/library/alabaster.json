@@ -1,8 +1,6 @@
 {
   "name": "alabaster",
   "description": "Alabaster (gypsum), as a drying sea left it: white lumps of sulphate growing in soft mud beside the shore, pushing the mud aside into thin films between them, then all pressed flat by what came after; water came back into it and turned it to a felt of very fine crystals, cloudy and clear by turns, the iron of the mud spreading a little way into the white; last, thin seams of fibrous gypsum opened along the beds. Soft: its edges round and its polish is a glow. The stock's axis is up through the beds.",
-  "stock": {"description": "the bed: metres"},
-  "samples": 2,
   "params": {
     "colour": [0.734, 0.671, 0.594],
     "white": [0.8, 0.765, 0.71],
@@ -17,61 +15,43 @@
     "contact": 1,
     "edge": 1
   },
-  "generators": [
-    {"type": "blur", "name": "broken", "source": "smooth(0.03, 0.12, crease)", "radius": 0.006}
-  ],
-  "let": {
-    "w": "stock + (vec(noise(stock, 7, 3, 1), noise(stock, 7, 3, 2), noise(stock, 7, 3, 3)) - 0.5) * vec(0.13, 0.13, 0.06) + (vec(noise(stock, 60, 3, 4), noise(stock, 60, 3, 5), noise(stock, 60, 3, 6)) - 0.5) * vec(0.024, 0.024, 0.009)",
-    "p": "vec(w.x, w.y, w.z * $flat)",
-    "big": "grains(p, $lump, 7, 0.9)",
-    "small": "grains(p, $lump * 0.3, 8, 0.9)",
-    "bigEdge": "grainEdge(p, $lump, 7, 0.9)",
-    "smallEdge": "grainEdge(p, $lump * 0.3, 8, 0.9)",
-    "dirty": "smooth(0.4, 0.68, noise(vec(stock.x * 0.5, stock.y * 0.5, stock.z), 5, 3, 9))",
-    "film": "$muddy * dirty * smooth(0.36, 0.58, noise(stock, 21, 3, 30)) * (1 - smooth(0.0002, 0.0005 + 0.0032 * dirty * noise(stock, 55, 3, 10), bigEdge))",
-    "thread": "$muddy * dirty * smooth(0.45, 0.65, noise(stock, 16, 2, 11)) * line(smallEdge, 0.001, 1)",
-    "bled": "$muddy * clamp01(dirty * (1 - smooth(0, 0.011, bigEdge)) * (0.3 + 0.9 * noise(stock, 38, 3, 12)))",
-    "cloudy": "clamp01(0.5 + 1.5 * (noise(p, 26, 4, 13) - 0.5) + 0.5 * (rand(big.z * 9973, 14) - 0.5) + 0.35 * (rand(small.z * 9973, 15) - 0.5))",
-    "felt": "noise(stock, 1400, 2, 16)",
-    "sparkle": "noise(stock, 480, 2, 17)",
-    "s": "layers(stock.z + 0.02 * (noise(vec(stock.x, stock.y, stock.z * 0.5), 8, 3, 18) - 0.5), 0.16, 0.9, 19)",
-    "seam": "$seams * smooth(0.5, 0.62, noise(stock, 5, 2, 20)) * line(min(s.y, 1 - s.y) * s.z, 0.0018, 1)",
-    "rough": "broken",
-    "hand": "contact * $contact"
-  },
-  "layers": [
-    {
-      "name": "felt of gypsum",
-      "albedo": "mix($white, $cloud, cloudy) * (0.95 + 0.06 * felt + 0.04 * sparkle)",
-      "roughness": "$roughness + 0.08 * (cloudy - 0.5)",
-      "metalness": 0,
-      "height": "0.000004 * felt"
-    },
-    {
-      "name": "iron bled from the mud",
-      "albedo": {"to": "$stain", "mask": "bled * 0.7"}
-    },
-    {
-      "name": "mud between the lumps",
-      "albedo": {"to": "$mud * (0.8 + 0.5 * sparkle)", "mask": "clamp01(film * 0.85 + thread * 0.45)"},
-      "roughness": {"to": "$roughness + 0.2", "mask": "film"},
-      "height": {"to": "below - 0.00002", "mask": "film"}
-    },
-    {
-      "name": "fibrous seams",
-      "albedo": {"to": "$white * (0.95 + 0.13 * noise(vec(stock.x, stock.y, stock.z * 0.08), 1500, 2, 21))", "mask": "seam * 0.85"}
-    },
-    {
-      "name": "broken",
-      "albedo": {"to": "below * 1.03", "mask": "rough"},
-      "roughness": {"to": 0.55, "mask": "rough"},
-      "height": {"to": "0.0005 * noise(stock, 230, 4, 90)", "mask": "rough"}
-    },
-    {
-      "name": "hands and edges",
-      "albedo": {"to": "below * vec(0.93, 0.89, 0.82)", "mask": "hand * 0.5"},
-      "roughness": {"to": "below - 0.06", "mask": "hand"}
+  "stock": {"description": "the bed: metres"},
+  "samples": 2,
+  "debug": ["film", "film_bled", "seam"],
+  "library": {
+    "mud_films": {
+      "description": "Films and threads of mud between lumps, and the iron that bled from them.",
+      "inputs": {
+        "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+        "amount": {"default": 1, "description": "how much", "least": 0, "most": 1},
+        "off": {"default": 0.5, "description": "how far the next lump is, metres"},
+        "offSmall": {"default": 0.5, "description": "and the next small one"},
+        "stain": {"default": [0.68, 0.47, 0.31], "description": "the iron's colour"},
+        "mud": {"default": [0.33, 0.17, 0.1], "description": "the mud's"},
+        "sparkle": {"default": 0.5, "description": "its grain, 0 to 1"},
+        "roughness": {"default": 0.24, "description": "of the stone", "least": 0, "most": 1}
+      },
+      "stages": [
+        {"type": "value", "name": "dirty", "expression": "smooth(0.4, 0.68, noise(vec(place.x * 0.5, place.y * 0.5, place.z), 5, 3, 9))"},
+        {"type": "value", "name": "film", "expression": "$amount * dirty * smooth(0.36, 0.58, noise(place, 21, 3, 30)) * (1 - smooth(0.0002, 0.0005 + 0.0032 * dirty * noise(place, 55, 3, 10), off))"},
+        {"type": "value", "name": "thread", "expression": "$amount * dirty * smooth(0.45, 0.65, noise(place, 16, 2, 11)) * line(offSmall, 0.001, 1)"},
+        {"type": "value", "name": "bled", "expression": "$amount * clamp01(dirty * (1 - smooth(0, 0.011, off)) * (0.3 + 0.9 * noise(place, 38, 3, 12)))"},
+        {"type": "layer", "name": "iron bled from the mud", "albedo": {"to": "$stain", "mask": "bled * 0.7"}},
+        {"type": "layer", "name": "mud between the lumps", "albedo": {"to": "$mud * (0.8 + 0.5 * sparkle)", "mask": "clamp01(film * 0.85 + thread * 0.45)"}, "roughness": {"to": "$roughness + 0.2", "mask": "film"}, "height": {"to": "below - 0.00002", "mask": "film"}}
+      ],
+      "outputs": {"film": "film", "bled": "bled"}
     }
-  ],
-  "debug": ["film", "bled", "seam"]
+  },
+  "stages": [
+    {"type": "lumps", "name": "bigEdge", "place": "stock", "flat": "$flat", "size": "$lump"},
+    {"type": "value", "name": "felt", "expression": "noise(stock, 1400, 2, 16)"},
+    {"type": "value", "name": "sparkle", "expression": "noise(stock, 480, 2, 17)"},
+    {"type": "layer", "name": "felt of gypsum", "albedo": "mix($white, $cloud, bigEdge_cloudy) * (0.95 + 0.06 * felt + 0.04 * sparkle)", "roughness": "$roughness + 0.08 * (bigEdge_cloudy - 0.5)", "metalness": 0, "height": "0.000004 * felt"},
+    {"type": "mud_films", "name": "film", "place": "stock", "amount": "$muddy", "off": "bigEdge", "offSmall": "bigEdge_smallEdge", "stain": "$stain", "mud": "$mud", "sparkle": "sparkle", "roughness": "$roughness"},
+    {"type": "fibrous_seams", "name": "seam", "place": "stock", "amount": "$seams", "colour": "$white"},
+    {"type": "broken_face", "name": "rough"},
+    {"type": "layer", "name": "broken", "albedo": {"to": "below * 1.03", "mask": "rough"}, "roughness": {"to": 0.55, "mask": "rough"}, "height": {"to": "0.0005 * noise(stock, 230, 4, 90)", "mask": "rough"}},
+    {"type": "value", "name": "hand", "expression": "contact * $contact"},
+    {"type": "layer", "name": "hands and edges", "albedo": {"to": "below * vec(0.93, 0.89, 0.82)", "mask": "hand * 0.5"}, "roughness": {"to": "below - 0.06", "mask": "hand"}}
+  ]
 }

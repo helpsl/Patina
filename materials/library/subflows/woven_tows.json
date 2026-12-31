@@ -1,0 +1,36 @@
+{
+  "name": "woven_tows",
+  "description": "Flat tows of fibres, woven or side by side: which of two ways the one on top goes, 0 or 1; `across` it, 0 in its middle to 1 at its edge; `along`, metres; `end`, how much it is cut across, `own`, one number each; `sideways`, across it in metres.",
+  "inputs": {
+    "width": {"default": 0.002, "description": "of a tow, metres", "least": 0.0001, "most": 0.05},
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "ply": {"default": "layers(position.z, 0.00025, 0, 3)", "description": "the ply, as `layers` gives it"},
+    "angle": {"default": 0.5, "description": "of the ply, radians"},
+    "facing": {"default": "normal", "description": "which way it is cut there: `stockNormal` in a stone"},
+    "weave": {"default": 2, "description": "0: side by side; 1: plain; 2: twill", "least": 0, "most": 2}
+  },
+  "stages": [
+    {"type": "value", "name": "drift", "expression": "$width * 0.18 * (noise(vec(place.x, place.y, ply.x), 70, 2, 4) - 0.5)"},
+    {"type": "value", "name": "u", "expression": "place.x * cos(angle) + place.y * sin(angle) + drift + 0.013 * rand(ply.x, 5)"},
+    {"type": "value", "name": "v", "expression": "place.y * cos(angle) - place.x * sin(angle) + drift + 0.013 * rand(ply.x, 6)"},
+    {"type": "value", "name": "nu", "expression": "abs(facing.x * cos(angle) + facing.y * sin(angle))"},
+    {"type": "value", "name": "nv", "expression": "abs(facing.y * cos(angle) - facing.x * sin(angle))"},
+    {"type": "value", "name": "iu", "expression": "floor(u / $width)"},
+    {"type": "value", "name": "iv", "expression": "floor(v / $width)"},
+    {"type": "value", "name": "fu", "expression": "u / $width - iu"},
+    {"type": "value", "name": "fv", "expression": "v / $width - iv"},
+    {"type": "value", "name": "step", "expression": "iu + iv"},
+    {"type": "value", "name": "plain", "expression": "step - 2 * floor(step / 2)"},
+    {"type": "value", "name": "s4", "expression": "step - 4 * floor(step / 4)"},
+    {"type": "value", "name": "twill", "expression": "1 - smooth(1.4, 1.6, s4)"},
+    {"type": "value", "name": "warpOver", "expression": "mix(1, mix(plain, twill, clamp01($weave - 1)), clamp01($weave))"},
+    {"type": "value", "name": "upper", "expression": "smooth(0.46, 0.54, ply.y)"},
+    {"type": "value", "name": "warp", "expression": "mix(1, mix(1 - warpOver, warpOver, upper), clamp01($weave))"},
+    {"type": "value", "name": "a", "expression": "mix(u, v, warp)"},
+    {"type": "value", "name": "fa", "expression": "mix(fu, fv, warp)"},
+    {"type": "value", "name": "l", "expression": "mix(v, u, warp)"},
+    {"type": "value", "name": "tn2", "expression": "mix(nv, nu, warp)"},
+    {"type": "value", "name": "id", "expression": "mix(iu, iv, warp) + 1000 * ply.x + 500 * warp"}
+  ],
+  "outputs": {"warp": "warp", "sideways": "a", "place": "fa", "along": "l", "cut": "tn2", "own": "id"}
+}

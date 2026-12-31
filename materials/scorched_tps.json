@@ -9,52 +9,12 @@
     "streaks": 1,
     "erosion": 1
   },
-  "generators": [
-    {"type": "exposure", "name": "windward", "direction": [0, 1, 0], "cone": 60, "reach": 1, "rays": 16},
-    {
-      "type": "flow",
-      "name": "gas",
-      "description": "streaks drawn along the airflow, from where the flow meets the surface",
-      "source": "0.2 + windward",
-      "direction": [0, -1, 0],
-      "seeds": 0.25,
-      "length": 0.6,
-      "meander": 0.15,
-      "width": 0.006,
-      "spread": 0.01
-    }
-  ],
-  "let": {
-    "broad": "fbm(4, 3, 1)",
-    "medium": "fbm(30, 3, 2)",
-    "grain": "fbm(1200, 2, 4)",
-    "edgeMask": "smooth(0.1, 0.45, convex)",
-    "glazed": "$streaks * smooth(0.3, 0.95, gas) * (0.5 + 0.6 * medium)",
-    "sooty": "$streaks * smooth(0.1, 0.7, gasDeposit)",
-    "eroded": "$erosion * edgeMask * smooth(0.35, 0.7, fbm(150, 3, 6) + 0.2 * edgeMask)"
-  },
-  "layers": [
-    {
-      "name": "coating",
-      "albedo": "$coating * (1 + 0.5 * (broad - 0.5) + 0.25 * (medium - 0.5) + 0.1 * (grain - 0.5))",
-      "roughness": "$roughness * (1 + 0.08 * (grain - 0.5))",
-      "height": "0.00005 * grain"
-    },
-    {
-      "name": "glazed streaks",
-      "albedo": {"to": "$glaze", "mask": "glazed * 0.35"},
-      "roughness": {"to": 0.55, "mask": "glazed * 0.7"}
-    },
-    {
-      "name": "soot",
-      "albedo": {"to": "$soot", "mask": "sooty * 0.8"},
-      "roughness": {"to": 0.95, "mask": "sooty"}
-    },
-    {
-      "name": "eroded edges",
-      "albedo": {"to": "below * 2.5 + 0.06", "mask": "eroded * 0.6"},
-      "height": {"to": "below - 0.0002", "mask": "eroded"}
-    }
-  ],
-  "debug": ["glazed", "sooty", "eroded"]
+  "debug": ["gas", "gas_sooty", "gas_eroded"],
+  "stages": [
+    {"type": "value", "name": "broad", "expression": "fbm(4, 3, 1)"},
+    {"type": "value", "name": "medium", "expression": "fbm(30, 3, 2)"},
+    {"type": "value", "name": "grain", "expression": "fbm(1200, 2, 4)"},
+    {"type": "layer", "name": "coating", "albedo": "$coating * (1 + 0.5 * (broad - 0.5) + 0.25 * (medium - 0.5) + 0.1 * (grain - 0.5))", "roughness": "$roughness * (1 + 0.08 * (grain - 0.5))", "height": "0.00005 * grain"},
+    {"type": "hot_gas", "name": "gas", "streaks": "$streaks", "noise": "medium", "erosion": "$erosion", "glaze": "$glaze", "soot": "$soot"}
+  ]
 }

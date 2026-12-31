@@ -79,6 +79,8 @@ struct Value {
 };
 // A layer painted over those before it.
 struct Layer {
+    bool fresh = false;   // what follows is a look of its own, painted on nothing, up to a layer with an `over`
+    std::string over;     // where that look then goes over what was there, 0 to 1 (not given: this layer ends none)
     Channel albedo = {}, roughness = {}, metalness = {}, height = {};
     Channel film = {}, filmThickness = {};   // of a material with a "film" (MaterialChain::more)
     Channel arrival = {}, thickness = {};    // of a growth by itself ("arrival": growth.hpp)
@@ -171,7 +173,7 @@ struct MaterialChain {
     std::vector<Stage> stages = {};       // in order: each reads only those before it, and one that draws a map only maps
     int samples = 1;                      // a side, of each texel (1 to 4)
     std::vector<std::string> debug = {};  // up to 3 values shown as the masks image
-    std::vector<std::pair<std::string, std::string>> subflows = {};   // its own, by name, as JSON; before a built-in of the same name
+    std::vector<std::pair<std::string, std::string>> library = {};   // its own, by name, as JSON; before a built-in of the same name
     std::string conditions = {};          // what it is in, a JSON object (growth.hpp)
     std::string more = {};                // a JSON object of the rest: "stock", "detail", "fineDetail", "film" and "arrival" (the README)
 
@@ -185,12 +187,13 @@ struct MaterialChain {
     MaterialChain expanded() const;   // each sub-flow and growth as the plain stages it stands for: what is baked
 };
 
-// The sub-flows there are for a material: its own, and those built in.
+// The sub-flows there are for a material: its own, those built in, and the built-in materials.
 struct SubflowType {
     StageType type;                      // as any stage's; its `makes`: "layer" if it paints, else "value"
     std::vector<std::string> outputs;    // the first is read by the stage's name, others by NAME_output
     bool growth = false;                 // something grows in it: it goes by the conditions
     bool builtin = false;
+    bool material = false;               // it is a whole material: its parameters, and "where" it goes over what is there
     std::string definition;              // its JSON
 };
 std::vector<SubflowType> SubflowTypes(const MaterialChain* material = nullptr);

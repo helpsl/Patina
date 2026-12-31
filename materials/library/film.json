@@ -1,88 +1,29 @@
 {
   "name": "film",
   "description": "Polyimide film on a cloth backing (a blanket of solar cells' back): amber, darkened to brown where the sun lies on it, folded every so often with a pale worn crease at each fold, fine crazing, the flat silver tracks of its wiring showing through, pin pricks from dust strikes.",
-  "stock": {
-    "description": "the sheet: x and z across it, metres"
-  },
   "params": {
-    "colour": [
-      0.42,
-      0.2,
-      0.045
-    ],
-    "dark": [
-      0.15,
-      0.066,
-      0.022
-    ],
-    "track": [
-      0.44,
-      0.42,
-      0.38
-    ],
+    "colour": [0.42, 0.2, 0.045],
+    "dark": [0.15, 0.066, 0.022],
+    "track": [0.44, 0.42, 0.38],
     "roughness": 0.34,
     "fold": 0.38,
     "tracks": 1,
     "wrinkle": 1
   },
-  "let": {
-    "f": "stock.z / $fold + 0.5",
-    "df": "abs(f - floor(f) - 0.5) * $fold",
-    "foldLine": "1 - smooth(0.002, 0.007, df)",
-    "t": "stock.x / 0.31",
-    "dt": "abs(t - floor(t) - 0.5) * 0.31",
-    "tr": "$tracks * (1 - smooth(0.008, 0.0095, dt))",
-    "sun": "smooth(0.35, 0.7, fbm(1.7, 3, 4))",
-    "craze": "smooth(0.012, 0.0, abs(fbm(26, 3, 7) - 0.5)) * smooth(0.45, 0.65, fbm(3, 2, 8))",
-    "pit, bigPit": "specks(0.012, 0.06, 31)"
-  },
-  "layers": [
-    {
-      "name": "film",
-      "albedo": "mix($colour, $dark, 0.75 * sun) * (0.92 + 0.16 * fbm(14, 2, 1))",
-      "roughness": "$roughness + 0.12 * sun",
-      "metalness": 0,
-      "height": "$wrinkle * (0.0012 * (fbm(5, 3, 2) - 0.5) + 0.0005 * (fbm(22, 2, 3) - 0.5) - 0.0008 * foldLine)"
-    },
-    {
-      "name": "tracks",
-      "albedo": {
-        "to": "$track",
-        "mask": "0.55 * tr"
-      },
-      "roughness": {
-        "to": 0.3,
-        "mask": "tr"
-      }
-    },
-    {
-      "name": "folds",
-      "albedo": {
-        "to": "below * 0.7 + vec(0.16, 0.13, 0.09)",
-        "mask": "0.7 * foldLine"
-      },
-      "roughness": {
-        "to": 0.6,
-        "mask": "foldLine"
-      }
-    },
-    {
-      "name": "crazing",
-      "albedo": {
-        "to": "below * 0.55",
-        "mask": "craze"
-      },
-      "roughness": {
-        "to": 0.65,
-        "mask": "craze"
-      }
-    },
-    {
-      "name": "pits",
-      "albedo": {
-        "to": "vec(0.03, 0.025, 0.02)",
-        "mask": "max(pit, bigPit)"
-      }
-    }
+  "stock": {"description": "the sheet: x and z across it, metres"},
+  "stages": [
+    {"type": "value", "name": "sun", "expression": "smooth(0.35, 0.7, fbm(1.7, 3, 4))"},
+    {"type": "value", "name": "f", "expression": "stock.z / $fold + 0.5"},
+    {"type": "value", "name": "df", "expression": "abs(f - floor(f) - 0.5) * $fold"},
+    {"type": "value", "name": "foldLine", "expression": "1 - smooth(0.002, 0.007, df)"},
+    {"type": "layer", "name": "film", "albedo": "mix($colour, $dark, 0.75 * sun) * (0.92 + 0.16 * fbm(14, 2, 1))", "roughness": "$roughness + 0.12 * sun", "metalness": 0, "height": "$wrinkle * (0.0012 * (fbm(5, 3, 2) - 0.5) + 0.0005 * (fbm(22, 2, 3) - 0.5) - 0.0008 * foldLine)"},
+    {"type": "value", "name": "t", "expression": "stock.x / 0.31"},
+    {"type": "value", "name": "dt", "expression": "abs(t - floor(t) - 0.5) * 0.31"},
+    {"type": "value", "name": "tr", "expression": "$tracks * (1 - smooth(0.008, 0.0095, dt))"},
+    {"type": "layer", "name": "tracks", "albedo": {"to": "$track", "mask": "0.55 * tr"}, "roughness": {"to": 0.3, "mask": "tr"}},
+    {"type": "layer", "name": "folds", "albedo": {"to": "below * 0.7 + vec(0.16, 0.13, 0.09)", "mask": "0.7 * foldLine"}, "roughness": {"to": 0.6, "mask": "foldLine"}},
+    {"type": "fine_crazing", "name": "craze", "fineness": 26, "width": 0.012, "patches": 3, "from": 0.45, "to": 0.65},
+    {"type": "layer", "name": "crazing", "albedo": {"to": "below * 0.55", "mask": "craze"}, "roughness": {"to": 0.65, "mask": "craze"}},
+    {"type": "impact_pits", "name": "struck", "apart": 0.012, "density": 0.06, "colour": [0.03, 0.025, 0.02]}
   ]
 }

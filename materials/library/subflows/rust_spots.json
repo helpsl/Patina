@@ -1,0 +1,19 @@
+{
+  "name": "rust_spots",
+  "description": "Specks of rust in recesses, each in its stain.",
+  "inputs": {
+    "recess": {"default": "smooth(0.03, 0.3, max(crease, occlusion))", "description": "where water stays: any mask"},
+    "amount": {"default": 0.6, "description": "how much", "least": 0, "most": 1},
+    "colour": {"default": [0.21, 0.075, 0.026], "description": "its colour"},
+    "fine": {"default": "fbm(380, 3, 3)", "description": "and more finely"}
+  },
+  "stages": [
+    {"type": "value", "name": "rustZone", "expression": "clamp01(1.3 * recess + 0.7 * smooth(0.68, 0.76, fbm(25, 2, 41)))"},
+    {"type": "value", "name": "rs, rsBig", "expression": "specks(0.003, 0.5, 42)"},
+    {"type": "value", "name": "rustSeed", "expression": "$amount * rustZone * rs * smooth(0.35, 0.6, fbm(400, 2, 43, 1, 2.5, 1))"},
+    {"type": "value", "name": "rustStain", "expression": "$amount * rustZone * smooth(0.45, 0.68, fbm(120, 3, 44))"},
+    {"type": "layer", "name": "rust stain", "albedo": {"to": "$colour * 1.5", "mask": "rustStain * 0.5"}, "roughness": {"to": 0.7, "mask": "rustStain * 0.5"}, "metalness": {"to": 0.4, "mask": "rustStain * 0.5"}},
+    {"type": "layer", "name": "rust", "albedo": {"to": "$colour * (0.7 + 0.6 * fine)", "mask": "rustSeed"}, "roughness": {"to": 0.9, "mask": "rustSeed"}, "metalness": {"to": 0, "mask": "rustSeed"}, "height": {"to": "below + 0.00003", "mask": "rustSeed"}}
+  ],
+  "outputs": {"mask": "rustSeed"}
+}

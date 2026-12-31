@@ -1,0 +1,18 @@
+{
+  "name": "shattered",
+  "description": "Stone shattered and cemented again: `place`, where each piece came from; `gap`, how far in the cement it is, metres, below 0 in a piece.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "amount": {"default": 0.2, "description": "how far", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "w", "expression": "place + (vec(noise(place, 11, 4, 5), noise(place, 11, 4, 6), noise(place, 11, 4, 7)) - 0.5) * 0.12"},
+    {"type": "value", "name": "piece", "expression": "grains(vec(w.x, w.y * 0.8, w.z * 1.25), 0.1, 8, 0.5)"},
+    {"type": "value", "name": "crack", "expression": "grainEdge(vec(w.x, w.y * 0.8, w.z * 1.25), 0.1, 8, 0.5)"},
+    {"type": "value", "name": "width", "expression": "0.03 * pow(max(0, noise(place, 8, 4, 9) - 0.62 + 0.3 * $amount + 0.2 * (smooth(0.5, 0.7, noise(place, 2.2, 2, 69)) - 0.6)), 1.7)"},
+    {"type": "value", "name": "p2", "expression": "place + (vec(rand(piece.z * 9973, 10), rand(piece.z * 9973, 11), rand(piece.z * 9973, 12)) - 0.5) * 0.02 * $amount"},
+    {"type": "value", "name": "cemented", "expression": "inside(width - crack, 1)"},
+    {"type": "value", "name": "rim", "expression": "cemented * (1 - smooth(0.0002, 0.0009, width - crack))"}
+  ],
+  "outputs": {"place": "p2", "cemented": "cemented", "rim": "rim"}
+}

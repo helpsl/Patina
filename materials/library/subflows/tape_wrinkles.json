@@ -1,0 +1,33 @@
+{
+  "name": "tape_wrinkles",
+  "description": "A tape put on badly: folds across it and along it, in clusters. `crest`, their tops; `foot`, beside them, where dirt stays.",
+  "inputs": {
+    "folded": {"default": 0.45, "description": "how much of it is wrinkled", "least": 0, "most": 1},
+    "along": {"default": "uv.u", "description": "how far along the tape, metres"},
+    "across": {"default": "uv.v", "description": "and across it"},
+    "shift": {"default": 0, "description": "another number, others"},
+    "pinched": {"default": 1, "description": "how much lengthwise", "least": 0, "most": 1},
+    "wrinkled": {"default": 1, "description": "and across", "least": 0, "most": 1},
+    "crumpled": {"default": 0.2, "description": "and every way", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "cluster", "expression": "smooth(0.5 - $folded * 0.3, 0.66 - $folded * 0.3, 0.7 * fbm(14, 2, 7) + 0.3 * fbm(40, 2, 27))"},
+    {"type": "value", "name": "p1", "expression": "(along + 0.25 * across + 0.005 * (fbm(40, 2, 5) - 0.5)) / 0.018 + shift"},
+    {"type": "value", "name": "t1", "expression": "floor(p1)"},
+    {"type": "value", "name": "h1", "expression": "rand(t1, 41)"},
+    {"type": "value", "name": "tri1", "expression": "1 - abs(2 * (p1 - t1) - 1)"},
+    {"type": "value", "name": "sel", "expression": "smooth(0.42, 0.58, fbm(9, 2, 33) + 0.25 * ($pinched - $wrinkled))"},
+    {"type": "value", "name": "on1", "expression": "$wrinkled * (1 - sel) * smooth(0.35, 0.6, h1) * smooth(0.4, 0.56, fbm(22, 2, 21))"},
+    {"type": "value", "name": "p3", "expression": "(across + 0.03 * (fbm(14, 2, 14) - 0.5)) / 0.016 + shift * 1.7"},
+    {"type": "value", "name": "t3", "expression": "floor(p3)"},
+    {"type": "value", "name": "h3", "expression": "rand(t3, 43)"},
+    {"type": "value", "name": "tri3", "expression": "1 - abs(2 * (p3 - t3) - 1)"},
+    {"type": "value", "name": "on3", "expression": "$pinched * sel * smooth(0.45, 0.7, h3) * smooth(0.4, 0.56, fbm(18, 2, 22))"},
+    {"type": "value", "name": "ridge", "expression": "cluster * max(on1 * (0.6 * smooth(0.7, 1, tri1) + 0.4 * smooth(0.92, 1, tri1)), on3 * (0.6 * smooth(0.6, 1, tri3) + 0.4 * smooth(0.9, 1, tri3)))"},
+    {"type": "value", "name": "crinkle", "expression": "$crumpled * cluster * cluster * smooth(0.8, 0.98, 1 - abs(2 * fbm(90, 2, 11) - 1)) * smooth(0.45, 0.6, fbm(30, 2, 12))"},
+    {"type": "value", "name": "wrinkle", "expression": "clamp01(ridge + 0.5 * crinkle)"},
+    {"type": "value", "name": "crest", "expression": "cluster * max(on1 * smooth(0.9, 1, tri1), on3 * smooth(0.88, 1, tri3)) + 0.5 * crinkle"},
+    {"type": "value", "name": "foot", "expression": "cluster * max(on1 * (smooth(0.55, 0.75, tri1) - smooth(0.8, 0.92, tri1)), on3 * (smooth(0.5, 0.72, tri3) - smooth(0.78, 0.9, tri3)))"}
+  ],
+  "outputs": {"wrinkle": "wrinkle", "crest": "crest", "foot": "foot"}
+}

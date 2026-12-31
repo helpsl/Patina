@@ -1,0 +1,17 @@
+{
+  "name": "smeared_beds",
+  "description": "Beds folded and smeared out, some dark with carbon; and `at`, where they are read.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "fold": {"default": 1, "description": "how folded", "least": 0, "most": 2},
+    "amount": {"default": 1, "description": "how dark", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "bend", "expression": "0.12 * sin(8 * place.x + 3 * noise(place, 3, 2, 20)) + 0.05 * sin(23 * place.x + 9 * place.y)"},
+    {"type": "value", "name": "d", "expression": "vec(place.x * 0.22, place.y * 0.3, place.z + $fold * bend + 0.05 * (noise(place, 6, 3, 21) - 0.5))"},
+    {"type": "value", "name": "bed", "expression": "layers(d.z, 0.05, 0.95, 22)"},
+    {"type": "value", "name": "smear", "expression": "noise(d, 32, 5, 23)"},
+    {"type": "value", "name": "sooty", "expression": "$amount * clamp01(0.55 * smooth(0.55, 1, rand(bed.x, 24)) * smooth(0, 0.35, bed.y) * (1 - smooth(0.6, 1, bed.y)) + 0.9 * smooth(0.5, 0.78, smear)) * smooth(0.3, 0.65, noise(place, 4, 2, 25))"}
+  ],
+  "outputs": {"sooty": "sooty", "at": "d"}
+}

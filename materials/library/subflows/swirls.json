@@ -1,0 +1,14 @@
+{
+  "name": "swirls",
+  "description": "Oil drawn out in swirls on water: how thick it is, 0 to 1; and `where` it is at all.",
+  "inputs": {
+    "size": {"default": 0.05, "description": "of a swirl, metres", "least": 0.001, "most": 10},
+    "patchy": {"default": 0.6, "description": "how much of it has none", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "drift", "expression": "fbm(1 / max($size, 0.001), 3, 18)"},
+    {"type": "value", "name": "swirls", "expression": "fbm(1.6 / max($size, 0.001), 4, 19, 1, 0.45, 1)"},
+    {"type": "value", "name": "where", "expression": "1 - $patchy * smooth(0.52, 0.6, fbm(0.7 / max($size, 0.001), 3, 20))"}
+  ],
+  "outputs": {"swirls": "swirls", "drift": "drift", "where": "where"}
+}

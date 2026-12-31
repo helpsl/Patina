@@ -39,7 +39,7 @@ std::string WithGrowths(const std::string& material, const std::vector<GrowthReq
         const std::string name = "growth" + std::to_string(i + 1);
         std::string of = growths[i].definition;
         if (of.find('{') != std::string::npos) {   // (its JSON itself)
-            c.subflows.push_back({name + "_flow", of});
+            c.library.push_back({name + "_flow", of});
             of = name + "_flow";
         }
         json::Value stage = growths[i].settings.empty() ? json::Value::object() : json::parse(growths[i].settings);

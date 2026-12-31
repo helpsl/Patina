@@ -1,0 +1,11 @@
+{
+  "name": "crumbled_edges",
+  "description": "Edges crumbled away.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"}
+  },
+  "stages": [
+    {"type": "value", "name": "crumb", "expression": "smooth(0.25, 0.7, convex) * smooth(0.5, 0.62, noise(place, 240, 3, 13))"},
+    {"type": "layer", "name": "crumbled edges", "albedo": {"to": "below * 1.15", "mask": "crumb"}, "height": {"to": "below - 0.0009", "mask": "crumb"}}
+  ]
+}

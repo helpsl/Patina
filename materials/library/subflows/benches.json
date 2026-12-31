@@ -1,0 +1,16 @@
+{
+  "name": "benches",
+  "description": "Lips that stand out along a wall where lava stood a while: where, 0 to 1, and how `high`, metres.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "side": {"default": 1, "description": "where it is a wall, 0 to 1"},
+    "where": {"default": 1, "description": "where they can be: any mask"},
+    "slow": {"default": 0.5, "description": "whole regions with more, 0 to 1"}
+  },
+  "stages": [
+    {"type": "value", "name": "bench", "expression": "layers(place.z + 0.09 * (noise(vec(0.4 * place.x, 0.4 * place.y, place.z), 2.2, 3, 3) - 0.5), 0.16, 0.95, 4)"},
+    {"type": "value", "name": "lip", "expression": "side * where * rand(bench.x, 5) * rand(bench.x, 5) * smooth(0.4, 0.6, slow + 0.4 * (rand(bench.x, 6) - 0.5))"},
+    {"type": "value", "name": "lipHigh", "expression": "0.014 * lip * smooth(1, 0.78, bench.y) * bench.y * bench.y"}
+  ],
+  "outputs": {"high": "lipHigh"}
+}

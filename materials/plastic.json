@@ -10,55 +10,15 @@
     "scratches": 1,
     "soot": [0.06, 0.055, 0.05]
   },
-  "generators": [
-    {
-      "type": "scratches",
-      "name": "scratch",
-      "width": 0.0005,
-      "amount": "$scratches",
-      "density": "0.15 + 0.8 * contact + 0.2 * smooth(0.08, 0.3, convex)"
-    }
-  ],
-  "let": {
-    "broad": "fbm(6, 3, 1)",
-    "medium": "fbm(45, 3, 2)",
-    "grain": "fbm(2600, 2, 4)",
-    "edgeMask": "smooth(0.12, 0.45, convex)",
-    "hand": "contact * $contact",
-    "whitened": "$edge * edgeMask * smooth(0.52, 0.78, fbm(90, 3, 7) + 0.12 * edgeMask)",
-    "oily": "smooth(0.1, 0.6, hand) * (0.6 + 0.4 * medium)",
-    "grime": "$grime * clamp01((smooth(0.02, 0.22, occlusion) + 0.7 * smooth(0.04, 0.3, crease)) * (0.5 + medium))",
-    "sc": "scratch * (0.4 + 0.6 * smooth(0.0, 0.5, hand + edgeMask))"
-  },
-  "layers": [
-    {
-      "name": "plastic",
-      "albedo": "$colour * (1 + 0.06 * (broad - 0.5) + 0.04 * (grain - 0.5))",
-      "roughness": "$roughness * (1 + 0.25 * (grain - 0.5))",
-      "height": "0.000015 * grain"
-    },
-    {
-      "name": "oily",
-      "albedo": {"to": "below * 0.85", "mask": "oily * 0.7"},
-      "roughness": {"to": "$roughness * 0.55", "mask": "oily"},
-      "height": {"to": "below * 0.4", "mask": "oily"}
-    },
-    {
-      "name": "stress whitening",
-      "albedo": {"to": "below * 0.6 + 0.35", "mask": "whitened * 0.5"},
-      "roughness": {"to": 0.7, "mask": "whitened * 0.6"}
-    },
-    {
-      "name": "dirt",
-      "albedo": {"to": "$soot", "mask": "clamp01(grime * 0.6)"},
-      "roughness": {"to": 0.85, "mask": "clamp01(grime * 0.6)"}
-    },
-    {
-      "name": "scratches",
-      "albedo": {"to": "below * 1.4 + 0.03", "mask": "sc * 0.5"},
-      "roughness": {"to": 0.65, "mask": "sc * 0.6"},
-      "height": {"to": "below - 0.00001", "mask": "clamp01(sc * 1.5)"}
-    }
-  ],
-  "debug": ["whitened", "grime", "oily"]
+  "debug": ["whitened", "dirt_grime", "oily"],
+  "stages": [
+    {"type": "unevenness", "name": "uneven", "grain": 2600},
+    {"type": "layer", "name": "plastic", "albedo": "$colour * (1 + 0.06 * (uneven_broad - 0.5) + 0.04 * (uneven_grain - 0.5))", "roughness": "$roughness * (1 + 0.25 * (uneven_grain - 0.5))", "height": "0.000015 * uneven_grain"},
+    {"type": "value", "name": "hand", "expression": "contact * $contact"},
+    {"type": "oily", "name": "oily", "hand": "hand", "noise": "uneven", "roughness": "$roughness"},
+    {"type": "edges", "name": "edgeMask", "from": 0.12, "to": 0.45, "broad": 0},
+    {"type": "stress_whitening", "name": "whitened", "amount": "$edge", "edge": "edgeMask"},
+    {"type": "dirt", "name": "dirt", "amount": "$grime", "colour": "$soot", "cover": 0.6, "noise": "uneven"},
+    {"type": "scratch_marks", "name": "scratches", "amount": "$scratches", "where": "0.15 + 0.8 * contact + 0.2 * smooth(0.08, 0.3, convex)", "deep": "hand + edgeMask", "least": 0.4, "more": 0.6}
+  ]
 }

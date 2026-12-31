@@ -1,0 +1,13 @@
+{
+  "name": "stress_whitening",
+  "description": "Plastic whitened where it was bent or knocked: along its edges, in patches.",
+  "inputs": {
+    "amount": {"default": 1, "description": "how much", "least": 0, "most": 2},
+    "edge": {"default": "smooth(0.08, 0.4, convex)", "description": "edges that stick out: any mask"}
+  },
+  "stages": [
+    {"type": "value", "name": "whitened", "expression": "$amount * edge * smooth(0.52, 0.78, fbm(90, 3, 7) + 0.12 * edge)"},
+    {"type": "layer", "name": "stress whitening", "albedo": {"to": "below * 0.6 + 0.35", "mask": "whitened * 0.5"}, "roughness": {"to": 0.7, "mask": "whitened * 0.6"}}
+  ],
+  "outputs": {"mask": "whitened"}
+}

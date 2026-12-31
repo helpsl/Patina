@@ -1,0 +1,13 @@
+{
+  "name": "fingerprints",
+  "description": "Fingerprints: smeared ridges near edges and where hands rest.",
+  "inputs": {
+    "near": {"default": "smooth(0.06, 0.25, convex)", "description": "near edges, 0 to 1: any mask"},
+    "hand": {"default": "contact", "description": "where hands rest: any mask"}
+  },
+  "stages": [
+    {"type": "value", "name": "smudge", "expression": "smooth(0.5, 0.64, fbm(55, 3, 6, 1, 1.7, 1)) * (0.5 + 0.5 * smooth(0.35, 0.65, fbm(160, 2, 61))) * clamp01(0.3 + 1.2 * smooth(0.1, 0.4, near) + hand)"},
+    {"type": "layer", "name": "fingerprints", "albedo": {"to": "below * 0.95", "mask": "smudge * 0.3"}, "roughness": {"to": "below + 0.18", "mask": "smudge"}}
+  ],
+  "outputs": {"mask": "smudge"}
+}

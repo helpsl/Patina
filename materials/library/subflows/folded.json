@@ -1,0 +1,15 @@
+{
+  "name": "folded",
+  "description": "Beds folded, broadly and tightly: how high in them each place was, metres.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "amount": {"default": 1, "description": "how folded", "least": 0, "most": 2}
+  },
+  "stages": [
+    {"type": "value", "name": "warp", "expression": "vec(noise(place, 3, 2, 1), noise(place, 3, 2, 2), noise(place, 3, 2, 3)) - 0.5"},
+    {"type": "value", "name": "broad", "expression": "0.055 * sin(9 * (place.x + 0.35 * place.y) + 5 * warp.x) + 0.05 * warp.z"},
+    {"type": "value", "name": "tight", "expression": "0.013 * sin(46 * (place.x + 0.35 * place.y) + 26 * (place.z + broad) + 7 * warp.y) * smooth(0.4, 0.65, noise(place, 5, 2, 4))"},
+    {"type": "value", "name": "z0", "expression": "place.z + $amount * (broad + tight)"}
+  ],
+  "outputs": {"z0": "z0"}
+}

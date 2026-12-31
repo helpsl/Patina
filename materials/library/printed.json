@@ -1,8 +1,6 @@
 {
   "name": "printed",
   "description": "A printed part: beads laid side by side and layer on layer along the build direction (the stock's axis), each layer's beads turned from the last. An upright wall shows a rib for each layer, a slope shows steps, a top the last layer's beads; here and there a layer was laid a little short or long, and a seam stands where each round began. metal 1: laid down by a beam from wire or powder: rougher, with spatter and heat tints. coil 1: not a part but a wound spool: turns side by side round the stock's axis, layer over layer.",
-  "stock": {"description": "the build: metres above the bed"},
-  "samples": 3,
   "params": {
     "colour": [0.7, 0.7, 0.67],
     "layer": 0.0003,
@@ -14,50 +12,18 @@
     "edge": 1,
     "contact": 1
   },
-  "let": {
-    "wander": "0.12 * $layer * (noise(vec(stock.x, stock.y, stock.z * 0.4), 160, 2, 1) - 0.5)",
-    "rad": "sqrt(stock.x * stock.x + stock.y * stock.y)",
-    "wrap": "layers(rad, 0.87 * $bead, 0, 2)",
-    "turnOff": "0.5 * (wrap.x - 2 * floor(wrap.x / 2))",
-    "coilAt": "(stock.z + 0.0016 * (noise(vec(atan2(stock.y, stock.x), wrap.x, 0), 1.3, 2, 3) - 0.5)) / $bead + turnOff",
-    "coilUp": "coilAt - floor(coilAt)",
-    "lay": "layers(stock.z + wander, $layer, 0.12, 4)",
-    "up": "lay.y",
-    "odd": "lay.x - 2 * floor(lay.x / 2)",
-    "ang": "0.785398 + 1.570796 * odd",
-    "run": "stock.y * cos(ang) - stock.x * sin(ang)",
-    "beadAt": "run / $bead",
-    "beadUp": "beadAt - floor(beadAt)",
-    "wall": "1 - smooth(0.6, 0.95, abs(stockNormal.z))",
-    "rib": "1 - (2 * up - 1) * (2 * up - 1)",
-    "road": "1 - (2 * beadUp - 1) * (2 * beadUp - 1)",
-    "strand": "1 - (2 * coilUp - 1) * (2 * coilUp - 1)",
-    "shape": "mix(mix(road, rib, wall), strand, $coil)",
-    "layerTone": "rand(lay.x, 5)",
-    "slip": "smooth(0.9, 0.98, rand(lay.x, 6)) * wall * (1 - $coil)",
-    "sp": "grains(stock, 0.0045, 7, 1.4)",
-    "spatter": "$metal * (1 - smooth(0.0003, 0.0005, sp.y))",
-    "heat": "$metal * $tint * smooth(0.45, 0.7, noise(vec(stock.x * 0.3, stock.y * 0.3, stock.z), 60, 3, 8))",
-    "rub": "$edge * smooth(0.3, 0.8, convex)",
-    "hand": "contact * $contact"
-  },
-  "layers": [
-    {
-      "name": "beads",
-      "albedo": "$colour * (0.72 + 0.4 * sqrt(max(0, shape)) + 0.1 * (layerTone - 0.5)) * (1 - 0.12 * slip)",
-      "roughness": "$roughness + 0.14 * (1 - shape) + 0.12 * $metal * noise(stock, 900, 2, 9)",
-      "metalness": "$metal",
-      "height": "mix(0.22 * $layer, 0.4 * $bead, $coil) * sqrt(max(0, shape)) + 0.12 * $layer * (layerTone - 0.5) - 0.3 * $layer * slip + 0.0002 * spatter"
-    },
-    {
-      "name": "heat tints",
-      "albedo": {"to": "$colour * vec(0.85, 0.62, 0.36)", "mask": "heat"}
-    },
-    {
-      "name": "rubbed edges",
-      "roughness": {"to": "$roughness - 0.12", "mask": "0.6 * max(rub, hand)"},
-      "height": {"to": "below * 0.4", "mask": "rub * 0.7"}
-    }
-  ],
-  "debug": ["shape", "slip", "heat"]
+  "stock": {"description": "the build: metres above the bed"},
+  "samples": 3,
+  "debug": ["shape", "shape_slip", "heat"],
+  "stages": [
+    {"type": "print_layers", "name": "shape", "layer": "$layer", "place": "stock", "bead": "$bead", "facing": "stockNormal", "coil": "$coil"},
+    {"type": "value", "name": "sp", "expression": "grains(stock, 0.0045, 7, 1.4)"},
+    {"type": "value", "name": "spatter", "expression": "$metal * (1 - smooth(0.0003, 0.0005, sp.y))"},
+    {"type": "layer", "name": "beads", "albedo": "$colour * (0.72 + 0.4 * sqrt(max(0, shape)) + 0.1 * (shape_tone - 0.5)) * (1 - 0.12 * shape_slip)", "roughness": "$roughness + 0.14 * (1 - shape) + 0.12 * $metal * noise(stock, 900, 2, 9)", "metalness": "$metal", "height": "mix(0.22 * $layer, 0.4 * $bead, $coil) * sqrt(max(0, shape)) + 0.12 * $layer * (shape_tone - 0.5) - 0.3 * $layer * shape_slip + 0.0002 * spatter"},
+    {"type": "value", "name": "heat", "expression": "$metal * $tint * smooth(0.45, 0.7, noise(vec(stock.x * 0.3, stock.y * 0.3, stock.z), 60, 3, 8))"},
+    {"type": "layer", "name": "heat tints", "albedo": {"to": "$colour * vec(0.85, 0.62, 0.36)", "mask": "heat"}},
+    {"type": "value", "name": "rub", "expression": "$edge * smooth(0.3, 0.8, convex)"},
+    {"type": "value", "name": "hand", "expression": "contact * $contact"},
+    {"type": "layer", "name": "rubbed edges", "roughness": {"to": "$roughness - 0.12", "mask": "0.6 * max(rub, hand)"}, "height": {"to": "below * 0.4", "mask": "rub * 0.7"}}
+  ]
 }

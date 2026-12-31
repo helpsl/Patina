@@ -1,0 +1,15 @@
+{
+  "name": "beads",
+  "description": "Round beads of once melted stone, thick as sand (finer than the texels, their share).",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "size": {"default": 0.0032, "description": "of one, metres", "least": 0.0001, "most": 0.05},
+    "amount": {"default": 1, "description": "how many", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "b", "expression": "grains(place, 1.875 * $size, 7, 0.5)"},
+    {"type": "value", "name": "apart", "expression": "smooth(0.4, 0.9, line(0, 0.6 * $size))"},
+    {"type": "value", "name": "bead", "expression": "$amount * mix(0.026, 1 - smooth(0.4375 * $size, 0.5625 * $size, b.y + 0.375 * $size * rand(b.z * 9973, 8)), apart)"}
+  ],
+  "outputs": {"bead": "bead", "cell": "b"}
+}

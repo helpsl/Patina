@@ -1,0 +1,18 @@
+{
+  "name": "grown_knobs",
+  "description": "Stone grown layer on layer out from a wall, in knobs, stopped now and then: how far out each place was then, metres; and `eaten`, where it was eaten back at a stop, 0 to 1.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "knobs": {"default": 1, "description": "how knobbly", "least": 0, "most": 2}
+  },
+  "stages": [
+    {"type": "value", "name": "floor0", "expression": "0.05 * (noise(vec(place.x, place.y, place.z * 0.15), 4, 2, 1) - 0.5)"},
+    {"type": "value", "name": "stop", "expression": "layers(place.z + floor0 + 0.016 * (noise(vec(place.x, place.y, 0), 21, 2, 2) - 0.5), 0.14, 0.8, 3)"},
+    {"type": "value", "name": "k", "expression": "grains(vec(place.x, place.y, stop.x * 0.37) + (vec(noise(place, 40, 2, 4), noise(place, 40, 2, 5), 0.5) - 0.5) * 0.02, 0.05, 6, 0.7)"},
+    {"type": "value", "name": "knob", "expression": "$knobs * (0.4 + 0.9 * rand(stop.x, 7)) * (0.012 * sqrt(max(0, 1 - k.y * k.y / 0.0016)) + 0.02 * (noise(vec(place.x, place.y, stop.x * 0.37), 13, 3, 8) - 0.5))"},
+    {"type": "value", "name": "g", "expression": "stop.y * stop.z - knob * (0.35 + 0.65 * stop.y) + 0.0009 * (noise(vec(place.x, place.y, place.z * 0.5), 260, 2, 9) - 0.5)"},
+    {"type": "value", "name": "age", "expression": "g + stop.x * 0.7"},
+    {"type": "value", "name": "eaten", "expression": "1 - smooth(0.0002, 0.0012, stop.y * stop.z)"}
+  ],
+  "outputs": {"age": "age", "eaten": "eaten"}
+}

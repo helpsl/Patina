@@ -1,0 +1,17 @@
+{
+  "name": "chalked",
+  "description": "Paint gone to chalk in the sun: paler, duller and quite rough, in drifts; not where it was wiped.",
+  "inputs": {
+    "amount": {"default": 0.6, "description": "how much", "least": 0, "most": 1},
+    "drift": {"default": "smooth(0.32, 0.68, noise(position, 2.6, 4, 32))", "description": "where more of it is, 0 to 1"},
+    "blot": {"default": "noise(position, 24, 4, 34)", "description": "small blotches, 0 to 1"},
+    "wiped": {"default": 0, "description": "what has been wiped clean, 0 to 1: any mask"},
+    "drifts": {"default": 0.75, "description": "how much the drifts say", "least": 0, "most": 2},
+    "blots": {"default": 0.6, "description": "how much the blotches do", "least": 0, "most": 2}
+  },
+  "stages": [
+    {"type": "value", "name": "chalked", "expression": "clamp01($amount * (0.42 + $drifts * drift + $blots * (blot - 0.5)) * (1 - 0.75 * wiped))"},
+    {"type": "layer", "name": "chalked", "description": "the binder gone from the top: paler, greyer, matt", "albedo": {"to": "mix(below, vec(1, 1, 1) * dot(below, vec(0.3, 0.6, 0.1)), 0.35) * 0.88 + 0.105", "mask": "chalked"}, "roughness": {"to": 0.9, "mask": "chalked * 0.8"}}
+  ],
+  "outputs": {"mask": "chalked"}
+}

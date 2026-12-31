@@ -1,0 +1,15 @@
+{
+  "name": "ribbed_backing",
+  "description": "The ribs of a tape's backing, and across them, 0 to 1.",
+  "inputs": {
+    "amount": {"default": 1, "description": "how much", "least": 0, "most": 1},
+    "across": {"default": "uv.v", "description": "how far across the tape, metres"},
+    "pitch": {"default": 0.002, "description": "from one to the next, metres", "least": 0.0002, "most": 0.05},
+    "crossed": {"default": 0.5, "description": "how much is across", "least": 0, "most": 1},
+    "along": {"default": "uv.u", "description": "and along it"}
+  },
+  "stages": [
+    {"type": "value", "name": "rib", "expression": "$amount * (0.5 + 0.5 * sin(6.283185307 * (across + 0.0004 * (fbm(250, 2, 4) - 0.5)) / $pitch)) * (1 - 0.5 * $crossed * (0.5 + 0.5 * sin(6.283185307 * (along + 0.0004 * (fbm(250, 2, 20) - 0.5)) / $pitch)))"}
+  ],
+  "outputs": {"rib": "rib"}
+}

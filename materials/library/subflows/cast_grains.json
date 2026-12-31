@@ -1,0 +1,18 @@
+{
+  "name": "cast_grains",
+  "description": "Cast metal cut through: one number a crystal; its `cell`; `pit`, the pores between; and `ground`, the marks of a tool along x.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "grain": {"default": 0.0022, "description": "a crystal, metres", "least": 0.0002, "most": 0.05},
+    "pores": {"default": 1, "description": "how deep its pores are", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "c", "expression": "grains(place, $grain, 8, 0.8, 1, 0.55, 0.5, 0.2)"},
+    {"type": "value", "name": "crystal", "expression": "rand(c.z * 9973, 9)"},
+    {"type": "value", "name": "m", "expression": "grains(place, 0.0035, 10, 1.2)"},
+    {"type": "value", "name": "loose", "expression": "smooth(0.45, 0.7, noise(place, 26, 2, 11))"},
+    {"type": "value", "name": "pit", "expression": "$pores * (1 - smooth(0.0001, 0.0004, m.y - 0.0005 * loose))"},
+    {"type": "value", "name": "ground", "expression": "noise(vec(place.x * 0.04, place.y, place.z), 1500, 2, 12)"}
+  ],
+  "outputs": {"crystal": "crystal", "cell": "c", "pit": "pit", "ground": "ground"}
+}

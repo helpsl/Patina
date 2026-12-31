@@ -508,7 +508,7 @@ char* patina_subflows(const char* material, char* error, uint32_t errorSize) {
             json::Value& outputs = v.set("outputs", json::Value::array());
             for (const std::string& o : f.outputs)
                 outputs.push(o);
-            v.set("growth", f.growth), v.set("builtin", f.builtin), v.set("definition", json::parse(f.definition));
+            v.set("growth", f.growth), v.set("builtin", f.builtin), v.set("material", f.material), v.set("definition", json::parse(f.definition));
         }
         return Copied(json::write(out));
     });

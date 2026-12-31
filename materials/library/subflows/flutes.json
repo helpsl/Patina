@@ -1,0 +1,12 @@
+{
+  "name": "flutes",
+  "description": "The ridges of corrugated board, along v. -1 to 1.",
+  "inputs": {
+    "pitch": {"default": 0, "description": "from one to the next, metres; 0: none", "least": 0, "most": 0.05}
+  },
+  "stages": [
+    {"type": "value", "name": "ridged", "expression": "smooth(0, 0.0005, $pitch)"},
+    {"type": "value", "name": "ridge", "expression": "ridged * wave(vec(uv.u, uv.v, 0), 1 / max($pitch, 0.001), 0, 0)"}
+  ],
+  "outputs": {"ridge": "ridge"}
+}

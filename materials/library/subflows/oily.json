@@ -1,0 +1,14 @@
+{
+  "name": "oily",
+  "description": "What the oil of hands does to plastic: darker, shinier, its texture filled.",
+  "inputs": {
+    "hand": {"default": "contact", "description": "where hands rest: any mask"},
+    "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"},
+    "roughness": {"default": 0.45, "description": "of what is below while it was dry", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "oily", "expression": "smooth(0.1, 0.6, hand) * (0.6 + 0.4 * noise)"},
+    {"type": "layer", "name": "oily", "albedo": {"to": "below * 0.85", "mask": "oily * 0.7"}, "roughness": {"to": "$roughness * 0.55", "mask": "oily"}, "height": {"to": "below * 0.4", "mask": "oily"}}
+  ],
+  "outputs": {"mask": "oily"}
+}

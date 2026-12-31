@@ -11,39 +11,13 @@
     "soot": [0.03, 0.028, 0.025],
     "fuzzColour": [0.16, 0.16, 0.17]
   },
-  "let": {
-    "f": "2 / $period",
-    "turned": "smooth(0.02, 0.15, normal.x * normal.z)",
-    "top": "smooth(0.5, 0.7, normal.y * normal.y)",
-    "one": "wave(position, f, 0, f)",
-    "other": "wave(position, f, 0, 0 - f)",
-    "across": "mix(one, other, turned)",
-    "along": "mix(wave(position, 0, f, 0), mix(other, one, turned), top)",
-    "weave": "0.5 + 0.25 * (along - across)",
-    "thread": "smooth(0.15, 0.85, weave)",
-    "medium": "fbm(45, 3, 2)",
-    "fine": "fbm(600, 2, 3)",
-    "hand": "contact * $contact",
-    "fuzzy": "$fuzz * smooth(0.1, 0.45, convex) * smooth(0.4, 0.8, fine)",
-    "grime": "$grime * clamp01((smooth(0.02, 0.22, occlusion) + 0.7 * smooth(0.04, 0.3, crease)) * (0.5 + medium) + 0.6 * smooth(0.2, 0.8, hand))"
-  },
-  "layers": [
-    {
-      "name": "threads",
-      "albedo": "$colour * (0.75 + 0.5 * thread + 0.15 * (medium - 0.5))",
-      "roughness": "$roughness - 0.08 * thread",
-      "height": "0.00015 * thread"
-    },
-    {
-      "name": "fuzz",
-      "albedo": {"to": "$fuzzColour", "mask": "fuzzy * 0.35"},
-      "roughness": {"to": 0.98, "mask": "fuzzy"}
-    },
-    {
-      "name": "dirt",
-      "albedo": {"to": "$soot", "mask": "clamp01(grime * 0.6)"},
-      "roughness": {"to": 0.95, "mask": "clamp01(grime * 0.6)"}
-    }
-  ],
-  "debug": ["thread", "grime", "fuzzy"]
+  "debug": ["thread", "dirt_grime", "fuzzy"],
+  "stages": [
+    {"type": "value", "name": "medium", "expression": "fbm(45, 3, 2)"},
+    {"type": "webbing", "name": "thread", "period": "$period", "colour": "$colour", "roughness": "$roughness", "noise": "medium"},
+    {"type": "value", "name": "fine", "expression": "fbm(600, 2, 3)"},
+    {"type": "fuzz", "name": "fuzzy", "amount": "$fuzz", "colour": "$fuzzColour", "fine": "fine"},
+    {"type": "value", "name": "hand", "expression": "contact * $contact"},
+    {"type": "dirt", "name": "dirt", "amount": "$grime", "colour": "$soot", "cover": 0.6, "roughness": 0.95, "noise": "medium", "also": "0.6 * smooth(0.2, 0.8, hand)"}
+  ]
 }

@@ -63,17 +63,35 @@ void TexelShader::evalLets(const ExprContext& c, Val* lets) const {
     }
 }
 
+// A look over what was there, as far as `much`: it lies on it, and the light that comes through goes through both.
+void TexelShader::putOver(const Val* there, float much, Val* look) const {
+    look[Material::Impl::Transmission].v[0] *= there[Material::Impl::Transmission].v[0];
+    look[Material::Impl::Haze].v[0] = std::max(look[Material::Impl::Haze].v[0], there[Material::Impl::Haze].v[0]);
+    for (int channel = 0; channel < Material::Impl::kChannels; ++channel)
+        for (int k = 0; k < look[channel].n; ++k) {
+            const float below = there[channel].v[k];
+            look[channel].v[k] = channel == Material::Impl::Height ? below + look[channel].v[k] * much : shared::Mix(below, look[channel].v[k], much);
+        }
+}
+
 TexelLook TexelShader::atPoint(ExprContext& c, const Val* lets) const {
     TexelLook t{};
     c.lets = lets;
     Val channel[Material::Impl::kChannels] = {Val{{0, 0, 0}, 3}, Val{{1, 0, 0}, 1}, Val{{0, 0, 0}, 1},
                                               Val{{0, 0, 0}, 1}, Val{{0, 0, 0}, 1}, Val{{m_extraLeast, 0, 0}, 1},
                                               Val{{1, 0, 0}, 1}, Val{{0, 0, 0}, 1}};
-    Val under[4];
+    Val under[4], there[Material::Impl::kLooksInLooks][Material::Impl::kChannels];   // (there: what each look being painted goes over)
+    int looks = 0;
+    Val nothing[Material::Impl::kChannels];
+    std::copy(channel, channel + Material::Impl::kChannels, nothing);
     c.under = under;
     for (size_t li = 0; li < m_material.layers.size(); ++li) {
         if (m_left[li])
             continue;
+        if (m_material.layers[li].fresh) {
+            std::copy(channel, channel + Material::Impl::kChannels, there[looks++]);
+            std::copy(nothing, nothing + Material::Impl::kChannels, channel);
+        }
         if (m_material.readsUnder)
             std::copy(channel, channel + 4, under);
         for (const Material::Impl::Op& op : m_material.layers[li].ops) {
@@ -88,6 +106,8 @@ TexelLook TexelShader::atPoint(ExprContext& c, const Val* lets) const {
                 below.v[k] = op.blend ? shared::Mix(below.v[k], v, t) : v;
             }
         }
+        if (m_material.layers[li].puts)
+            putOver(there[--looks], shared::Clamp01(m_material.layers[li].over.eval(c).v[0]), channel);
     }
     c.under = nullptr;
     for (int k = 0; k < 3; ++k)

@@ -57,6 +57,7 @@ private:
 
     void evalLets(const ExprContext& c, Val* lets) const;
     TexelLook atPoint(ExprContext& c, const Val* lets) const;
+    void putOver(const Val* there, float much, Val* look) const;
     Step across(size_t idx, size_t step, bool hasBefore, bool hasAfter) const;
 };
 

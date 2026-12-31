@@ -92,6 +92,7 @@ private:
     Material::Impl m;
     ExprNames names;     // what an expression may use so far
     std::string where;   // for errors
+    int looksOpen = 0;   // "fresh" layers without their "over" yet
 
     void readIfGiven(const char* key, void (MaterialReader::*readValue)(const json::Value&)) {
         if (const json::Value* given = root.get(key))
@@ -300,6 +301,8 @@ private:
     void readLayers(const json::Value& layers) {
         for (size_t i = 0; i < layers.a.size(); ++i)
             readLayer(layers.a[i], "layers[" + std::to_string(i) + "]");
+        if (looksOpen)
+            Fail(where, "a \"fresh\" layer, and none after it with an \"over\"");
     }
 
     void readLayer(const json::Value& l, const std::string& unnamed) {
@@ -309,14 +312,27 @@ private:
         if (const json::Value* name = l.get("name"))
             layer.name = name->s;
         const std::string at = where + ": " + (layer.name.empty() ? unnamed : layer.name);
-        OnlyKeys(l, {"name", "description", "albedo", "roughness", "metalness", "height", channels[4], channels[5], "transmission", "haze"}, at);
+        OnlyKeys(l, {"name", "description", "fresh", "over", "albedo", "roughness", "metalness", "height", channels[4], channels[5], "transmission", "haze"}, at);
         if (!film && !arrival && (l.get("film") || l.get("filmThickness")))
             Fail(at, "a film's channel, but the material has no \"film\" (its index, least and most)");
+        if (const json::Value* fresh = l.get("fresh"); fresh && fresh->b) {
+            layer.fresh = true;
+            if (++looksOpen > Material::Impl::kLooksInLooks)
+                Fail(at, "looks too deep in each other");
+        }
         for (int c = 0; c < Material::Impl::kChannels; ++c)
             if (const json::Value* v = l.get(channels[c]))
                 layer.ops.push_back(readChannel(*v, static_cast<Material::Impl::Channel>(c), sizes[c], at + "." + channels[c]));
         if (!l.get("transmission"))
             stopLight(layer);
+        if (const json::Value* over = l.get("over")) {
+            if (--looksOpen < 0)
+                Fail(at + ".over", "no \"fresh\" layer before it");
+            layer.puts = true;
+            layer.over = Compile(*over, names, at + ".over");
+            if (layer.over.size() != 1)
+                Fail(at + ".over", "a number expected");
+        }
         m.layers.push_back(std::move(layer));
     }
 
@@ -590,7 +606,12 @@ private:
 
 Material::Impl Build(const json::Value& given) {
     const json::Value root = given.get("stages") ? detail::AsGeneratorsLetsLayers(given) : given;
-    return MaterialReader(root).read();
+    Material::Impl m = MaterialReader(root).read();
+    const json::Value* own = given.get("params");
+    for (size_t i = 0; i < m.params.size(); ++i)
+        if (const bool ofStock = m.stock >= 0 && i >= size_t(m.stock) && i < size_t(m.stock) + 4; ofStock || (own && own->get(m.params[i].name)))
+            m.ownParams.push_back(m.params[i]);
+    return m;
 }
 
 } // namespace
@@ -647,7 +668,7 @@ std::vector<std::string> Material::Builtins() {
 }
 
 const std::string& Material::name() const { return m_impl->name; }
-const std::vector<Material::Param>& Material::params() const { return m_impl->params; }
+const std::vector<Material::Param>& Material::params() const { return m_impl->ownParams; }
 float Material::reach() const {
     float r = 0;
     for (const Impl::Generator& g : m_impl->generators)
