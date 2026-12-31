@@ -215,6 +215,25 @@ int main() {
         }
     }
 
+    // Frost: crystals that come one after another and stand up unevenly, on a flat face too; where hands rest if it is told to.
+    {
+        const auto frost = [](const std::string& settings) {
+            return Bake(R"({"material": "bare_metal", "texel": 0.002, "growth": {"growth": "frost")" + settings + R"(}, "conditions": {"surfaceTemperature": -20, "airTemperature": 5, "humidity": 0.8}})", "", PATINA_POSED);
+        };
+        const Baked usual = frost(""), handled = frost(R"(, "touched": 0)");
+        CHECK(usual.baked && handled.baked);
+        const PatinaImage image = usual.image(PATINA_GROWTH);
+        const size_t n = size_t(image.width) * image.height;
+        for (int channel = 0; channel < 2; ++channel) {
+            std::vector<uint8_t> sorted(n);
+            for (size_t i = 0; i < n; ++i)
+                sorted[i] = image.rgba[4 * i + channel];
+            std::ranges::sort(sorted);
+            CHECK(sorted[n * 9 / 10] - sorted[n / 10] > 30);
+        }
+        CHECK(Mean(handled.image(PATINA_GROWTH), 0) < Mean(image, 0));
+    }
+
     // A film: in an image of its own, the roughness image's spare channels left white; worn off where hands rest; none elsewhere.
     size_t films = 0;
     for (const std::string& name : builtins) {
