@@ -137,7 +137,7 @@ std::string PartKeyWith(const PatinaPartDesc& part, const std::string& meshKey, 
     const SmartBlock smart = SmartBlockOf(part);
 
     Sha256 sha;
-    sha.add(std::string("patina part 3"));
+    sha.add(std::string("patina part 4"));
     AddLook(sha, smart);
     sha.add(smart.texel);
     sha.add(smart.focus);

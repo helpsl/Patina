@@ -485,14 +485,14 @@ struct Place {
 };
 struct Packing {
     std::vector<Place> places;   // a patch each
-    uint32_t height = 0;
+    uint32_t width = 0, height = 0;   // what the patches reach
     bool placedAll = true;
 };
 Packing Pack(const std::vector<BothTurns>& rasters, const std::vector<size_t>& order, uint32_t width, uint32_t maxHeight) {
     Occupancy occupied(width, maxHeight);
     Packing out;
     out.places.resize(rasters.size());
-    uint32_t top = 0;
+    uint32_t right = 0, top = 0;
     for (size_t g : order) {
         constexpr uint32_t kNowhere = 2;
         Place best{0, 0, kNowhere};
@@ -509,8 +509,10 @@ Packing Pack(const std::vector<BothTurns>& rasters, const std::vector<size_t>& o
         const Mask& mask = rasters[g][best.turned].mask;
         occupied.mark(mask, best.x, best.y);
         out.places[g] = best;
+        right = std::max(right, best.x + mask.w);
         top = std::max(top, best.y + mask.h);
     }
+    out.width = (right + 7) / 8 * 8;
     out.height = (top + 7) / 8 * 8;
     return out;
 }
@@ -596,7 +598,7 @@ Atlas LayOut(Mesh& mesh, const Pose& pose, float texelsPerUnit, const LayOutOpti
             const Packing packing = Pack(rasters, order, width, std::max<uint32_t>(maxSize, 2 * width) + 64);
             placedAll = packing.placedAll;
             if (placedAll && ((packing.height <= maxSize && width <= maxSize) || attempt >= kAnySizeFrom)) {
-                atlas.width = width;
+                atlas.width = packing.width;
                 atlas.height = packing.height;
                 atlas.texelsPerUnit = texelsPerUnit;
                 for (size_t g : order)

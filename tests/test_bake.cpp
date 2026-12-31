@@ -389,6 +389,27 @@ void TestTiledFace() {
     }
 }
 
+// The atlas ends where its charts do, to the 8 texels a compressed block needs at most: a strip isn't in the corner of a square.
+void TestAtlasEndsAtItsCharts() {
+    for (const float width : {0.02f, 0.3f, 1.0f}) {
+        patina::Mesh strip;
+        for (int k = 0; k < 4; ++k) {
+            patina::Vertex x;
+            x.position[0] = x.uv[0] = k % 2 ? width : 0;
+            x.position[1] = x.uv[1] = k / 2 ? 1.0f : 0;
+            strip.vertices.push_back(x);
+        }
+        strip.indices = {0, 1, 3, 0, 3, 2};
+        strip.faces.push_back({0, 6});
+        const patina::Atlas atlas = patina::LayOut(strip, patina::Pose{}, 500);
+        int right = 0, top = 0;
+        for (const patina::Atlas::Chart& c : atlas.charts)
+            right = std::max(right, c.x1), top = std::max(top, c.y1);
+        CHECK(right > 0 && int(atlas.width) >= right && int(atlas.width) < right + 8 && atlas.width % 8 == 0);
+        CHECK(int(atlas.height) >= top && int(atlas.height) < top + 8 && atlas.height % 8 == 0);
+    }
+}
+
 // The built-in material and its parameters.
 void TestBuiltins() {
     const patina::Material* worn = patina::Material::Builtin("worn_paint");
@@ -952,6 +973,7 @@ int main() {
     TestSharedKey();
     TestSameTwice();
     TestTiledFace();
+    TestAtlasEndsAtItsCharts();
     TestBuiltins();
     TestRefusals();
     TestParameters();
