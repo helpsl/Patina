@@ -68,7 +68,7 @@ Where there is a Vulkan device, `patina_bake_part` bakes on it (`src/gpu`); the 
 `wasm/` makes the library a WebAssembly module with a small JavaScript package round it: `patina.wasm`, `Patina.mjs` and its types. It bakes a mesh in WebGL2, and gives what an editor needs (the types of stages, a material's stages, their graph) as plain data. It shows nothing itself: a page, like an engine, has its own repository.
 
 ```sh
-cmake -S . -B build-wasm -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/wasi-sdk.cmake -DWASI_SDK_PREFIX=/path/to/wasi-sdk
+cmake -S . -B build-wasm -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/wasi-sdk.cmake    # fetches wasi-sdk; -DWASI_SDK_PREFIX=... for one installed
 ninja -C build-wasm && ctest --test-dir build-wasm    # build-wasm/package; the test needs Node
 ```
 
@@ -79,6 +79,8 @@ ninja -C build-wasm && ctest --test-dir build-wasm    # build-wasm/package; the 
 ```sh
 cmake -S . -B build -G Ninja && ninja -C build && ctest --test-dir build
 ```
+
+Each [release](https://github.com/helpsl/Patina/releases) has the JavaScript package (`helpsl-patina-1.2.3.tgz`) and a zip for each platform: the static library, its headers and the `patina_bake` tool. Those for macOS and Android bake on the processor. Publishing a release with a tag `v1.2.3` builds and attaches them (`.github/workflows/build.yml`), and changes reach `main` by pull request, built and tested on every platform first.
 
 Embedded with FetchContent, only the `Patina` library builds. The tools and tests build only when Patina is the top-level project.
 
