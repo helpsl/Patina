@@ -394,7 +394,8 @@
     "dust": {
       "sample": {"days": 700, "airflow": 0.05},
       "presets": {
-        "grey": {"description": "A room's.", "params": {}}
+        "grey": {"description": "A room's.", "params": {}},
+        "intake": {"description": "Fluff that air brings, on what faces it (here along x).", "params": {"from": [1, 0, 0], "lint": 0.8}}
       }
     }
   }

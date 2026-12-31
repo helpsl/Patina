@@ -248,6 +248,16 @@ int main() {
         CHECK(!wetted(R"(, "facing": [0, 0, 0])").baked && !wetted(R"(, "facing": 1)").baked);
     }
 
+    // Dust from where the air comes: on the sides that meet it, and with no up.
+    {
+        const auto dusty = [](const std::string& from) {
+            return Bake(R"json({"material": {"layers": [{"albedo": "vec(0, 0, 0)"}]}, "texel": 0.002, "growths": [{"growth": "dust")json" + from + R"(}], "conditions": {"days": 900}})", "", PATINA_INTRINSIC);
+        };
+        const Baked settled = dusty(""), blown = dusty(R"(, "from": [1, 0, 0])"), harder = dusty(R"(, "from": [3, 0, 0])");
+        CHECK(settled.baked && blown.baked && harder.baked);
+        CHECK(Mean(settled.image(PATINA_ALBEDO), 0) == 0 && Mean(blown.image(PATINA_ALBEDO), 0) > 3 && Same(blown, harder));
+    }
+
     // A film: in an image of its own, the roughness image's spare channels left white; worn off where hands rest; none elsewhere.
     size_t films = 0;
     for (const std::string& name : builtins) {

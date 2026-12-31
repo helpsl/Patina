@@ -7,6 +7,7 @@
     "tips": [0.2, 0.26, 0.05],
     "algae": [0.06, 0.085, 0.03],
     "cushion": 0.014,
+    "shoot": {"default": 0.0022, "description": "how far apart its shoots stand, metres"},
     "film": 0,
     "rate": 1,
     "depth": 0.006,
@@ -21,7 +22,10 @@
     {"type": "value", "name": "tuft", "expression": "grains(place + 0.002 * (noise(place, 180, 2, 61) - 0.5), $cushion, 62, 0.9)"},
     {"type": "value", "name": "far", "expression": "clamp01(tuft.y / ($cushion * 1.2))"},
     {"type": "value", "name": "leaf", "expression": "noise(place, 2100, 3, 63)"},
+    {"type": "value", "name": "shoots", "expression": "grains(place, $shoot, 65, 0.6)"},
+    {"type": "value", "name": "head", "expression": "clamp01(1 - shoots.y / ($shoot * 0.95))"},
+    {"type": "value", "name": "dry", "expression": "smooth(0.45, 0.75, noise(place, 34, 3, 66))"},
     {"type": "value", "name": "likes", "expression": "clamp01(alive * seat * (0.6 + 0.9 * noise(place, 26, 3, 64)))"},
-    {"type": "growth", "name": "moss", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(0.05 + 0.5 * far * (1 - $film) + 0.85 * (1 - likes) - 0.1 * smooth(0.00003, 0.0004, 0 - underHeight)), smooth(0.03, 0.15, likes)) + contact", "soft": "0.07", "albedo": "mix($algae, mix($colour, $tips, smooth(0.42, 0.7, leaf) * (1 - 0.6 * far)) * (0.75 + 0.5 * tuft.z), (1 - $film) * smooth(0.02, 0.25, grown))", "roughness": "mix(0.95, 0.6, $film)", "metalness": 0, "thickness": "mix($depth * smooth(0, 0.7, grown) * (1 - 0.75 * far * far) * (0.72 + 0.5 * leaf), 0.00005, $film)", "thickest": "$depth"}
+    {"type": "growth", "name": "moss", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(0.05 + (0.45 * far + 0.22 * (0.2 - head)) * (1 - $film) + 0.85 * (1 - likes) - 0.1 * smooth(0.00003, 0.0004, 0 - underHeight)), smooth(0.03, 0.15, likes)) + contact", "soft": "0.12", "albedo": "mix($algae * (0.7 + 0.6 * leaf), mix($colour * 0.22, mix($colour, $tips, smooth(0.35, 0.8, head + 0.5 * (leaf - 0.5))), smooth(0.05, 0.55, head)) * mix(vec(1, 1, 1), vec(1.5, 1.15, 0.9), dry) * (0.65 + 0.7 * rand(floor(shoots.z * 9973), 67)) * (1.1 - 0.5 * far), (1 - $film) * smooth(0.02, 0.2, grown))", "roughness": "mix(0.95, 0.6, $film)", "metalness": 0, "thickness": "mix($depth * smooth(0, 0.6, grown) * (1 - 0.7 * far * far) * (0.62 + 0.3 * head + 0.12 * leaf), 0.00005, $film)", "thickest": "$depth"}
   ]
 }

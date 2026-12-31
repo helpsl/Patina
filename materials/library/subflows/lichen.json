@@ -8,6 +8,7 @@
     "cups": [0.07, 0.06, 0.045],
     "second": 0.35,
     "size": 0.03,
+    "tile": {"default": 0.0024, "description": "across a tile of its cracked middle, metres"},
     "rate": 1,
     "depth": 0.0007,
     "amount": {"default": "clamp01(rate * days / (days + 5000)) * smooth(0, 1, days)", "description": "how far it has got, 0 to 1: of the conditions, unless it is told"},
@@ -19,11 +20,13 @@
     {"type": "value", "name": "lobes", "expression": "place + 0.18 * $size * (vec(noise(place, 9 / $size, 3, 71), noise(place, 9 / $size, 3, 72), noise(place, 9 / $size, 3, 73)) - 0.5)"},
     {"type": "value", "name": "round", "expression": "grains(lobes, $size, 74, 1.5)"},
     {"type": "value", "name": "far", "expression": "clamp01(round.y / ($size * 1.3))"},
-    {"type": "value", "name": "tiles", "expression": "grains(place, 0.0011, 75, 0.4)"},
-    {"type": "value", "name": "joint", "expression": "grainEdge(place, 0.0011, 75, 0.4)"},
+    {"type": "value", "name": "lobe", "expression": "grains(lobes, $size * 0.15, 79, 0.8)"},
+    {"type": "value", "name": "tiles", "expression": "grains(place, $tile, 75, 0.5)"},
+    {"type": "value", "name": "joint", "expression": "grainEdge(place, $tile, 75, 0.5)"},
+    {"type": "value", "name": "tone", "expression": "rand(floor(tiles.z * 9973), 70)"},
     {"type": "value", "name": "kind", "expression": "smooth($second - 0.01, $second + 0.01, rand(round.z * 997, 76))"},
-    {"type": "value", "name": "cup", "expression": "smooth(0.62, 0.7, noise(place, 900, 2, 77))"},
+    {"type": "value", "name": "cup", "expression": "smooth(0.6, 0.68, noise(place, 1 / $tile, 2, 77))"},
     {"type": "value", "name": "likes", "expression": "clamp01(alive * (0.55 + 0.9 * noise(place, 14, 2, 78)) * (1 - 0.5 * occlusion))"},
-    {"type": "growth", "name": "lichen", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(0.05 + 0.7 * far + 0.75 * (1 - likes)), smooth(0.03, 0.15, likes)) + contact", "soft": "0.03", "albedo": "mix(mix($other, $colour, kind) * (0.7 + 0.35 * (1 - line(joint, 0.00012, 1)) + 0.25 * (1 - smooth(0, 0.12, grown))), $cups, 0.85 * cup * smooth(0.25, 0.5, grown))", "roughness": 0.92, "metalness": 0, "thickness": "$depth * (0.45 + 0.55 * (1 - line(joint, 0.0001, 1)) * smooth(0.05, 0.3, grown) + 0.3 * (1 - smooth(0, 0.1, grown)))", "thickest": "$depth"}
+    {"type": "growth", "name": "lichen", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(0.05 + 0.62 * far + 0.16 * (clamp01(lobe.y / ($size * 0.15)) - 0.7) + 0.12 * (1 - smooth(0, 0.12, round.x / $size)) + 0.75 * (1 - likes)), smooth(0.03, 0.15, likes)) + contact", "soft": "0.05", "albedo": "mix(mix($other, $colour, kind) * mix(1.25, (0.5 + 0.45 * tone + 0.35 * noise(place, 1300, 3, 69)) * (1 - 0.75 * line(joint, $tile * 0.16, 1)), smooth(0.04, 0.22, grown)), $cups, 0.9 * cup * smooth(0.2, 0.4, grown))", "roughness": 0.92, "metalness": 0, "thickness": "$depth * mix(0.75, (0.45 + 0.45 * tone) * (1 - 0.85 * line(joint, $tile * 0.2, 1)) + 0.25 * cup, smooth(0.04, 0.22, grown))", "thickest": "$depth"}
   ]
 }

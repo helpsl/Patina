@@ -1,19 +1,28 @@
 {
   "name": "dust",
-  "description": "Dust that settled: on what looks up, deeper in corners, thinner on edges, none where hands go. Moving air keeps it off.",
+  "description": "Dust: settled on what looks up, or, with `from`, caught where moving air meets the part: on what faces it, on its edges and in its corners. Deeper in corners, none where hands go; as fluff and fibres if `lint` says. Moving air keeps the settled kind off.",
   "inputs": {
     "where": {"default": 1, "description": "where it may grow, 0 to 1: any mask"},
     "colour": [0.36, 0.34, 0.3],
     "rate": 1,
     "depth": 0.0003,
-    "amount": {"default": "clamp01(rate * days / (days + 400) * (1 - smooth(1, 6, airflow)))", "description": "how far it has got, 0 to 1: of the conditions, unless it is told"},
+    "from": {"default": [0, 0, 0], "description": "where air brings it from, in the part's frame, instead of it settling: a direction; 0, 0, 0: it settles from above"},
+    "lint": {"default": 0.2, "description": "how much of it is fibres and fluff, 0 to 1"},
+    "amount": {"default": "clamp01(rate * days / (days + 400) * (1 - smooth(1, 6, airflow) * (1 - smooth(0, 0.01, dot(from, from)))))", "description": "how far it has got, 0 to 1: of the conditions, unless it is told"},
     "seed": {"default": 0, "description": "another number, another pattern"}
   },
   "stages": [
     {"type": "facing", "name": "upward", "direction": "up"},
     {"type": "value", "name": "place", "expression": "position + $seed * vec(0.37, 0.53, 0.71)"},
-    {"type": "value", "name": "rest", "expression": "clamp01(upward * (0.8 + 0.5 * occlusion) + 0.5 * upward * crease - 0.45 * convex)"},
-    {"type": "value", "name": "lint", "expression": "noise(place, 700, 3, 81)"},
-    {"type": "growth", "name": "dust", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(1.05 - rest - 0.25 * (lint - 0.5)), smooth(0.05, 0.3, rest)) + contact", "soft": "0.7", "albedo": "$colour * (0.85 + 0.3 * lint)", "roughness": 0.96, "metalness": 0, "thickness": "$depth * rest", "thickest": "$depth", "transmission": 0.35, "haze": 0.7}
+    {"type": "value", "name": "settled", "expression": "clamp01(upward * (0.8 + 0.5 * occlusion) + 0.5 * upward * crease - 0.45 * convex)"},
+    {"type": "value", "name": "blown", "expression": "smooth(0, 0.01, dot($from, $from))"},
+    {"type": "value", "name": "meets", "expression": "dot(normal, $from) / max(0.0001, sqrt(dot($from, $from)))"},
+    {"type": "value", "name": "caught", "expression": "smooth(0 - 0.15, 0.8, meets) * clamp01(0.45 + 0.9 * occlusion + 0.7 * crease + 0.8 * convex)"},
+    {"type": "value", "name": "rest", "expression": "mix(settled, caught, blown)"},
+    {"type": "value", "name": "bent", "expression": "place + 0.004 * (vec(noise(place, 130, 2, 82), noise(place, 130, 2, 83), noise(place, 130, 2, 84)) - 0.5)"},
+    {"type": "value", "name": "fibres", "expression": "max(line(abs(noise(bent, 190, 2, 85) - 0.5) / 190, 0.00012, 1), line(abs(noise(bent, 260, 2, 86) - 0.5) / 260, 0.0001, 1))"},
+    {"type": "value", "name": "fluff", "expression": "smooth(0.4, 0.75, noise(place, 120, 4, 87))"},
+    {"type": "value", "name": "speck", "expression": "noise(place, 700, 3, 81)"},
+    {"type": "growth", "name": "dust", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(1.05 - rest - 0.25 * (speck - 0.5) - $lint * (0.35 * fluff + 0.3 * fibres - 0.2)), smooth(0.05, 0.3, rest)) + contact", "soft": "0.7", "albedo": "$colour * (0.85 + 0.3 * speck) * (1 + $lint * (0.5 * fibres - 0.35 * (1 - fluff)))", "roughness": 0.96, "metalness": 0, "thickness": "$depth * clamp01(rest * (1 - $lint) + $lint * (0.3 * fluff + 0.7 * fibres))", "thickest": "$depth", "transmission": 0.35, "haze": 0.7}
   ]
 }

@@ -9,6 +9,7 @@
     "rate": 1,
     "fuzz": 1,
     "crowd": 1,
+    "varied": {"default": 0.6, "description": "how much the colonies differ in age and colour, 0 to 1"},
     "amount": {"default": "clamp01(rate * days / (days + 120)) * smooth(0, 1, days)", "description": "how far it has got, 0 to 1: of the conditions, unless it is told"},
     "seed": {"default": 0, "description": "another number, another pattern"}
   },
@@ -24,6 +25,9 @@
     {"type": "value", "name": "shelter", "expression": "clamp01(0.55 * occlusion + 0.8 * crease)"},
     {"type": "value", "name": "likes", "expression": "clamp01(alive * still * dim * (0.25 + nutrient) * (0.75 + 0.8 * shelter) * (0.55 + 0.9 * noise(place, 22, 3, 35)))"},
     {"type": "value", "name": "out", "expression": "clamp01(colony.y / ($size * 1.35))"},
-    {"type": "growth", "name": "mould", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(0.06 + 0.62 * out * (1.35 - likes) + 0.62 * (1 - likes) - 0.12 * smooth(0.00002, 0.0002, 0 - underHeight) - 0.2 * ($crowd - 1)), smooth(0.02, 0.12, likes)) + contact", "soft": "0.04", "albedo": "mix($young, $colour, smooth(0.03, 0.3, grown)) * (0.75 + 0.5 * noise(place, 1900, 3, 37))", "roughness": 0.97, "metalness": 0, "thickness": "$fuzz * 0.0006 * (0.35 + 0.65 * grown) * (0.6 + 0.8 * (noise(place, 2600, 2, 36) - 0.2))", "thickest": "0.0008"}
+    {"type": "value", "name": "age", "expression": "clamp01(0.5 + 1.8 * (noise(place, 0.8 / $size, 2, 38) - 0.5))"},
+    {"type": "value", "name": "hue", "expression": "smooth(0.35, 0.65, noise(place, 0.6 / $size, 2, 30))"},
+    {"type": "value", "name": "threads", "expression": "0.6 * noise(place, 1500, 3, 39) + 0.4 * noise(place, 420, 2, 40)"},
+    {"type": "growth", "name": "mould", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(0.06 + 0.62 * out * (1.35 - likes) + 0.62 * (1 - likes) - 0.12 * smooth(0.00002, 0.0002, 0 - underHeight) + 0.3 * $varied * (age - 0.55) + 0.16 * (threads - 0.5) - 0.2 * ($crowd - 1)), smooth(0.02, 0.12, likes)) + contact", "soft": "0.15", "albedo": "mix($young, mix($colour, $colour * vec(1.9, 1.8, 1.2) + $young * 0.2, $varied * hue), smooth(0.02, 0.55, grown + 0.2 * (threads - 0.5) + 0.12 * $varied * (0.5 - age))) * (0.65 + 0.7 * noise(place, 1900, 3, 37))", "roughness": 0.97, "metalness": 0, "thickness": "$fuzz * 0.0006 * (0.2 + 0.8 * smooth(0, 0.5, grown)) * (0.35 + 1.1 * threads)", "thickest": "0.0008"}
   ]
 }
