@@ -23,7 +23,7 @@
     "bright": [0.91, 0.92, 0.92]
   },
   "debug": ["dulled", "soiled", "rusted"],
-  "subflows": {
+  "library": {
     "soiled": {
       "description": "Dark dirt worked in: near edges, in patches, and thickest round where hands rest, which have rubbed it off again in the middle.",
       "inputs": {

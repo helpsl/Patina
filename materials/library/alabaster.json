@@ -18,7 +18,7 @@
   "stock": {"description": "the bed: metres"},
   "samples": 2,
   "debug": ["film", "film_bled", "seam"],
-  "subflows": {
+  "library": {
     "mud_films": {
       "description": "Films and threads of mud between lumps, and the iron that bled from them.",
       "inputs": {

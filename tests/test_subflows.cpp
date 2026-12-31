@@ -27,7 +27,7 @@ bool Says(const std::string& material, const char* what) {
     return true;
 }
 std::string With(const std::string& subflows, const std::string& stages) {
-    return R"({"name": "m", "params": {"p": 0.5}, "subflows": {)" + subflows + R"(}, "stages": [)" + stages + R"(, {"type": "layer", "albedo": "1 * vec(0.2, 0.2, 0.2) * 1", "roughness": "clamp01(a) * 1"}]})";
+    return R"({"name": "m", "params": {"p": 0.5}, "library": {)" + subflows + R"(}, "stages": [)" + stages + R"(, {"type": "layer", "albedo": "1 * vec(0.2, 0.2, 0.2) * 1", "roughness": "clamp01(a) * 1"}]})";
 }
 Baked BakeOf(const std::string& material, const char* more = "") {
     return Bake("{\"material\": " + material + ", \"texel\": 0.002, \"normals\": true" + more + "}", "", PATINA_INTRINSIC);
@@ -122,7 +122,7 @@ int main() {
     const auto painted = [](const char* colour) {
         return BakeOf(R"j({"name": "p", "params": {"tone": [0.1, 0.2, 0.7]}, "stages": [{"type": "metal", "name": "dust"}, {"type": "coat", "name": "paint", "paint": )j" + std::string(colour) +
                       R"j(, "where": "smooth(0.4, 0.6, fbm(30, 3, 1))"}, {"type": "layer", "roughness": {"to": 0.1, "mask": "paint"}}],
-                      "subflows": {"metal": {"params": {"grey": 0.6}, "stages": [{"type": "layer", "albedo": "vec($grey, $grey, $grey)", "metalness": 1}]},
+                      "library": {"metal": {"params": {"grey": 0.6}, "stages": [{"type": "layer", "albedo": "vec($grey, $grey, $grey)", "metalness": 1}]},
                                    "coat": {"params": {"paint": [0.5, 0, 0]}, "stages": [{"type": "value", "name": "contacted", "expression": "contact"}, {"type": "layer", "albedo": "$paint"}]}}})j");
     };
     const Baked linked = painted("\"$tone\""), given = painted("[0.1, 0.2, 0.7]"), red = painted("[0.7, 0.1, 0.1]");
@@ -130,8 +130,8 @@ int main() {
     Says(R"j({"name": "x", "stages": [{"type": "rubber", "name": "a", "no_such": 1}]})j", "unknown key \"no_such\"");
     // (a sub-flow of its own by the name of a built-in one that a material in it has)
     CHECK(MaterialChain::Parse(R"j({"name": "x", "stages": [{"type": "edges", "name": "a"}],
-        "subflows": {"edges": {"inputs": {}, "outputs": {"m": "it"}, "stages": [{"type": "worn_paint", "name": "it"}]}}})j").expanded().stages.size() > 10);
-    Says(R"j({"name": "x", "stages": [{"type": "me", "name": "a"}], "subflows": {"me": {"params": {}, "stages": [{"type": "me", "name": "b"}]}}})j", "there is no \"me\"");
+        "library": {"edges": {"inputs": {}, "outputs": {"m": "it"}, "stages": [{"type": "worn_paint", "name": "it"}]}}})j").expanded().stages.size() > 10);
+    Says(R"j({"name": "x", "stages": [{"type": "me", "name": "a"}], "library": {"me": {"params": {}, "stages": [{"type": "me", "name": "b"}]}}})j", "there is no \"me\"");
     Says(R"j({"name": "x", "stages": [{"type": "layer", "fresh": true, "albedo": 1}]})j", "none after it with an \"over\"");
     Says(R"j({"name": "x", "stages": [{"type": "layer", "over": "1", "albedo": 1}]})j", "no \"fresh\" layer before it");
 

@@ -14,7 +14,7 @@
     "soot": [0.06, 0.042, 0.026]
   },
   "debug": ["sealBand", "facet_valley", "dirt"],
-  "subflows": {
+  "library": {
     "crinkles": {
       "description": "Foil crumpled and pressed flat again: `facet`, how each flat piece leans; `crease` and `valley`, the lines between; and the folds themselves in six directions, 0 to 1 (`upright`, `aslant`, `against`, `level`, `fine`, `finer`), with how strong each is here.",
       "inputs": {

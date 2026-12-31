@@ -15,7 +15,7 @@
     "filmColour": [0.17, 0.17, 0.165]
   },
   "debug": ["old", "crack", "filmed"],
-  "subflows": {
+  "library": {
     "yellowed": {
       "description": "Plastic aged by light and warmth: white kinds yellow, others fade and go rough; less in corners and where it is oily.",
       "inputs": {

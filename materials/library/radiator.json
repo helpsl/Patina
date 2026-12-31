@@ -16,7 +16,7 @@
     "leakZ": 0
   },
   "stock": {"description": "the panel: x along the ridges, z across them, metres"},
-  "subflows": {
+  "library": {
     "leak": {
       "description": "Paint blown off round a leak.",
       "inputs": {

@@ -17,7 +17,7 @@
   "stock": {"description": "the vein: metres, its axis out from the wall"},
   "samples": 2,
   "debug": ["ironed", "ironed_milky"],
-  "subflows": {
+  "library": {
     "mended_cracks": {
       "description": "A few cracks, healed white.",
       "inputs": {

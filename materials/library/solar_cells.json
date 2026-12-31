@@ -16,7 +16,7 @@
   },
   "stock": {"description": "the sheet: x and z across it, metres; y through it"},
   "samples": 2,
-  "subflows": {
+  "library": {
     "cells": {
       "description": "Cells set in rows, their corners cut: where they are, 0 to 1; `bus`, the bars on them; `tone` and `tint`, two numbers each; `burnt`, the few that are; and `crack`.",
       "inputs": {

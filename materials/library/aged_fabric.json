@@ -16,7 +16,7 @@
     "folds": 0.8
   },
   "debug": ["faded", "ring", "broken"],
-  "subflows": {
+  "library": {
     "sun_faded": {
       "description": "Bleached by the sun where it is open to it, the threads more than the gaps.",
       "inputs": {

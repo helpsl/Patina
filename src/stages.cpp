@@ -553,9 +553,9 @@ Value Head(const MaterialChain& c) {
     }
     if (!c.conditions.empty())
         out.set("conditions", json::parse(c.conditions));
-    if (!c.subflows.empty()) {
-        Value& flows = out.set("subflows", Value::object());
-        for (const auto& [name, text] : c.subflows)
+    if (!c.library.empty()) {
+        Value& flows = out.set("library", Value::object());
+        for (const auto& [name, text] : c.library)
             flows.set(name, json::parse(text));
     }
     if (!c.more.empty()) {
@@ -614,7 +614,7 @@ MaterialChain ChainOf(const Value& root) {
             c.samples = static_cast<int>(v.n);
         } else if (key == "stock" || key == "images" || key == "detail" || key == "fineDetail" || key == "film" || key == "arrival")
             more.set(key, v);
-        else if (chained && (key == "conditions" || key == "subflows")) {
+        else if (chained && (key == "conditions" || key == "library")) {
             if (v.type != Value::Object)
                 Fail(where + ": " + key, "an object expected");
             if (key == "conditions")
@@ -623,7 +623,7 @@ MaterialChain ChainOf(const Value& root) {
                 for (const auto& [name, d] : v.o) {
                     if (KindOf(name))
                         Fail(where + ": subflows." + name, "a stage is called that");
-                    c.subflows.push_back({name, json::write(d)});
+                    c.library.push_back({name, json::write(d)});
                 }
         } else if (key != "generators" && key != "let" && key != "layers" && key != "mask")
             Fail(where, "unknown key \"" + key + "\"");

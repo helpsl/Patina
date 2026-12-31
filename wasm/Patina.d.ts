@@ -56,7 +56,7 @@ export type InputValue = number | number[] | string;
 /** A sub-flow: stages, with what they are given and what they give (Patina's README, "Sub-flows"). Or, with `params`, a whole Material, to go over another. */
 export interface Definition {
   name?: string; description?: string; inputs?: Record<string, Input>; outputs?: Record<string, string | number>; stages: Stage[];
-  params?: Material['params']; subflows?: Material['subflows'];
+  params?: Material['params']; library?: Material['library'];
   [more: string]: unknown;
 }
 /** One as a type of stage: its properties are its inputs. */
@@ -152,7 +152,7 @@ export interface Material {
   params?: Record<string, number | number[]>;
   stages: Stage[];
   /** Sub-flows of its own, by name: used as stages are, before the built-in ones. */
-  subflows?: Record<string, Definition>;
+  library?: Record<string, Definition>;
   /** What it is in, for what grows on it. */
   conditions?: Conditions;
   /** Up to three values, shown in the masks image. */

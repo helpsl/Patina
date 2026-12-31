@@ -15,7 +15,7 @@
     "coatThickness": 0.000025
   },
   "debug": ["edgeMask", "bare", "hand"],
-  "subflows": {
+  "library": {
     "worn_through": {
       "description": "The coat worn through to bright metal: along edges, where hands rub, and in the deepest scratches.",
       "inputs": {

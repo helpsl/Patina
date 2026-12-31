@@ -261,7 +261,7 @@ std::shared_ptr<const Definition> MaterialReadOnce(const std::string& name, cons
 
 std::shared_ptr<const Definition> DefinitionOf(const std::string& name, const MaterialChain* in) {
     if (in)
-        for (const auto& [own, text] : in->subflows)
+        for (const auto& [own, text] : in->library)
             if (own == name)
                 return ReadDefinition(name, text, false, in);
     for (size_t i = 0; i < kBuiltinSubflowCount; ++i)
@@ -318,7 +318,7 @@ public:
     }
 
     MaterialChain run() {
-        m_out.stages.clear(), m_out.subflows.clear(), m_out.conditions.clear();
+        m_out.stages.clear(), m_out.library.clear(), m_out.conditions.clear();
         if (Grows(m_in))
             keep();
         Names names;
@@ -795,7 +795,7 @@ MaterialChain Expand(const MaterialChain& c, bool alone, GrowthLook* look, bool 
     if (!e.plain())
         return e.run();
     MaterialChain out = c;
-    out.subflows.clear(), out.conditions.clear();
+    out.library.clear(), out.conditions.clear();
     return out;
 }
 
@@ -804,7 +804,7 @@ MaterialChain Expand(const MaterialChain& c, bool alone, GrowthLook* look, bool 
 std::vector<SubflowType> SubflowTypes(const MaterialChain* material) {
     std::vector<std::string> names;
     if (material)
-        for (const auto& [name, text] : material->subflows)
+        for (const auto& [name, text] : material->library)
             names.push_back(name);
     for (size_t i = 0; i < detail::kBuiltinSubflowCount; ++i)
         if (std::find(names.begin(), names.end(), detail::kBuiltinSubflows[i].name) == names.end())

@@ -20,7 +20,7 @@
     "rustColour": [0.17, 0.075, 0.03]
   },
   "debug": ["tarn", "rub", "grimeLine"],
-  "subflows": {
+  "library": {
     "tarnish": {
       "description": "Tarnish: in fronts that creep over it, inside its edges and in its recesses; not where it is rubbed bright.",
       "inputs": {

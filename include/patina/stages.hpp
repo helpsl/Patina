@@ -173,7 +173,7 @@ struct MaterialChain {
     std::vector<Stage> stages = {};       // in order: each reads only those before it, and one that draws a map only maps
     int samples = 1;                      // a side, of each texel (1 to 4)
     std::vector<std::string> debug = {};  // up to 3 values shown as the masks image
-    std::vector<std::pair<std::string, std::string>> subflows = {};   // its own, by name, as JSON; before a built-in of the same name
+    std::vector<std::pair<std::string, std::string>> library = {};   // its own, by name, as JSON; before a built-in of the same name
     std::string conditions = {};          // what it is in, a JSON object (growth.hpp)
     std::string more = {};                // a JSON object of the rest: "stock", "detail", "fineDetail", "film" and "arrival" (the README)
 

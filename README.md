@@ -215,7 +215,7 @@ A pattern worth having twice is a sub-flow: stages with inputs and outputs, used
 
 ```json
 {"name": "bench",
- "subflows": {
+ "library": {
    "rubbed": {
      "description": "Worn where it is handled.",
      "inputs": {"amount": {"default": 1, "description": "how much", "least": 0, "most": 2}, "noise": "fbm(45, 3, 2)"},
@@ -236,7 +236,7 @@ A pattern worth having twice is a sub-flow: stages with inputs and outputs, used
 
 The built-in materials are made of them, so any of their patterns is there for another. There are looks (`chipped_paint`, `brushed_metal`), wear (`edge_wear`, `hand_wear`, `grime`, `scratched`, `chips`, `rubbed_off`), masks that say where (`tops`, `corners`, `runs`, `patches`, `spot`), patterns that paint nothing (`dendrites`, `facets`, `wood_grain`, `bedding`, `plain_weave`, `film_waves`, `ropes`, `stones`), loose ground (`broken_stone`, `soil`) and growths.
 
-**A whole material is a stage too**, over whatever is under it: a built-in one by its name, or one of the material's own `subflows` (any with `params`).
+**A whole material is a stage too**, over whatever is under it: a built-in one by its name, or one of the material's own `library` (any with `params`).
 
 ```json
 {"name": "taped",

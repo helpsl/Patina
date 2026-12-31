@@ -18,7 +18,7 @@
   "stock": {"description": "the flow: metres"},
   "samples": 2,
   "debug": ["open", "full", "lathIn"],
-  "subflows": {
+  "library": {
     "gassy": {
       "description": "How much gas the lava held here: in trains and clouds.",
       "inputs": {

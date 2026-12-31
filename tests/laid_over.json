@@ -2,7 +2,7 @@
   "name": "laid over",
   "description": "A test of whole materials as stages, not a finish: stone, painted over in places with a soft edge, a tinted film over that which is itself of two, and glass on top.",
   "params": {"tone": [0.1, 0.25, 0.4], "much": 0.7},
-  "subflows": {
+  "library": {
     "tinted": {
       "params": {"dull": 0.4},
       "stages": [

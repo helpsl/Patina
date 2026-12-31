@@ -59,7 +59,7 @@ assert.deepEqual(groups.flatMap((g) => g.materials).sort(), patina.builtins().so
 const { conditions, subflows } = patina.subflows();
 assert.deepEqual(subflows.filter((f) => f.growth).map((f) => f.type).sort(), Object.keys(growths).sort());
 assert(conditions.length >= 8 && subflows.some((f) => f.type === 'chipped_paint' && f.makes === 'layer' && f.outputs.length === 2));
-const own = { name: 'own', subflows: { half: { inputs: { x: 1 }, stages: [], outputs: { half: '0.5 * x' } } }, stages: [{ type: 'half', name: 'a', x: 'convex' }, { type: 'layer', roughness: 'a' }] };
+const own = { name: 'own', library: { half: { inputs: { x: 1 }, stages: [], outputs: { half: '0.5 * x' } } }, stages: [{ type: 'half', name: 'a', x: 'convex' }, { type: 'layer', roughness: 'a' }] };
 assert.equal(patina.subflows(own).subflows[0].type, 'half');
 assert.deepEqual(subflows.filter((f) => f.material).map((f) => f.type).sort(), patina.builtins().sort());
 assert(patina.bake(mesh, { material: own, texel: 0.004 }).images.pbr);
