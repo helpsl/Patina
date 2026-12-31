@@ -259,6 +259,99 @@ std::shared_ptr<const Definition> MaterialReadOnce(const std::string& name, cons
 
 } // namespace
 
+namespace {
+
+bool IsWholeMaterial(const Value& definition) { return definition.get("params") || definition.get("layers"); }
+
+// Puts into materials what they use of a shared library.
+class LibraryUse {
+public:
+    explicit LibraryUse(const Value& shared) : m_shared(shared) {}
+
+    // `only`: the types of stages to look for, in place of the material's own. Whether the material was changed.
+    bool into(Value& material, const std::vector<std::string>* only = nullptr) {
+        Scope scope;
+        if (const Value* own = material.get("library"))
+            scope.library = *own;
+        if (only)
+            for (const std::string& type : *only)
+                use(type, scope);
+        else {
+            const std::vector<std::pair<std::string, Value>> own = scope.library.o;
+            for (const auto& [name, definition] : own)
+                use(name, scope);
+            if (const Value* stages = material.get("stages"))
+                useStages(*stages, scope);
+        }
+        if (scope.changed) {
+            std::erase_if(material.o, [](const auto& member) { return member.first == "library"; });
+            material.set("library", std::move(scope.library));
+        }
+        return scope.changed;
+    }
+
+private:
+    // One material's names.
+    struct Scope {
+        Value library = Value::object();
+        std::set<std::string> seen;
+        bool changed = false;
+    };
+
+    void useStages(const Value& stages, Scope& scope) {
+        for (const Value& stage : stages.a)
+            if (const Value* type = stage.get("type"))
+                use(type->s, scope);
+    }
+
+    void use(const std::string& type, Scope& scope) {
+        if (!scope.seen.insert(type).second)
+            return;
+        if (const Value* own = scope.library.get(type)) {
+            Value definition = *own;
+            if (!IsWholeMaterial(definition))
+                useStagesOf(definition, scope);
+            else if (into(definition)) {
+                for (auto& [name, was] : scope.library.o)
+                    if (name == type)
+                        was = definition;
+                scope.changed = true;
+            }
+        } else if (const Value* shared = m_shared.get(type)) {
+            Value definition = *shared;
+            if (IsWholeMaterial(definition)) {
+                if (!m_open.insert(type).second)
+                    Fail("library: " + type, "it is made of itself");
+                into(definition);
+                m_open.erase(type);
+            }
+            scope.library.set(type, definition);
+            scope.changed = true;
+            if (!IsWholeMaterial(definition))
+                useStagesOf(definition, scope);
+        } else
+            for (size_t i = 0; i < kBuiltinSubflowCount; ++i)
+                if (type == kBuiltinSubflows[i].name)
+                    useStagesOf(json::parse(kBuiltinSubflows[i].json), scope);
+    }
+    void useStagesOf(const Value& definition, Scope& scope) {
+        if (const Value* stages = definition.get("stages"))
+            useStages(*stages, scope);
+    }
+
+    const Value& m_shared;
+    std::set<std::string> m_open;   // the shared whole materials that this one is in
+};
+
+} // namespace
+
+std::string WithLibrary(const std::string& material, const Value& shared, const std::vector<std::string>* only) {
+    if (shared.o.empty())
+        return material;
+    Value root = json::parse(material);
+    return LibraryUse(shared).into(root, only) ? json::write(root) : material;
+}
+
 std::shared_ptr<const Definition> DefinitionOf(const std::string& name, const MaterialChain* in) {
     if (in)
         for (const auto& [own, text] : in->library)

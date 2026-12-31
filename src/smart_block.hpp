@@ -38,7 +38,9 @@ SmartBlock SmartBlockOf(const PatinaTileDesc& tile);
 // What the block's material is called ("worn_paint" if it has none).
 std::string MaterialNameOf(const json::Value& block);
 
-// A material's stages, given a built-in's name, a file's, its JSON, or a smart block with growths.
+// A material's stages, given a built-in's name, a file's, its JSON, or a smart block.
 MaterialChain ParseMaterialChain(const std::string& given, const char* materialDir);
+// A material's, or a smart block's (or only its "library"), with every entry of the library, used or not: to list them.
+MaterialChain ParseWithAllOfLibrary(const std::string& given);
 
 } // namespace patina::detail

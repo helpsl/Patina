@@ -495,7 +495,7 @@ char* patina_subflows(const char* material, char* error, uint32_t errorSize) {
     return Guarded(error, errorSize, [&] {
         MaterialChain own;
         if (material && *material)
-            own = MaterialChain::Parse(material);
+            own = detail::ParseWithAllOfLibrary(material);
         json::Value out = json::Value::object();
         json::Value& conditions = out.set("conditions", json::Value::array());
         for (const Condition& c : Conditions()) {

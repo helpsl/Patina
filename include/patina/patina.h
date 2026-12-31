@@ -310,10 +310,15 @@ typedef struct PatinaGrowthLook {
   double soft, thickest;         /* metres */
 } PatinaGrowthLook;
 int patina_growth_look(const char* smart, const char* materialDir, PatinaGrowthLook* out);
+/* A library: sub-flows and whole materials that a host's materials share, in the smart block:
+ *   "library": {NAME: definition, ...}, as a material's own "library", or a .json file's name in materialDir
+ * Its names are types of stages for the block's material, what that has inside, and its growths; the block's "material" can
+ * be one too. A material's own go before them, and they before the built-in ones (built-in materials stay as they are). Only
+ * what is used is in a part's key. */
 /* The sub-flows a material can use as stages, and the conditions that growths go by, as JSON, freed with patina_free:
  * {"conditions": [{"name", "description", "default", "least", "most"}], "subflows": [{...as patina_stage_types has a stage,
  * "outputs": [names], "growth": whether something grows in it, "builtin", "material": whether it is a whole material, to go
- * over another, "definition"}]}. `material`: JSON, for its own as well; NULL or "": the built-in ones, materials among them. NULL on failure, with the reason in error. */
+ * over another, "definition"}]}. `material`: JSON, for its own as well, or a smart block's, for its library's too (materialDir: the working dir); NULL or "": the built-in ones, materials among them. NULL on failure, with the reason in error. */
 char* patina_subflows(const char* material, char* error, uint32_t errorSize);
 
 /* That look's tiling noise: size x size RGBA8 (the noise in RGB, mean 0.5;
@@ -324,7 +329,7 @@ void patina_free(void* p);
 
 /* (C API 9) A material as its stages: for a host that shows or edits one (a graph in a page, components in an engine).
  * All JSON text, freed with patina_free; NULL on failure, with the reason in error. `material`: a built-in's name, a
- * .json file in materialDir, or the material's JSON itself -- which a smart block's "material" can be too.
+ * .json file in materialDir, or the material's JSON itself -- which a smart block's "material" can be too -- or a smart block.
  *
  * patina_stage_types: what stages there are: [{"type", "makes" ("map", "value" or "layer"), "description",
  *   "properties": [{"name", "kind", "description", "needed", "default", "least", "most", "choices"}]}] (kinds:

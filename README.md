@@ -236,6 +236,16 @@ A pattern worth having twice is a sub-flow: stages with inputs and outputs, used
 
 The built-in materials are made of them, so any of their patterns is there for another. There are looks (`chipped_paint`, `brushed_metal`), wear (`edge_wear`, `hand_wear`, `grime`, `scratched`, `chips`, `rubbed_off`), masks that say where (`tops`, `corners`, `runs`, `patches`, `spot`), patterns that paint nothing (`dendrites`, `facets`, `wood_grain`, `bedding`, `plain_weave`, `film_waves`, `ropes`, `stones`), loose ground (`broken_stone`, `soil`) and growths.
 
+**A library** is what a project's materials share: sub-flows and whole materials by name, each as in a material's own `library`. A part's settings give it, as JSON or as a file beside the materials:
+
+```json
+{"material": "bench.json", "library": "library.json"}
+```
+
+- Its names are types of stages for the materials and the growths, and the part's `material` can be one of them.
+- The nearest goes first: the material's own, then the library's, then the built-in ones. One called `edges` is so used by every sub-flow with `edges` in it, but built-in materials stay as they are.
+- Change an entry, and what uses it changes. Only what a material uses is in its key, so the others aren't baked again.
+
 **A whole material is a stage too**, over whatever is under it: a built-in one by its name, or one of the material's own `library` (any with `params`).
 
 ```json
