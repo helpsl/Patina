@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const folder = resolve(process.argv[2]);
-const { Patina } = await import(pathToFileURL(join(folder, 'Patina.mjs')).href);
+const { Patina, PatinaClient, CancelledError, WorkerFunctions } = await import(pathToFileURL(join(folder, 'Patina.mjs')).href);
 const patina = await Patina.load(readFileSync(join(folder, 'patina.wasm')));
 
 /** The block of baked_part.hpp, with a smaller one on it. */
@@ -108,6 +108,37 @@ const size = patina.buffer.byteLength;
 for (let i = 0; i < 20; ++i)
   patina.bake(mesh, { texel: 0.004 }, { contacts, mode: 'split' });
 assert(patina.buffer.byteLength <= 1.5 * size, 'memory that is not given back');
+await TestWorker();
 if (process.argv[3])
   writeFileSync(process.argv[3], Buffer.concat(bytes));
 console.log(`All package checks passed (${size >> 20} MB used)`);
+
+/** The worker's script in this thread: what it hears and says goes through a channel, copied and handed over as a worker's is. */
+async function TestWorker() {
+  const { port1: inside, port2: outside } = new MessageChannel();
+  const script = pathToFileURL(join(folder, 'PatinaWorker.mjs')).href;
+  globalThis.self = Object.assign(inside, { location: { href: script } });
+  globalThis.fetch = async (url) => readFileSync(fileURLToPath(url));   // (Node's own takes no file's URL)
+  const client = new PatinaClient(Object.assign(outside, { terminate: () => outside.close() }));
+  const smart = { material: 'worn_paint', texel: 0.004, height: true };
+  const early = client.bake(mesh, smart, { contacts });
+  await import(script);
+
+  const { used, reason } = await client.ready;
+  assert(!used && reason);
+  assert.deepEqual(await early, patina.bake(mesh, smart, { contacts }));
+  assert.deepEqual(await client.bakeRepeating({ material: 'rock' }, { pixels: 64 }), patina.bakeRepeating({ material: 'rock' }, { pixels: 64 }));
+  const given = { filmLook: [{ material: 'titanium_heat' }], growthLook: [{}], materialStages: ['rock'], materialGraph: ['rock'] };
+  for (const name of WorkerFunctions.filter((f) => !f.startsWith('bake')))
+    assert.deepEqual(await client[name](...given[name] ?? []), patina[name](...given[name] ?? []), name);
+  await assert.rejects(client.materialStages('no such material'), /no such material/);
+  await assert.rejects(client.bake(mesh, { material: () => 0 }), { name: 'DataCloneError' });
+
+  const first = client.bake(mesh, smart), dropped = client.bake(mesh, smart), last = client.builtins();
+  client.cancel(dropped);
+  await assert.rejects(dropped, CancelledError);
+  assert((await first).images.albedo && (await last).length);
+  const unanswered = client.bake(mesh, smart);
+  client.terminate();
+  await assert.rejects(unanswered, CancelledError);
+}
