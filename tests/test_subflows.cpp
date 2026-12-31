@@ -6,6 +6,7 @@
 #include <patina/stages.hpp>
 
 #include <cstdio>
+#include <memory>
 #include <string>
 
 namespace {
@@ -242,6 +243,66 @@ int main() {
     const std::string base = R"({"name": "g", "stages": [{"type": "layer", "albedo": "1 * vec(0.5, 0.5, 0.5) * 1", "roughness": 0.5}]})";
     CHECK(same(BakeOf(base, R"(, "growths": [{"growth": "moss", "amount": 0.7}], "conditions": {"wetness": 0.6})"),
                BakeOf(R"({"name": "g", "conditions": {"wetness": 0.6}, "stages": [{"type": "layer", "albedo": "1 * vec(0.5, 0.5, 0.5) * 1", "roughness": 0.5}, {"type": "moss", "name": "growth1", "amount": 0.7}]})")));
+
+    // A library that materials share: an entry used is as one of the material's own, one that isn't changes no key.
+    {
+        const auto block = [](const std::string& material, const std::string& library, const std::string& more = "") {
+            return "{\"material\": " + material + ", \"texel\": 0.002, \"normals\": true, \"library\": " + library + more + "}";
+        };
+        const auto baked = [&](const std::string& smart) { return Bake(smart, PATINA_TEST_DIR, PATINA_INTRINSIC); };
+        const auto key = [&](const std::string& smart) {
+            PatinaTileDesc tile{};
+            tile.smart = smart.c_str(), tile.materialDir = PATINA_TEST_DIR, tile.metres = 0.5, tile.pixels = 64;
+            char out[65] = "", error[300] = "";
+            return patina_repeating_key(&tile, out, error, sizeof error) ? std::string(out) : "error: " + std::string(error);
+        };
+        const auto uses = [](const std::string& type) { return R"j({"name": "u", "stages": [{"type": ")j" + type + R"j(", "name": "a"}, {"type": "layer", "albedo": "vec(a, a, a)", "roughness": 0.5}]})j"; };
+        const std::string half = R"("half": {"outputs": {"v": "0.5 * convex"}, "stages": []})", more = R"("more": {"outputs": {"v": "a"}, "stages": [{"type": "half", "name": "a"}]})";
+        const std::string all = "{" + half + ", " + more + "}";
+
+        const std::string itself = uses("more"), own = itself.substr(0, itself.size() - 1) + ", \"library\": " + all + "}";
+        CHECK(same(baked(block(itself, all)), baked(block(own, "{}"))));
+        CHECK(!baked(block(itself, "{" + more + "}")).baked);
+        // Its own goes first.
+        CHECK(same(baked(block(own, R"({"half": {"outputs": {"v": "1"}, "stages": []}})")), baked(block(own, "{}"))));
+
+        const std::string other = R"({"half": {"outputs": {"v": "0.6 * convex"}, "stages": []}, )" + more + "}";
+        CHECK(key(block(itself, all)) != key(block(itself, other)) && key(block(itself, all)).size() == 64);
+        CHECK(key(block(uses("tops"), all)) == key(block(uses("tops"), other)) && key(block(uses("tops"), all)) == key(block(uses("tops"), "{}")));
+        CHECK(key(block("\"worn_paint\"", all)) == key(block("\"worn_paint\"", "{}")));
+
+        // By a built-in one's name: in the built-in sub-flows that use it, but in no built-in material, by itself or as a stage.
+        const std::string edges = R"({"edges": {"inputs": {"from": 0, "to": 1, "broad": 0, "broadFrom": 0, "broadTo": 1}, "outputs": {"mask": "0"}, "stages": []}})";
+        const std::string chipped = R"j({"name": "c", "stages": [{"type": "layer", "albedo": "vec(0.5, 0.5, 0.5)", "roughness": 0.5}, {"type": "chipped_paint", "name": "p"}]})j";
+        const std::string over = R"({"name": "c", "stages": [{"type": "worn_paint", "name": "p"}]})";
+        CHECK(key(block(chipped, edges)) != key(block(chipped, "{}")));
+        CHECK(key(block("\"worn_paint\"", edges, R"(, "growths": ["moss"])")) == key(block("\"worn_paint\"", "{}", R"(, "growths": ["moss"])")));
+        CHECK(key(block(over, edges)) == key(block(over, "{}")));
+
+        // A whole material in it: the part's, or a stage of another; and one that uses the rest of it.
+        const std::string grey = R"j("grey": {"params": {"much": 0.4}, "stages": [{"type": "more", "name": "a"}, {"type": "layer", "albedo": "vec($much, a, a)", "roughness": 0.5}]})j";
+        const std::string whole = "{" + half + ", " + more + ", " + grey + "}";
+        const Baked named = baked(block("\"grey\"", whole, ", \"much\": 0.7"));
+        CHECK(same(named, baked(block(R"j({"name": "grey", "params": {"much": 0.7}, "stages": [{"type": "more", "name": "a"}, {"type": "layer", "albedo": "vec($much, a, a)", "roughness": 0.5}]})j", all))));
+        CHECK(baked(block(R"({"name": "h", "stages": [{"type": "rubber", "name": "r"}, {"type": "grey", "name": "g", "where": 0.5}]})", whole)).baked);
+        CHECK(baked(block("\"grey\"", R"({"grey": {"params": {}, "stages": [{"type": "grey", "name": "g"}]}})")).error.find("made of itself") != std::string::npos);
+
+        // Growths of it, and one that uses it.
+        const std::string film = R"j("film": {"inputs": {"where": 1}, "stages": [{"type": "half", "name": "a"}, {"type": "growth", "arrival": 0.2, "amount": 0.6, "where": "where * (0.8 + a)", "albedo": "vec(0.1, 0.4, 0.1)", "roughness": 0.9}]})j";
+        const Baked grown = baked(block("\"rubber\"", "{" + half + ", " + film + "}", R"(, "growths": ["film"])"));
+        CHECK(grown.baked && !same(grown, baked(block("\"rubber\"", "{}"))));
+        CHECK(same(grown, baked(block("\"rubber\"", "{" + half + "}", R"(, "growths": [{"growth": )" + film.substr(film.find(':') + 1) + "}]"))));
+
+        // In a file; and what isn't one.
+        CHECK(same(baked(block(itself, "\"shared/library.json\"")), baked(block(itself, all))));
+        CHECK(baked(block(itself, "3")).error.find("\"library\"") != std::string::npos);
+        // Listed, used or not, before the built-in ones; and with a material as its stages.
+        char error[300] = "";
+        const std::unique_ptr<char, decltype(&patina_free)> list(patina_subflows(("{\"library\": " + whole + "}").c_str(), error, sizeof error), patina_free);
+        CHECK(list && std::string(list.get()).find("\"grey\"") < std::string(list.get()).find("\"tops\""));
+        const std::unique_ptr<char, decltype(&patina_free)> stages(patina_material_stages(block("\"grey\"", whole).c_str(), "", error, sizeof error), patina_free);
+        CHECK(stages && std::string(stages.get()).find("\"half\"") != std::string::npos);
+    }
 
     if (g_failures) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failures);

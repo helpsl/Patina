@@ -61,6 +61,9 @@ assert.deepEqual(subflows.filter((f) => f.growth).map((f) => f.type).sort(), Obj
 assert(conditions.length >= 8 && subflows.some((f) => f.type === 'chipped_paint' && f.makes === 'layer' && f.outputs.length === 2));
 const own = { name: 'own', library: { half: { inputs: { x: 1 }, stages: [], outputs: { half: '0.5 * x' } } }, stages: [{ type: 'half', name: 'a', x: 'convex' }, { type: 'layer', roughness: 'a' }] };
 assert.equal(patina.subflows(own).subflows[0].type, 'half');
+const shared = { half: own.library.half, plain: { params: { grey: 0.3 }, stages: [{ type: 'half', name: 'a', x: '$grey' }, { type: 'layer', roughness: 'a' }] } };
+assert.deepEqual(patina.subflows({ library: shared }).subflows.slice(0, 2).map((f) => [f.type, f.material]), [['half', false], ['plain', true]]);
+assert.equal(patina.materialStages({ material: 'plain', library: shared }).library.half.stages.length, 0);
 assert.deepEqual(subflows.filter((f) => f.material).map((f) => f.type).sort(), patina.builtins().sort());
 assert(patina.bake(mesh, { material: own, texel: 0.004 }).images.pbr);
 assert(patina.bake(mesh, { material: 'titanium_heat', texel: 0.004 }).images.film);

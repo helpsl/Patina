@@ -1,0 +1,4 @@
+{
+  "half": {"outputs": {"v": "0.5 * convex"}, "stages": []},
+  "more": {"outputs": {"v": "a"}, "stages": [{"type": "half", "name": "a"}]}
+}

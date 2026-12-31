@@ -70,6 +70,11 @@ struct Definition {
     // What the rest of a material reads an output by.
     std::string called(size_t output, const std::string& stage) const { return output == 0 ? stage : stage + "_" + outputs[output].name; }
 };
+// A material's JSON with what it uses of a library that others share ({name: definition}) in its own; as it was, if that is
+// nothing. Its own go before those, and those before the built-in ones. `only`: the types
+// to look for, in place of all that its stages use.
+std::string WithLibrary(const std::string& material, const json::Value& shared, const std::vector<std::string>* only = nullptr);
+
 // Of that name, for this material: its own, then a built-in one, then a built-in material. Null: there is none. Throws if it
 // is wrong, or is made of itself.
 std::shared_ptr<const Definition> DefinitionOf(const std::string& name, const MaterialChain* in);
