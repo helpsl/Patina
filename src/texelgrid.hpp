@@ -87,15 +87,15 @@ public:
                     const shared::ivec3 here = cell + shared::ivec3(x, y, z);
                     const auto [from, to] = run(here);
                     // (cells sharing a hash key share a run: each texel in its own cell, once)
-                    for (uint32_t k = from; k < to; ++k)
+                    for (size_t k = from; k < to; ++k)
                         if (shared::CellOf(FromFloat(m_s.position[m_order[k]]), m_perCell) == here)
                             f(m_order[k]);
                 }
     }
 
     // The texels that may lie in a cell: texel(from) up to texel(to).
-    std::pair<uint32_t, uint32_t> run(shared::ivec3 cell) const { return m_cells.find(key(cell)); }
-    uint32_t texel(uint32_t k) const { return m_order[k]; }
+    CellRuns::Run run(shared::ivec3 cell) const { return m_cells.find(key(cell)); }
+    uint32_t texel(size_t k) const { return m_order[k]; }
     float perCell() const { return m_perCell; }
 
 private:

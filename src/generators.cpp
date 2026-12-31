@@ -56,10 +56,10 @@ struct Open {
 struct Blur : SurfaceHooks {
     const TexelGrid& grid;
     const std::vector<float>& values;
-    std::pair<uint, uint> run{};
+    CellRuns::Run run{};
     uint Bucket(ivec3 cell, uint) { return run = grid.run(cell), 0; }
-    uint BucketFrom(uint) const { return run.first; }
-    uint BucketTo(uint) const { return run.second; }
+    uint BucketFrom(uint) const { return static_cast<uint>(run.first); }
+    uint BucketTo(uint) const { return static_cast<uint>(run.second); }
     vec4 TexelAt(uint k) const { return {PositionOf(grid.texel(k)), values[grid.texel(k)]}; }
     float ValueBy(float value) const { return value; }
     vec3 PointNormalAt(uint k) const { return NormalOf(grid.texel(k)); }
