@@ -622,7 +622,7 @@ MaterialChain ChainOf(const Value& root) {
             else
                 for (const auto& [name, d] : v.o) {
                     if (KindOf(name))
-                        Fail(where + ": subflows." + name, "a stage is called that");
+                        Fail(where + ": library." + name, "a stage is called that");
                     c.library.push_back({name, json::write(d)});
                 }
         } else if (key != "generators" && key != "let" && key != "layers" && key != "mask")
