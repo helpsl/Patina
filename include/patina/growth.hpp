@@ -31,7 +31,8 @@ struct GrowthLook {
 };
 
 // The material's JSON with the growths on it, one over the other. `conditions`: a JSON object ("": none given): a number for
-// each of Conditions(), and "spots", places where some differ: [{"at": [x, y, z], "radius": metres, NAME: value, ...}], in the
+// each of Conditions(), and "spots", places where some differ: [{"at": [x, y, z], "radius": metres, NAME: value, ...}] ("facing": [x, y, z],
+// too, for one that stays on the side of a thin part that faces so), in the
 // frame the part is baked in. `alone`: the last growth by itself, over all the rest, as an "arrival" material: its look
 // everywhere, when it arrives and how thick it gets; `look`, if given, is what draws it. `transmission`: with
 // what the layers say of the light they let through. Throws std::runtime_error.

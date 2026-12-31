@@ -292,7 +292,7 @@ int patina_film_look(const char* smart, const char* materialDir, PatinaFilmLook*
 /* (C API 10) Growths (frost, mould, moss...) over any material, by the smart block:
  *   "growths": [{"growth": NAME, ...its parameters, "amount": 0 to 1}]   baked in, one over the other; NAME: a sub-flow's in which something grows (moss, frost...), a
  *              .json file's in materialDir, or its definition; "amount" only to go before what the conditions make of it
- *   "conditions": {"surfaceTemperature": C, "humidity": 0 to 1, ... "spots": [{"at": [x, y, z], "radius": m, ...}]}
+ *   "conditions": {"surfaceTemperature": C, "humidity": 0 to 1, ... "spots": [{"at": [x, y, z], "radius": m, "facing": [x, y, z] (if on one side only), ...}]}
  *              (patina_subflows lists them; spots in the frame the part is baked in: the part's own for INTRINSIC and SPLIT)
  *   "growth": {"growth": NAME, ...}   bakes that growth by itself, over the material and its "growths": ALBEDO, PBR and
  *              NORMAL are then its look at its fullest, everywhere, and PATINA_GROWTH says when it reaches each texel. So its

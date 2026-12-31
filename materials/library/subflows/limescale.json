@@ -1,13 +1,16 @@
 {
   "name": "limescale",
-  "description": "What water leaves where it dries: chalky crust, thickest at the edge of the wet and along each run, in rings from one drying after another. On steel, colour it as rust (the rust_runs preset). It needs wetness, and days of it; heat dries more of it out.",
+  "description": "What water leaves where it dries: chalky crust over all of the wet, thickest toward its edge, along each run and in seams, in rings from one drying after another. On steel, colour it as rust (the rust_runs preset). It needs wetness, and days of it; heat dries more of it out.",
   "inputs": {
     "where": {"default": 1, "description": "where it may grow, 0 to 1: any mask"},
     "colour": [0.72, 0.7, 0.65],
     "stain": [0.5, 0.43, 0.33],
     "hardness": 1,
     "runs": 1,
+    "creep": {"default": 0.5, "description": "how far it follows seams and corners, with no need of an up"},
+    "coat": {"default": 1, "description": "how much of it covers all of the wet, 0 to 1; 0: only along runs and seams"},
     "ring": 0.006,
+    "dryings": {"default": 5, "description": "how many rings, from the middle of the wet to its edge"},
     "depth": 0.0009,
     "amount": {"default": "clamp01(hardness * smooth(0.02, 0.5, wetness) * days / (days + 200) * (0.7 + 0.012 * max(0, surfaceTemperature)))", "description": "how far it has got, 0 to 1: of the conditions, unless it is told"},
     "seed": {"default": 0, "description": "another number, another pattern"}
@@ -16,10 +19,15 @@
     {"type": "flow", "name": "run", "source": "0.25 + 0.75 * convex", "seeds": 2.5, "length": 0.12, "width": 0.0016, "meander": 0.25, "spread": 0.005},
     {"type": "value", "name": "place", "expression": "position + $seed * vec(0.37, 0.53, 0.71)"},
     {"type": "value", "name": "wet", "expression": "smooth(0.02, 0.5, wetness)"},
-    {"type": "value", "name": "rings", "expression": "noise(place, 1 / max($ring, 0.0005), 3, 51)"},
-    {"type": "value", "name": "band", "expression": "abs(2 * (rings * 3.5 - floor(rings * 3.5)) - 1)"},
-    {"type": "value", "name": "where", "expression": "clamp01($runs * (0.8 * runDeposit + 0.35 * run) + 0.45 * crease + 0.35 * wet * (1 - occlusion) * band * band)"},
+    {"type": "value", "name": "meander", "expression": "0.6 * noise(place, 0.12 / max($ring, 0.0005), 3, 51) + 0.4 * noise(place, 0.5 / max($ring, 0.0005), 3, 53)"},
+    {"type": "value", "name": "seam", "expression": "clamp01(crease + 0.6 * smooth(0.05, 0.4, occlusion))"},
+    {"type": "value", "name": "tide", "expression": "clamp01(wet * (0.55 + 0.9 * meander) + 0.5 * $creep * seam * smooth(0, 0.2, wet))"},
+    {"type": "value", "name": "line", "expression": "$dryings * (tide + 0.5 * (meander - 0.5))"},
+    {"type": "value", "name": "band", "expression": "pow(1 - (line - floor(line)), 2.5) * smooth(0, 0.12, line - floor(line))"},
+    {"type": "value", "name": "shore", "expression": "smooth(0.04, 0.22, tide) * (1 - smooth(0.25, 0.65, tide))"},
     {"type": "value", "name": "crumb", "expression": "noise(place, 1500, 3, 52)"},
-    {"type": "growth", "name": "limescale", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(1.02 - 1.35 * where - 0.25 * (crumb - 0.5)), wet) + 0.6 * contact", "soft": "0.18", "albedo": "mix($stain, $colour, smooth(0.05, 0.5, grown + 0.4 * (crumb - 0.5)))", "roughness": "0.85 + 0.12 * crumb", "metalness": 0, "thickness": "$depth * (0.3 + 0.7 * where) * (0.5 + crumb)", "thickest": "$depth", "transmission": 0.5, "haze": 0.9}
+    {"type": "value", "name": "lump", "expression": "noise(place, 420, 4, 54)"},
+    {"type": "value", "name": "where", "expression": "clamp01($runs * (0.8 * runDeposit + 0.35 * run) + smooth(0.02, 0.2, tide) * ($coat * (0.26 + 0.34 * shore + 0.3 * band * (0.4 + 1.2 * meander) + 0.5 * (lump - 0.5)) + 0.35 * $creep * seam))"},
+    {"type": "growth", "name": "limescale", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(1.02 - 1.35 * where - 0.25 * (crumb - 0.5)), smooth(0.01, 0.1, wet)) + 0.6 * contact", "soft": "0.25", "albedo": "mix($stain, $colour * (0.86 + 0.28 * lump), smooth(0.05, 0.5, grown + 0.5 * (crumb - 0.5) + 0.2 * band))", "roughness": "0.85 + 0.12 * crumb", "metalness": 0, "thickness": "$depth * clamp01((0.2 + 0.35 * band + 0.3 * shore + 0.6 * $runs * runDeposit) * (0.5 + 0.6 * lump + 0.5 * crumb))", "thickest": "$depth", "transmission": 0.5, "haze": 0.9}
   ]
 }

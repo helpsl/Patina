@@ -234,6 +234,20 @@ int main() {
         CHECK(Mean(handled.image(PATINA_GROWTH), 0) < Mean(image, 0));
     }
 
+    // Limescale: all over the wet, thicker toward its edge than in its middle, nothing where it is dry; and a spot that faces
+    // up leaves what faces down as it was.
+    {
+        const auto wetted = [](const std::string& facing) {
+            return Bake(R"json({"material": {"layers": [{"albedo": "vec(0, 0, 0)"}]}, "texel": 0.002, "growths": [{"growth": "limescale", "runs": 0}], "conditions": {"wetness": 0, "days": 900, "surfaceTemperature": 35,
+                "spots": [{"at": [0, 0, 0], "radius": 0.2, "wetness": 1)json" + facing + "}]}}", "", PATINA_POSED);
+        };
+        const Baked all = wetted(""), up = wetted(R"(, "facing": [0, 2, 0])"), down = wetted(R"(, "facing": [0, -1, 0])");
+        CHECK(all.baked && up.baked && down.baked);
+        const double both = Mean(all.image(PATINA_ALBEDO), 0), above = Mean(up.image(PATINA_ALBEDO), 0), below = Mean(down.image(PATINA_ALBEDO), 0);
+        CHECK(above > 5 && below > 5 && above < 0.9 * both && below < 0.9 * both);
+        CHECK(!wetted(R"(, "facing": [0, 0, 0])").baked && !wetted(R"(, "facing": 1)").baked);
+    }
+
     // A film: in an image of its own, the roughness image's spare channels left white; worn off where hands rest; none elsewhere.
     size_t films = 0;
     for (const std::string& name : builtins) {

@@ -359,13 +359,24 @@ private:
                 const Value *centre = s.get("at"), *radius = s.get("radius");
                 if (!centre || centre->a.size() != 3 || !radius || radius->type != Value::Number || !(radius->n > 0))
                     Fail(at + ".spots", "\"at\" ([x, y, z]) and \"radius\" (metres) expected");
-                std::string away = "position - vec(";
-                for (int k = 0; k < 3; ++k)
-                    away += (k ? ", " : "") + (centre->a[k].n < 0 ? "0 - " + json::number(-centre->a[k].n) : json::number(centre->a[k].n));
-                away += ")";
+                const auto vector = [](const Value& v) {
+                    std::string text = "vec(";
+                    for (int k = 0; k < 3; ++k)
+                        text += (k ? ", " : "") + (v.a[k].n < 0 ? "0 - " + json::number(-v.a[k].n) : json::number(v.a[k].n));
+                    return text + ")";
+                };
+                const std::string away = "position - " + vector(*centre);
                 Spot spot{"smooth(0, 1, 1 - sqrt(dot(" + away + ", " + away + ")) / " + json::number(radius->n) + ")", {}};
+                if (const Value* facing = s.get("facing")) {
+                    const auto isNumber = [](const Value& v) { return v.type == Value::Number; };
+                    const double length = facing->a.size() == 3 && std::all_of(facing->a.begin(), facing->a.end(), isNumber)
+                                              ? std::hypot(facing->a[0].n, facing->a[1].n, facing->a[2].n) : 0;
+                    if (!(length > 0))
+                        Fail(at + ".spots", "\"facing\": a direction ([x, y, z]) expected");
+                    spot.near += " * smooth(0.05, 0.4, dot(normal, " + vector(*facing) + ") / " + json::number(length) + ")";
+                }
                 for (const auto& [name, x] : s.o)
-                    if (name != "at" && name != "radius" && name != "description")
+                    if (name != "at" && name != "radius" && name != "facing" && name != "description")
                         spot.values[name] = conditionNumber(at, name, x);
                 spots.push_back(std::move(spot));
             }
