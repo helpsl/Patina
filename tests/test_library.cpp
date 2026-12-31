@@ -379,6 +379,18 @@ int main() {
         CHECK(!BakeTile({"{}", "", 1, 64, PATINA_FACING_Y, none}) && !patina_bake_repeating(nullptr, nullptr, 0));
     }
 
+    // Every built-in repeats but those the README names; the smallest tile tells.
+    {
+        std::set<std::string> refused;
+        for (const std::string& name : builtins) {
+            PatinaBaked* tile = BakeTile({("{\"material\": \"" + name + "\"}").c_str(), "", 0.05, 4, PATINA_FACING_Y});
+            if (!tile)
+                refused.insert(name);
+            patina_baked_free(tile);
+        }
+        CHECK((refused == std::set<std::string>{"laminate", "printed", "sandstone", "stainless_heat", "tape", "wood"}));
+    }
+
     // A film beside a runtime detail: each in channels of its own, and what a chip or a scratch leaves of the film told.
     const std::string chips = std::string("{\"material\": ") + kFilmChips + ", \"normals\": true, \"height\": true, \"texel\": 0.002";
     const Baked whole = Bake(chips + "}", "", PATINA_POSED), cut = Bake(chips + ", \"detail\": true}", "", PATINA_POSED);
