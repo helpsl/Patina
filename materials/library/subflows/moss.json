@@ -7,25 +7,30 @@
     "tips": [0.2, 0.26, 0.05],
     "algae": [0.06, 0.085, 0.03],
     "cushion": 0.014,
+    "varied": {"default": 0.7, "description": "how much the cushions differ in age, and so in size, 0 to 1"},
     "shoot": {"default": 0.0022, "description": "how far apart its shoots stand, metres"},
     "film": 0,
     "rate": 1,
     "depth": 0.006,
+    "gather": {"default": 0.75, "description": "how much it keeps to where water and dirt stay, in seams and round what stands up, rather than on open faces, 0 to 1"},
     "amount": {"default": "clamp01(rate * days / (days + 700)) * smooth(0, 1, days)", "description": "how far it has got, 0 to 1: of the conditions, unless it is told"},
     "seed": {"default": 0, "description": "another number, another pattern"}
   },
   "stages": [
     {"type": "facing", "name": "upward", "direction": "up"},
     {"type": "value", "name": "place", "expression": "position + $seed * vec(0.37, 0.53, 0.71)"},
+    {"type": "blur", "name": "seams", "source": "clamp01(crease + smooth(0.05, 0.5, occlusion))", "radius": 0.008},
+    {"type": "value", "name": "held", "expression": "clamp01(1.6 * seams + 0.35 * smooth(0.58, 0.75, noise(place, 16, 3, 68)))"},
     {"type": "value", "name": "alive", "expression": "smooth(0.08, 0.5, max(wetness, 0.8 * smooth(0.88, 1.05, surfaceHumidity))) * smooth(0.03, 0.3, light) * smooth(0 - 2, 9, surfaceTemperature) * (1 - smooth(30, 42, surfaceTemperature))"},
-    {"type": "value", "name": "seat", "expression": "clamp01(0.3 + 0.45 * upward + 0.55 * crease + 0.2 * occlusion - 0.35 * convex)"},
+    {"type": "value", "name": "seat", "expression": "clamp01((0.35 + 0.5 * upward) * (1 - 0.65 * $gather * (1 - 0.8 * $film) * (1 - held)) + 0.5 * held - 0.35 * convex)"},
     {"type": "value", "name": "tuft", "expression": "grains(place + 0.002 * (noise(place, 180, 2, 61) - 0.5), $cushion, 62, 0.9)"},
     {"type": "value", "name": "far", "expression": "clamp01(tuft.y / ($cushion * 1.2))"},
+    {"type": "value", "name": "late", "expression": "$varied * rand(floor(tuft.z * 9973), 69)"},
     {"type": "value", "name": "leaf", "expression": "noise(place, 2100, 3, 63)"},
     {"type": "value", "name": "shoots", "expression": "grains(place, $shoot, 65, 0.6)"},
     {"type": "value", "name": "head", "expression": "clamp01(1 - shoots.y / ($shoot * 0.95))"},
     {"type": "value", "name": "dry", "expression": "smooth(0.45, 0.75, noise(place, 34, 3, 66))"},
     {"type": "value", "name": "likes", "expression": "clamp01(alive * seat * (0.6 + 0.9 * noise(place, 26, 3, 64)))"},
-    {"type": "growth", "name": "moss", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(0.05 + (0.45 * far + 0.22 * (0.2 - head)) * (1 - $film) + 0.85 * (1 - likes) - 0.1 * smooth(0.00003, 0.0004, 0 - underHeight)), smooth(0.03, 0.15, likes)) + contact", "soft": "0.12", "albedo": "mix($algae * (0.7 + 0.6 * leaf), mix($colour * 0.22, mix($colour, $tips, smooth(0.35, 0.8, head + 0.5 * (leaf - 0.5))), smooth(0.05, 0.55, head)) * mix(vec(1, 1, 1), vec(1.5, 1.15, 0.9), dry) * (0.65 + 0.7 * rand(floor(shoots.z * 9973), 67)) * (1.1 - 0.5 * far), (1 - $film) * smooth(0.02, 0.2, grown))", "roughness": "mix(0.95, 0.6, $film)", "metalness": 0, "thickness": "mix($depth * smooth(0, 0.6, grown) * (1 - 0.7 * far * far) * (0.62 + 0.3 * head + 0.12 * leaf), 0.00005, $film)", "thickest": "$depth"}
+    {"type": "growth", "name": "moss", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(0.05 + (0.45 * far + 0.4 * late * (1 - 0.6 * held) + 0.22 * (0.2 - head)) * (1 - $film) + 0.85 * (1 - likes) - 0.1 * smooth(0.00003, 0.0004, 0 - underHeight)), smooth(0.03, 0.15, likes)) + contact", "soft": "0.12", "albedo": "mix($algae * (0.7 + 0.6 * leaf), mix($colour * 0.22, mix($colour, $tips, smooth(0.35, 0.8, head + 0.5 * (leaf - 0.5))), smooth(0.05, 0.55, head)) * mix(vec(1, 1, 1), vec(1.5, 1.15, 0.9), dry) * (0.65 + 0.7 * rand(floor(shoots.z * 9973), 67)) * (1.1 - 0.5 * far), (1 - $film) * smooth(0.02, 0.2, grown))", "roughness": "mix(0.95, 0.6, $film)", "metalness": 0, "thickness": "mix($depth * smooth(0, 0.6, grown) * (1 - 0.7 * far * far) * (0.62 + 0.3 * head + 0.12 * leaf), 0.00005, $film)", "thickest": "$depth"}
   ]
 }

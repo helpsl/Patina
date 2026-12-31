@@ -17,12 +17,13 @@
     {"type": "value", "name": "settled", "expression": "clamp01(upward * (0.8 + 0.5 * occlusion) + 0.5 * upward * crease - 0.45 * convex)"},
     {"type": "value", "name": "blown", "expression": "smooth(0, 0.01, dot($from, $from))"},
     {"type": "value", "name": "meets", "expression": "dot(normal, $from) / max(0.0001, sqrt(dot($from, $from)))"},
-    {"type": "value", "name": "caught", "expression": "smooth(0 - 0.15, 0.8, meets) * clamp01(0.45 + 0.9 * occlusion + 0.7 * crease + 0.8 * convex)"},
+    {"type": "blur", "name": "rims", "source": "smooth(0.1, 0.6, convex)", "radius": 0.003},
+    {"type": "value", "name": "caught", "expression": "smooth(0 - 0.1, 0.7, meets) * clamp01(0.5 + 1.3 * rims + 0.7 * occlusion + 0.6 * crease)"},
     {"type": "value", "name": "rest", "expression": "mix(settled, caught, blown)"},
-    {"type": "value", "name": "bent", "expression": "place + 0.004 * (vec(noise(place, 130, 2, 82), noise(place, 130, 2, 83), noise(place, 130, 2, 84)) - 0.5)"},
-    {"type": "value", "name": "fibres", "expression": "max(line(abs(noise(bent, 190, 2, 85) - 0.5) / 190, 0.00012, 1), line(abs(noise(bent, 260, 2, 86) - 0.5) / 260, 0.0001, 1))"},
-    {"type": "value", "name": "fluff", "expression": "smooth(0.4, 0.75, noise(place, 120, 4, 87))"},
+    {"type": "value", "name": "bent", "expression": "place + 0.006 * (vec(noise(place, 110, 2, 82), noise(place, 110, 2, 83), noise(place, 110, 2, 84)) - 0.5)"},
+    {"type": "value", "name": "fibres", "expression": "max(line(abs(noise(bent, 120, 2, 85) - 0.5) / 150, 0.00035, 1), line(abs(noise(bent, 170, 2, 86) - 0.5) / 210, 0.0003, 1))"},
+    {"type": "value", "name": "fluff", "expression": "smooth(0.35, 0.7, noise(place, 420, 3, 87))"},
     {"type": "value", "name": "speck", "expression": "noise(place, 700, 3, 81)"},
-    {"type": "growth", "name": "dust", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(1.05 - rest - 0.25 * (speck - 0.5) - $lint * (0.35 * fluff + 0.3 * fibres - 0.2)), smooth(0.05, 0.3, rest)) + contact", "soft": "0.7", "albedo": "$colour * (0.85 + 0.3 * speck) * (1 + $lint * (0.5 * fibres - 0.35 * (1 - fluff)))", "roughness": 0.96, "metalness": 0, "thickness": "$depth * clamp01(rest * (1 - $lint) + $lint * (0.3 * fluff + 0.7 * fibres))", "thickest": "$depth", "transmission": 0.35, "haze": 0.7}
+    {"type": "growth", "name": "dust", "where": "$where", "amount": "$amount", "arrival": "mix(1, clamp01(1.05 - rest - 0.25 * (speck - 0.5) - $lint * (0.08 * fluff + 0.5 * fibres - 0.1)), smooth(0.05, 0.3, rest)) + contact", "soft": "0.7", "albedo": "$colour * (0.85 + 0.3 * speck) * (1 + $lint * (0.8 * fibres - 0.3 + 0.1 * fluff))", "roughness": 0.96, "metalness": 0, "thickness": "$depth * clamp01(rest * (1 - $lint) + $lint * (0.3 * fluff + 0.7 * fibres))", "thickest": "$depth", "transmission": 0.35, "haze": 0.7}
   ]
 }
