@@ -77,6 +77,7 @@ int main(int argc, char** argv) {
         }
     }
     if (share) {
+        patina_shutdown();   // (or the driver's own threads can still be at work when the process ends)
         std::printf(g_failures ? "" : "All %zu bakes agree (share %zu of %zu)\n", compared, share, shares);
         return g_failures ? 1 : 0;
     }
