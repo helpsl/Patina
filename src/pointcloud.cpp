@@ -128,7 +128,7 @@ void PointCloud::gather(const Vec3& lo, const Vec3& hi, float reach, Bin& out) c
         for (int64_t y = y0; y <= y1; ++y)
             for (int64_t x = x0; x <= x1; ++x) {
                 const auto [from, to] = m_cells.find(key(x, y, z));
-                for (uint32_t i = from; i < to; ++i) {
+                for (size_t i = from; i < to; ++i) {
                     const std::array<float, 3>& q = m_cellPos[i];
                     // (cells sharing a hash key share a run, an empty one another's too: each point is taken in its own cell, once)
                     if (cell(q[0]) != x || cell(q[1]) != y || cell(q[2]) != z)

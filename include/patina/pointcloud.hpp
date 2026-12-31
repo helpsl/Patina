@@ -17,15 +17,16 @@ namespace patina {
 // Which points each cell holds: a run of them, by the cell's hash key. An open table, filled once.
 class CellRuns {
 public:
-    using Run = std::pair<uint32_t, uint32_t>;   // from, to
+    // From, to. (Not two of 32 bits: MSVC 19.52 returns those in one register and indexes with all of it.)
+    using Run = std::pair<size_t, size_t>;
     // `sorted`: (key, point) in order. A run is into that order.
     void build(const std::vector<std::pair<int64_t, uint32_t>>& sorted) {
         m_runs.clear();
-        for (uint32_t i = 0; i < sorted.size(); ++i)
+        for (size_t i = 0; i < sorted.size(); ++i)
             if (i == 0 || sorted[i].first != sorted[i - 1].first)
                 m_runs.push_back({sorted[i].first, {i, i}});
         for (size_t r = 0; r < m_runs.size(); ++r)
-            m_runs[r].second.second = r + 1 < m_runs.size() ? m_runs[r + 1].second.first : static_cast<uint32_t>(sorted.size());
+            m_runs[r].second.second = r + 1 < m_runs.size() ? m_runs[r + 1].second.first : sorted.size();
         size_t size = 16;
         while (size < m_runs.size() * 2)
             size *= 2;
@@ -108,7 +109,7 @@ void PointCloud::near(const Vec3& p, F&& visit) const {
         for (int64_t y = cy - 1; y <= cy + 1; ++y)
             for (int64_t x = cx - 1; x <= cx + 1; ++x) {
                 const auto [from, to] = m_cells.find(key(x, y, z));
-                for (uint32_t i = from; i < to; ++i) {
+                for (size_t i = from; i < to; ++i) {
                     const uint32_t k = m_order[i];
                     const std::array<float, 3>& q = m_pos[k];
                     // (cells sharing a hash key share a run: each point in its own cell, once)
