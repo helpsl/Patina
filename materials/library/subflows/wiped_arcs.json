@@ -1,0 +1,12 @@
+{
+  "name": "wiped_arcs",
+  "description": "Streaks that a cloth leaves on glass, in arcs one across another. A mask, 0 to 1.",
+  "inputs": {},
+  "stages": [
+    {"type": "value", "name": "stroke", "expression": "grains(position, 0.21, 31, 0.5)"},
+    {"type": "value", "name": "swung", "expression": "grainPoint(position, 0.21, 31, 0.5)"},
+    {"type": "value", "name": "streak", "expression": "layers(sqrt(dot(swung, swung)), 0.0016, 1, 32)"},
+    {"type": "value", "name": "wiped", "expression": "smooth(0, 0.03, stroke.x) * smooth(0.42, 0.62, noise(position, 13, 2, 33)) * smooth(0.45, 0.95, rand(streak.x + 97 * floor(stroke.z * 9973), 34)) * (0.45 + 0.55 * noise(position, 60, 2, 35))"}
+  ],
+  "outputs": {"wiped": "wiped"}
+}

@@ -7,7 +7,7 @@
     "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"}
   },
   "stages": [
-    {"type": "value", "name": "edge", "expression": "max(smooth(0.08, 0.4, convex), 0.45 * smooth(0.25, 0.5, broadConvex))"},
+    {"type": "edges", "name": "edge"},
     {"type": "value", "name": "worn", "expression": "smooth(0.35, 0.6, $amount * edge + $ragged * (noise - 0.5) * smooth(0, 0.2, edge))"}
   ],
   "outputs": {"mask": "worn", "edge": "edge"}

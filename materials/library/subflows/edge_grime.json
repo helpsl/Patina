@@ -1,0 +1,24 @@
+{
+  "name": "edge_grime",
+  "description": "The black line of dirt that sticks along a tape's edges and at its ends.",
+  "inputs": {
+    "along": {"default": 0, "description": "which way it runs: 0, along u; 1, v", "least": 0, "most": 1},
+    "fine": {"default": "fbm(380, 3, 3)", "description": "and more finely"},
+    "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"},
+    "amount": {"default": 1, "description": "how much", "least": 0, "most": 2},
+    "colour": {"default": [0.07, 0.06, 0.045], "description": "its colour"}
+  },
+  "stages": [
+    {"type": "blur", "name": "uBlur", "source": "uv.u", "radius": 0.008},
+    {"type": "blur", "name": "vBlur", "source": "uv.v", "radius": 0.008},
+    {"type": "value", "name": "du", "expression": "uBlur - uv.u"},
+    {"type": "value", "name": "dv", "expression": "vBlur - uv.v"},
+    {"type": "value", "name": "sideDist", "expression": "abs(mix(dv, du, $along)) / 0.008"},
+    {"type": "value", "name": "endDist", "expression": "abs(mix(du, dv, $along)) / 0.008"},
+    {"type": "value", "name": "sideLine", "expression": "smooth(0.235, 0.285, sideDist + 0.03 * (fine - 0.5)) * smooth(0.4, 0.56, fbm(120, 2, 19))"},
+    {"type": "value", "name": "endGrime", "expression": "smooth(0.04, 0.3, endDist + 0.25 * (noise - 0.5) + 0.1 * (fine - 0.5)) * smooth(0.35, 0.55, fbm(70, 2, 25))"},
+    {"type": "value", "name": "edgeGrime", "expression": "$amount * clamp01(0.8 * sideLine + endGrime)"},
+    {"type": "layer", "name": "edge grime", "albedo": {"to": "$colour", "mask": "clamp01(edgeGrime * 0.75)"}, "roughness": {"to": 0.85, "mask": "clamp01(edgeGrime)"}, "metalness": {"to": 0, "mask": "clamp01(edgeGrime)"}}
+  ],
+  "outputs": {"mask": "edgeGrime"}
+}

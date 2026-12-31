@@ -1,0 +1,14 @@
+{
+  "name": "gas_holes",
+  "description": "Small gas holes, close together and of all sizes.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "skin": {"default": 0, "description": "where it is skin, with smaller ones: any mask"},
+    "grain": {"default": 0.5, "description": "fine grain, 0 to 1"}
+  },
+  "stages": [
+    {"type": "value", "name": "gas", "expression": "grains(place, 0.011, 10, 0.9)"},
+    {"type": "value", "name": "hole", "expression": "clamp01((mix(0.0062, 0.0105, 1 - skin) * noise(place, 14, 3, 11) - gas.y + 0.0012 * (grain - 0.5)) / 0.0026)"}
+  ],
+  "outputs": {"hole": "hole"}
+}

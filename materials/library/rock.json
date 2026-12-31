@@ -1,10 +1,8 @@
 {
   "name": "rock",
   "description": "Carbonaceous rock, as in the oldest meteorites: dark. Dust that came together with chondrules (small once-molten beads) and pale mineral clots in it, broken by blows into angular pieces of slightly different greys and pressed back into one, then soaked, so that water left thin pale carbonate in some of the cracks. broke 1: a rough broken face; 0 a cut one. chondrule: the biggest of them, across, metres; where the texels are too coarse to draw them their mean tone is left. beads 0: without them.",
-  "stock": {"description": "the body: metres"},
-  "samples": 2,
   "params": {
-    "colour": [0.055, 0.050, 0.046],
+    "colour": [0.055, 0.05, 0.046],
     "bead": [0.11, 0.1, 0.09],
     "clot": [0.17, 0.162, 0.148],
     "vein": [0.2, 0.19, 0.172],
@@ -14,56 +12,22 @@
     "roughness": 0.94,
     "contact": 1
   },
-  "let": {
-    "warp": "(vec(noise(stock, 9, 3, 1), noise(stock, 9, 3, 2), noise(stock, 9, 3, 3)) - 0.5) * 0.09",
-    "k": "grains(stock + warp, 0.13, 4, 1.4, 1, 0.75, 0.6, 0.8)",
-    "piece": "rand(k.z * 9973, 5)",
-    "seam": "1 - smooth(0.0006, 0.0026, grainEdge(stock + warp, 0.13, 4, 1.4, 1, 0.75, 0.6, 0.8))",
-    "k2": "grains(stock + 0.35 * warp, 0.031, 6, 1.6, 1, 0.7, 0.55, 0.9)",
-    "small": "1 - smooth(0.007, 0.0085, k2.y)",
-    "b": "grains(stock, 1.875 * $chondrule, 7, 0.5)",
-    "apart": "smooth(0.4, 0.9, line(0, 0.6 * $chondrule))",
-    "bead": "$beads * mix(0.026, 1 - smooth(0.4375 * $chondrule, 0.5625 * $chondrule, b.y + 0.375 * $chondrule * rand(b.z * 9973, 8)), apart)",
-    "c": "grains(stock, 0.017, 9, 0.6, 1, 0.6, 0.4, 0.3)",
-    "clots": "1 - smooth(0.0034, 0.0042, c.y)",
-    "wave": "noise(stock, 2.2, 3, 10) - 0.5",
-    "v1": "layers(0.42 * stock.x + 0.71 * stock.y + 0.56 * stock.z + 0.07 * wave, 0.55, 0.6, 19)",
-    "v2": "layers(0.8 * stock.x - 0.52 * stock.y + 0.3 * stock.z - 0.09 * wave, 0.45, 0.6, 20)",
-    "at1": "min(v1.y, 1 - v1.y) * v1.z",
-    "at2": "min(v2.y, 1 - v2.y) * v2.z",
-    "some": "noise(stock, 2.6, 2, 11)",
-    "filled": "(1 - smooth(0.0008, 0.0024, at1 / (0.4 + some))) * smooth(0.42, 0.56, some)",
-    "open": "(1 - smooth(0.0004, 0.0020, at2)) * smooth(0.6, 0.45, some)",
-    "rough": "0.6 * noise(stock, 55, 4, 12) + 0.4 * noise(stock, 420, 3, 13)",
-    "facet": "noise(vec(stock.x + 0.5 * piece, stock.y, stock.z), 21, 2, 14)",
-    "hand": "contact * $contact"
-  },
-  "layers": [
-    {
-      "name": "matrix, clasts, beads and clots",
-      "albedo": "mix(mix($colour * (0.79 + 0.42 * piece) * (1 + 0.3 * (rand(k2.z * 9973, 15) - 0.4) * small) * (0.82 + 0.3 * rough), $bead * (0.7 + 0.6 * rand(b.z * 9973, 16)), bead * 0.8), $clot * (0.6 + 0.5 * rand(c.z * 9973, 17)), clots * 0.8)",
-      "roughness": "$roughness - 0.08 * bead",
-      "metalness": 0,
-      "height": "$broke * (0.0024 * (rough - 0.5) + 0.003 * (facet - 0.5) + 0.0009 * (piece - 0.5)) + 0.0002 * bead"
-    },
-    {
-      "name": "seams and open cracks",
-      "albedo": {"to": "below * 0.5", "mask": "max(seam * 0.5, open)"},
-      "height": {"to": "below - 0.0008", "mask": "max(seam * 0.4, open)"}
-    },
-    {
-      "name": "carbonate in the old cracks",
-      "albedo": {"to": "$vein * (0.75 + 0.5 * noise(stock, 300, 2, 18))", "mask": "filled * 0.8"},
-      "roughness": {"to": 0.7, "mask": "filled"}
-    },
-    {
-      "name": "its own dust, in the hollows",
-      "albedo": {"to": "$colour * 1.1", "mask": "0.6 * smooth(0.1, 0.6, crease) + 0.35 * smooth(0.55, 0.3, rough)"}
-    },
-    {
-      "name": "hands",
-      "roughness": {"to": 0.72, "mask": "hand * 0.6"}
-    }
-  ],
-  "debug": ["seam", "bead", "filled"]
+  "stock": {"description": "the body: metres"},
+  "samples": 2,
+  "debug": ["k_seam", "bead", "filled"],
+  "stages": [
+    {"type": "clasts", "name": "k", "place": "stock"},
+    {"type": "value", "name": "rough", "expression": "0.6 * noise(stock, 55, 4, 12) + 0.4 * noise(stock, 420, 3, 13)"},
+    {"type": "beads", "name": "bead", "place": "stock", "size": "$chondrule", "amount": "$beads"},
+    {"type": "value", "name": "c", "expression": "grains(stock, 0.017, 9, 0.6, 1, 0.6, 0.4, 0.3)"},
+    {"type": "value", "name": "clots", "expression": "1 - smooth(0.0034, 0.0042, c.y)"},
+    {"type": "value", "name": "facet", "expression": "noise(vec(stock.x + 0.5 * k, stock.y, stock.z), 21, 2, 14)"},
+    {"type": "layer", "name": "matrix, clasts, beads and clots", "albedo": "mix(mix($colour * (0.79 + 0.42 * k) * (1 + 0.3 * (rand(k_cell.z * 9973, 15) - 0.4) * k_small) * (0.82 + 0.3 * rough), $bead * (0.7 + 0.6 * rand(bead_cell.z * 9973, 16)), bead * 0.8), $clot * (0.6 + 0.5 * rand(c.z * 9973, 17)), clots * 0.8)", "roughness": "$roughness - 0.08 * bead", "metalness": 0, "height": "$broke * (0.0024 * (rough - 0.5) + 0.003 * (facet - 0.5) + 0.0009 * (k - 0.5)) + 0.0002 * bead"},
+    {"type": "old_cracks", "name": "filled", "place": "stock"},
+    {"type": "layer", "name": "seams and open cracks", "albedo": {"to": "below * 0.5", "mask": "max(k_seam * 0.5, filled_open)"}, "height": {"to": "below - 0.0008", "mask": "max(k_seam * 0.4, filled_open)"}},
+    {"type": "layer", "name": "carbonate in the old cracks", "albedo": {"to": "$vein * (0.75 + 0.5 * noise(stock, 300, 2, 18))", "mask": "filled * 0.8"}, "roughness": {"to": 0.7, "mask": "filled"}},
+    {"type": "layer", "name": "its own dust, in the hollows", "albedo": {"to": "$colour * 1.1", "mask": "0.6 * smooth(0.1, 0.6, crease) + 0.35 * smooth(0.55, 0.3, rough)"}},
+    {"type": "value", "name": "hand", "expression": "contact * $contact"},
+    {"type": "layer", "name": "hands", "roughness": {"to": 0.72, "mask": "hand * 0.6"}}
+  ]
 }

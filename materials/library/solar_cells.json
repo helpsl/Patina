@@ -1,26 +1,10 @@
 {
   "name": "solar_cells",
   "description": "A sheet of solar cells under glass, years in the sun: near-black cells with cut corners, each a little its own blue, silver bus bars between them and bright gaps, strings side by side; the glass browned toward the edges, a few cells cracked across, a few gone brown where they ran hot, small pits with pale halos from dust strikes.",
-  "stock": {
-    "description": "the sheet: x and z across it, metres; y through it"
-  },
-  "samples": 2,
   "params": {
-    "colour": [
-      0.012,
-      0.016,
-      0.034
-    ],
-    "bar": [
-      0.56,
-      0.56,
-      0.54
-    ],
-    "sheet": [
-      0.3,
-      0.27,
-      0.21
-    ],
+    "colour": [0.012, 0.016, 0.034],
+    "bar": [0.56, 0.56, 0.54],
+    "sheet": [0.3, 0.27, 0.21],
     "cellX": 0.16,
     "cellZ": 0.08,
     "gap": 0.0022,
@@ -30,102 +14,50 @@
     "burnt": 0.02,
     "pits": 1
   },
-  "let": {
-    "u": "stock.x / $cellX",
-    "v": "stock.z / $cellZ",
-    "fu": "abs(2 * (u - floor(u)) - 1)",
-    "fv": "abs(2 * (v - floor(v)) - 1)",
-    "du": "(1 - fu) * 0.5 * $cellX",
-    "dv": "(1 - fv) * 0.5 * $cellZ",
-    "id": "floor(u) * 131 + floor(v) * 7919",
-    "r1": "rand(id + 0.5, 1)",
-    "r2": "rand(id + 0.5, 2)",
-    "r3": "rand(id + 0.5, 3)",
-    "cell": "smooth(0.5 * $gap, 0.5 * $gap + 0.0006, min(du, dv)) * smooth(0.0085, 0.0092, du + dv)",
-    "bus": "cell * (1 - smooth(0.0007, 0.0012, abs(dv - 0.0045)))",
-    "burnt": "cell * (1 - smooth($burnt, $burnt + 0.001, r2))",
-    "crackLine": "1 - smooth(0.0004, 0.0011, abs(dv - 0.04 + (du - 0.04) * (r3 - 0.5) * 1.6 + 0.004 * (fbm(60, 2, 9) - 0.5)))",
-    "crack": "cell * (1 - smooth($cracked, $cracked + 0.001, r1)) * crackLine",
-    "pit, bigPit": "specks(0.02, 0.05 * $pits, 21)",
-    "aged": "$brown * smooth(0.35, 0.75, fbm(1.3, 3, 5))",
-    "flat": "abs(stockNormal.y)"
-  },
-  "layers": [
-    {
-      "name": "sheet",
-      "albedo": "$sheet * (0.9 + 0.2 * fbm(9, 2, 3))",
-      "roughness": 0.45,
-      "metalness": 0
-    },
-    {
-      "name": "cells",
-      "albedo": {
-        "to": "$colour * (0.7 + 0.75 * r1) + vec(0.004, 0.002, 0) * r3",
-        "mask": "cell * smooth(0.6, 0.9, flat)"
+  "stock": {"description": "the sheet: x and z across it, metres; y through it"},
+  "samples": 2,
+  "subflows": {
+    "cells": {
+      "description": "Cells set in rows, their corners cut: where they are, 0 to 1; `bus`, the bars on them; `tone` and `tint`, two numbers each; `burnt`, the few that are; and `crack`.",
+      "inputs": {
+        "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+        "width": {"default": 0.16, "description": "of one, along x, metres"},
+        "length": {"default": 0.08, "description": "along z, metres"},
+        "gap": {"default": 0.0022, "description": "between two, metres"},
+        "burning": {"default": 0.02, "description": "how many are burnt", "least": 0, "most": 1},
+        "cracking": {"default": 0.05, "description": "how many are cracked", "least": 0, "most": 1}
       },
-      "roughness": {
-        "to": "$roughness",
-        "mask": "smooth(0.6, 0.9, flat)"
-      }
-    },
-    {
-      "name": "bars",
-      "albedo": {
-        "to": "$bar",
-        "mask": "bus * flat"
-      },
-      "roughness": {
-        "to": 0.3,
-        "mask": "bus * flat"
-      },
-      "metalness": {
-        "to": 0.8,
-        "mask": "bus * flat"
-      }
-    },
-    {
-      "name": "browned",
-      "albedo": {
-        "to": "below * 0.8 + vec(0.03, 0.017, 0.006)",
-        "mask": "0.6 * aged"
-      },
-      "roughness": {
-        "to": "below + 0.08",
-        "mask": "aged"
-      }
-    },
-    {
-      "name": "burnt",
-      "albedo": {
-        "to": "vec(0.055, 0.030, 0.015)",
-        "mask": "burnt * flat"
-      },
-      "roughness": {
-        "to": 0.4,
-        "mask": "burnt"
-      }
-    },
-    {
-      "name": "cracks",
-      "albedo": {
-        "to": "vec(0.32, 0.34, 0.36)",
-        "mask": "0.8 * crack"
-      },
-      "roughness": {
-        "to": 0.5,
-        "mask": "crack"
-      }
-    },
-    {
-      "name": "pits",
-      "albedo": {
-        "to": "vec(0.40, 0.40, 0.38)",
-        "mask": "max(pit, bigPit) * 0.8"
-      },
-      "roughness": {
-        "to": 0.6,
-        "mask": "max(pit, bigPit)"
-      }
+      "stages": [
+        {"type": "value", "name": "u", "expression": "place.x / $width"},
+        {"type": "value", "name": "v", "expression": "place.z / $length"},
+        {"type": "value", "name": "fu", "expression": "abs(2 * (u - floor(u)) - 1)"},
+        {"type": "value", "name": "fv", "expression": "abs(2 * (v - floor(v)) - 1)"},
+        {"type": "value", "name": "du", "expression": "(1 - fu) * 0.5 * $width"},
+        {"type": "value", "name": "dv", "expression": "(1 - fv) * 0.5 * $length"},
+        {"type": "value", "name": "id", "expression": "floor(u) * 131 + floor(v) * 7919"},
+        {"type": "value", "name": "r1", "expression": "rand(id + 0.5, 1)"},
+        {"type": "value", "name": "r2", "expression": "rand(id + 0.5, 2)"},
+        {"type": "value", "name": "r3", "expression": "rand(id + 0.5, 3)"},
+        {"type": "value", "name": "cell", "expression": "smooth(0.5 * $gap, 0.5 * $gap + 0.0006, min(du, dv)) * smooth(0.0085, 0.0092, du + dv)"},
+        {"type": "value", "name": "bus", "expression": "cell * (1 - smooth(0.0007, 0.0012, abs(dv - 0.0045)))"},
+        {"type": "value", "name": "burnt", "expression": "cell * (1 - smooth($burning, $burning + 0.001, r2))"},
+        {"type": "value", "name": "crackLine", "expression": "1 - smooth(0.0004, 0.0011, abs(dv - 0.04 + (du - 0.04) * (r3 - 0.5) * 1.6 + 0.004 * (fbm(60, 2, 9) - 0.5)))"},
+        {"type": "value", "name": "crack", "expression": "cell * (1 - smooth($cracking, $cracking + 0.001, r1)) * crackLine"}
+      ],
+      "outputs": {"cell": "cell", "bus": "bus", "tone": "r1", "tint": "r3", "burnt": "burnt", "crack": "crack"}
     }
+  },
+  "stages": [
+    {"type": "layer", "name": "sheet", "albedo": "$sheet * (0.9 + 0.2 * fbm(9, 2, 3))", "roughness": 0.45, "metalness": 0},
+    {"type": "cells", "name": "cell", "place": "stock", "width": "$cellX", "length": "$cellZ", "gap": "$gap", "burning": "$burnt", "cracking": "$cracked"},
+    {"type": "value", "name": "flat", "expression": "abs(stockNormal.y)"},
+    {"type": "layer", "name": "cells", "albedo": {"to": "$colour * (0.7 + 0.75 * cell_tone) + vec(0.004, 0.002, 0) * cell_tint", "mask": "cell * smooth(0.6, 0.9, flat)"}, "roughness": {"to": "$roughness", "mask": "smooth(0.6, 0.9, flat)"}},
+    {"type": "layer", "name": "bars", "albedo": {"to": "$bar", "mask": "cell_bus * flat"}, "roughness": {"to": 0.3, "mask": "cell_bus * flat"}, "metalness": {"to": 0.8, "mask": "cell_bus * flat"}},
+    {"type": "value", "name": "aged", "expression": "$brown * smooth(0.35, 0.75, fbm(1.3, 3, 5))"},
+    {"type": "layer", "name": "browned", "albedo": {"to": "below * 0.8 + vec(0.03, 0.017, 0.006)", "mask": "0.6 * aged"}, "roughness": {"to": "below + 0.08", "mask": "aged"}},
+    {"type": "layer", "name": "burnt", "albedo": {"to": "vec(0.055, 0.030, 0.015)", "mask": "cell_burnt * flat"}, "roughness": {"to": 0.4, "mask": "cell_burnt"}},
+    {"type": "layer", "name": "cracks", "albedo": {"to": "vec(0.32, 0.34, 0.36)", "mask": "0.8 * cell_crack"}, "roughness": {"to": 0.5, "mask": "cell_crack"}},
+    {"type": "value", "name": "pit, bigPit", "expression": "specks(0.02, 0.05 * $pits, 21)"},
+    {"type": "layer", "name": "pits", "albedo": {"to": "vec(0.40, 0.40, 0.38)", "mask": "max(pit, bigPit) * 0.8"}, "roughness": {"to": 0.6, "mask": "max(pit, bigPit)"}}
   ]
 }

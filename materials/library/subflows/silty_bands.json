@@ -1,0 +1,15 @@
+{
+  "name": "silty_bands",
+  "description": "Bands of silt from the mud it was, aslant across its leaves.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "amount": {"default": 1, "description": "how strong", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "old", "expression": "0.8 * place.x + 0.12 * place.y + 0.58 * place.z + 0.05 * sin(7 * place.x - 9 * place.z) + 0.012 * (noise(place, 12, 3, 1) - 0.5)"},
+    {"type": "value", "name": "bed", "expression": "layers(old, 0.032, 0.95, 2)"},
+    {"type": "value", "name": "thin", "expression": "layers(old, 0.005, 0.95, 3)"},
+    {"type": "value", "name": "silty", "expression": "$amount * clamp01(0.75 * smooth(0.6, 0.95, rand(bed.x, 4)) * (1 - 0.8 * bed.y) + 0.22 * rand(thin.x, 5))"}
+  ],
+  "outputs": {"silty": "silty"}
+}

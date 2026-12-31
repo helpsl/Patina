@@ -1,0 +1,16 @@
+{
+  "name": "cleaved",
+  "description": "Stone split along its leaves: `lip`, the step where one ends, and `mica`, its silky grain, drawn out along them.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "leaf": {"default": 0.0009, "description": "how thick one is, metres", "least": 0.0001, "most": 0.05}
+  },
+  "stages": [
+    {"type": "value", "name": "l", "expression": "vec(place.x, place.y * 0.14, place.z * 4)"},
+    {"type": "value", "name": "mica", "expression": "noise(l, 420, 3, 6)"},
+    {"type": "value", "name": "drift", "expression": "0.004 * (noise(vec(place.x, place.y * 0.35, place.z), 13, 3, 7) - 0.5) + 0.0007 * (noise(vec(place.x, place.y * 0.4, place.z), 70, 3, 8) - 0.5)"},
+    {"type": "value", "name": "leaf", "expression": "layers(place.z + drift, $leaf, 0.95, 9)"},
+    {"type": "value", "name": "lip", "expression": "leaf.y * leaf.z"}
+  ],
+  "outputs": {"leaf": "leaf", "lip": "lip", "mica": "mica"}
+}

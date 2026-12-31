@@ -1,0 +1,17 @@
+{
+  "name": "pressed_seams",
+  "description": "Toothed seams where stone was dissolved under pressure, dark with the clay it left.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "amount": {"default": 1, "description": "how many", "least": 0, "most": 1},
+    "colour": {"default": [0.2, 0.15, 0.1], "description": "their colour"}
+  },
+  "stages": [
+    {"type": "value", "name": "teeth", "expression": "0.0055 * (noise(vec(place.x, place.y, floor(place.z / 0.05) * 0.31), 190, 3, 21) - 0.5) + 0.02 * (noise(place, 9, 2, 22) - 0.5)"},
+    {"type": "value", "name": "s", "expression": "layers(place.z + teeth, 0.07, 0.95, 23)"},
+    {"type": "value", "name": "near", "expression": "min(s.y, 1 - s.y) * s.z"},
+    {"type": "value", "name": "seam", "expression": "$amount * (1 - smooth(0.0001, 0.0006, near)) * smooth(0.35, 0.6, noise(place, 16, 2, 24))"},
+    {"type": "layer", "name": "pressed seams", "albedo": {"to": "$colour", "mask": "seam * 0.8"}, "roughness": {"to": 0.75, "mask": "seam"}, "height": {"to": "below - 0.00005", "mask": "seam"}}
+  ],
+  "outputs": {"seam": "seam"}
+}

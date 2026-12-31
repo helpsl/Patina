@@ -1,0 +1,19 @@
+{
+  "name": "veneers",
+  "description": "Plywood: veneers peeled from a log and glued crosswise. `veneer`, where each place was in the log, its axis z; `ply`, whether it is any; `across`, the veneers that lie the other way; `glue`, the joints.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "ply": {"default": 0, "description": "how thick a veneer is, metres; 0: not plywood", "least": 0, "most": 0.05},
+    "facing": {"default": "normal", "description": "which way it is cut there: `stockNormal` in a stone"}
+  },
+  "stages": [
+    {"type": "value", "name": "sheet", "expression": "layers(place.z, max($ply, 0.0001), 0, 1)"},
+    {"type": "value", "name": "isPly", "expression": "smooth(0, 0.00005, $ply)"},
+    {"type": "value", "name": "across", "expression": "isPly * (sheet.x - 2 * floor(sheet.x / 2))"},
+    {"type": "value", "name": "peel", "expression": "0.1 + 0.04 * rand(sheet.x, 2) + $ply * sheet.y"},
+    {"type": "value", "name": "round", "expression": "mix(place.y, place.x, across) / peel + 6 * rand(sheet.x, 3)"},
+    {"type": "value", "name": "veneer", "expression": "vec(peel * cos(round), peel * sin(round), mix(place.x, place.y, across) + 2 * rand(sheet.x, 4))"},
+    {"type": "value", "name": "glue", "expression": "isPly * (1 - smooth(0.02, 0.07, min(sheet.y, 1 - sheet.y))) * (1 - smooth(0.85, 0.98, abs(facing.z)))"}
+  ],
+  "outputs": {"veneer": "veneer", "ply": "isPly", "across": "across", "glue": "glue"}
+}

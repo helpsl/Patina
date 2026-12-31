@@ -1,0 +1,12 @@
+{
+  "name": "drying_cracks",
+  "description": "Fine cracks from drying, wandering, here and there.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"}
+  },
+  "stages": [
+    {"type": "value", "name": "dry", "expression": "noise(place + 0.01 * vec(noise(place, 60, 2, 6), noise(place, 60, 2, 7), 0), 14, 3, 8) - 0.5"},
+    {"type": "value", "name": "crack", "expression": "(1 - smooth(0.0002, 0.0011, abs(dry) * 0.055)) * smooth(0.5, 0.6, noise(place, 11, 2, 9))"}
+  ],
+  "outputs": {"crack": "crack"}
+}

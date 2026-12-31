@@ -1,0 +1,12 @@
+{
+  "name": "loop_pile",
+  "description": "Loops of a pile: how high, 0 to 1; and `twist`, one number each.",
+  "inputs": {},
+  "stages": [
+    {"type": "value", "name": "loop", "expression": "grains(position, 0.0024, 61, 0.2, 1, 0.6, 0.6, 0)"},
+    {"type": "value", "name": "loopBehind", "expression": "grains(position, 0.0024, 64, 0.2, 1, 0.6, 0.6, 0)"},
+    {"type": "value", "name": "pile", "expression": "clamp01(max(1 - pow(loop.y / 0.0032, 2) - 0.3 * (1 - smooth(0, 0.0003, loop.x)), 0.85 - pow(loopBehind.y / 0.0032, 2) - 0.3 * (1 - smooth(0, 0.0003, loopBehind.x))))"},
+    {"type": "value", "name": "twist", "expression": "rand(loop.z * 9973, 62)"}
+  ],
+  "outputs": {"pile": "pile", "twist": "twist"}
+}

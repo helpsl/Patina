@@ -1,0 +1,20 @@
+{
+  "name": "foam_cells",
+  "description": "Cells of a foam, cut open: how hollow, 0 to 1; `large`, some that ran together; `tone`, one number each; and `band`, the bands of its rise.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "rise": {"default": 1.4, "description": "how drawn out along z", "least": 0.2, "most": 5},
+    "size": {"default": 0.0016, "description": "of one, metres", "least": 0.0001, "most": 0.05},
+    "closed": {"default": 0, "description": "how closed: 0, all open", "least": 0, "most": 1},
+    "coarse": {"default": 1, "description": "how many ran together", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "p", "expression": "vec(place.x, place.y, place.z / $rise)"},
+    {"type": "value", "name": "c", "expression": "grains(p, $size, 1, 0.5)"},
+    {"type": "value", "name": "hollow", "expression": "smooth(0.04 * $size, 0.3 * $size, c.x) * (1 - 0.8 * $closed)"},
+    {"type": "value", "name": "b", "expression": "grains(vec(p.x, p.y, p.z * 0.8), 0.016, 2, 1.2)"},
+    {"type": "value", "name": "run", "expression": "$coarse * (1 - $closed) * (1 - smooth(0.0010, 0.0019, b.y + 0.0012 * rand(b.z * 9973, 3)))"},
+    {"type": "value", "name": "band", "expression": "noise(vec(p.x * 0.25, p.y * 0.25, p.z), 28, 3, 4)"}
+  ],
+  "outputs": {"hollow": "hollow", "large": "run", "band": "band", "cell": "c"}
+}

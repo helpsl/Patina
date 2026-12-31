@@ -1,0 +1,24 @@
+{
+  "name": "bedding",
+  "description": "Beds of sand, some with laminae that lean across them, as wind and water lay them: a lamina's `tone`, 0 to 1; how `coarse` its sand is; `lamina`, how far up in it; `sheet`, the bundle it is in; `foot`, a bed's own; and `leaning`.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "bed": {"default": 0.065, "description": "how thick a bed is, metres", "least": 0.002, "most": 2},
+    "lean": {"default": 0.42, "description": "how steeply they lean", "least": 0, "most": 1},
+    "lamina": {"default": 0.0032, "description": "and a lamina", "least": 0.0003, "most": 0.1}
+  },
+  "stages": [
+    {"type": "value", "name": "z", "expression": "place.z + 0.02 * (noise(vec(place.x, place.y, place.z * 0.4), 5, 2, 1) - 0.5) + 0.0035 * (noise(place, 45, 2, 2) - 0.5)"},
+    {"type": "value", "name": "bed", "expression": "layers(z, $bed, 0.9, 3)"},
+    {"type": "value", "name": "way", "expression": "(rand(bed.x, 4) - 0.5) * 1.4 + 3.14159 * floor(rand(bed.x, 5) + 0.22)"},
+    {"type": "value", "name": "run", "expression": "place.x * cos(way) + place.y * sin(way) + 0.012 * (noise(place, 14, 2, 6) - 0.5)"},
+    {"type": "value", "name": "leaning", "expression": "smooth(0.22, 0.24, rand(bed.x, 7))"},
+    {"type": "value", "name": "slip", "expression": "mix(z, 0.92 * ($lean * (0.75 + 0.5 * rand(bed.x, 8)) * run - bed.z * pow(clamp01(bed.y), 0.6)), leaning)"},
+    {"type": "value", "name": "lam", "expression": "layers(slip + 0.0011 * (noise(place, 110, 2, 9) - 0.5), $lamina, 0.95, 10)"},
+    {"type": "value", "name": "sheet", "expression": "layers(slip, $lamina * 6, 0.9, 11)"},
+    {"type": "value", "name": "coarse", "expression": "rand(lam.x, 12)"},
+    {"type": "value", "name": "tone", "expression": "0.42 * coarse + 0.4 * rand(sheet.x, 13) + 0.18 * lam.y"},
+    {"type": "value", "name": "foot", "expression": "1 - smooth(0, 0.0012, bed.y * bed.z)"}
+  ],
+  "outputs": {"tone": "tone", "coarse": "coarse", "lamina": "lam", "sheet": "sheet", "foot": "foot", "leaning": "leaning"}
+}

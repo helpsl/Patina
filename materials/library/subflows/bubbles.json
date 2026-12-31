@@ -1,0 +1,23 @@
+{
+  "name": "bubbles",
+  "description": "Round bubbles cut through by the surface: where they are open, 0 to 1; `deep`, how deep each is there, metres; `inward`, how far in from its rim, metres; and its `cell`, as `grains` gives it (z: a number of its own).",
+  "inputs": {
+    "place": {"default": "position", "description": "where they are read: `stock` in a stone; stretched, they are too"},
+    "facing": {"default": "normal", "description": "which way it is cut there, stretched the same"},
+    "size": {"default": 0.006, "description": "from one to the next, metres", "least": 0.0003, "most": 0.2},
+    "radius": {"default": "0.4 * $size", "description": "of one, metres, at most: by where"},
+    "seed": {"default": 25, "description": "another number, others"},
+    "shaken": {"default": 0.9, "description": "how irregularly they lie", "least": 0, "most": 1},
+    "soft": {"default": 0.00004, "description": "the softness of a rim, metres", "least": 0.000001, "most": 0.001}
+  },
+  "stages": [
+    {"type": "value", "name": "cell", "expression": "grains(place, $size, $seed, $shaken)"},
+    {"type": "value", "name": "middle", "expression": "grainPoint(place, $size, $seed, $shaken)"},
+    {"type": "value", "name": "inward", "expression": "radius - cell.y"},
+    {"type": "value", "name": "open", "expression": "smooth(-$soft, 2 * $soft, inward)"},
+    {"type": "value", "name": "round", "expression": "sqrt(dot(middle, middle)) + max(inward, 0)"},
+    {"type": "value", "name": "toward", "expression": "dot(middle, facing)"},
+    {"type": "value", "name": "deep", "expression": "open * (toward + sqrt(max(0, toward * toward + dot(facing, facing) * (round * round - dot(middle, middle))))) / dot(facing, facing)"}
+  ],
+  "outputs": {"open": "open", "deep": "deep", "inward": "inward", "cell": "cell"}
+}

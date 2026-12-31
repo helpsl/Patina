@@ -1,0 +1,15 @@
+{
+  "name": "fibrous_seams",
+  "description": "Level seams of fibres, silky across.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "amount": {"default": 1, "description": "how strong", "least": 0, "most": 1},
+    "colour": {"default": [0.8, 0.765, 0.71], "description": "their colour"}
+  },
+  "stages": [
+    {"type": "value", "name": "s", "expression": "layers(place.z + 0.02 * (noise(vec(place.x, place.y, place.z * 0.5), 8, 3, 18) - 0.5), 0.16, 0.9, 19)"},
+    {"type": "value", "name": "seam", "expression": "$amount * smooth(0.5, 0.62, noise(place, 5, 2, 20)) * line(min(s.y, 1 - s.y) * s.z, 0.0018, 1)"},
+    {"type": "layer", "name": "fibrous seams", "albedo": {"to": "$colour * (0.95 + 0.13 * noise(vec(place.x, place.y, place.z * 0.08), 1500, 2, 21))", "mask": "seam * 0.85"}}
+  ],
+  "outputs": {"seam": "seam"}
+}

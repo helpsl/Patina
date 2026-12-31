@@ -1,0 +1,17 @@
+{
+  "name": "pyrite",
+  "description": "Cubes of pyrite, each weeping rust.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "amount": {"default": 1, "description": "how much", "least": 0, "most": 1},
+    "rust": {"default": [0.2, 0.09, 0.035], "description": "the rust's colour"}
+  },
+  "stages": [
+    {"type": "value", "name": "y", "expression": "grains(place, 0.028, 18, 1.2, 1, 1, 1, 1)"},
+    {"type": "value", "name": "cube", "expression": "$amount * (1 - smooth(-0.00005, 0.00005, y.y - 0.0045)) * smooth(0.8, 0.81, rand(y.z * 9973, 19))"},
+    {"type": "value", "name": "weep", "expression": "$amount * (1 - smooth(0.0045, 0.0085, y.y)) * smooth(0.8, 0.81, rand(y.z * 9973, 19)) * 0.5"},
+    {"type": "layer", "name": "pyrite", "albedo": {"to": "$rust", "mask": "weep * (1 - cube)"}, "roughness": {"to": 0.3, "mask": "cube"}, "metalness": {"to": 1, "mask": "cube"}},
+    {"type": "layer", "name": "pyrite's face", "albedo": {"to": "vec(0.62, 0.52, 0.34)", "mask": "cube"}}
+  ],
+  "outputs": {"cube": "cube"}
+}

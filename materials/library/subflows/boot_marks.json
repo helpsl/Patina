@@ -1,0 +1,17 @@
+{
+  "name": "boot_marks",
+  "description": "Black marks that boots and boxes leave as they scrape along: broken streaks in three directions, here and there.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: its own point moved, for another"},
+    "amount": {"default": 1, "description": "how many", "least": 0, "most": 2},
+    "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"}
+  },
+  "stages": [
+    {"type": "value", "name": "bootA", "expression": "smooth(0.60, 0.74, noise(vec((uv.u * 0.94 + uv.v * 0.34) * 0.1, uv.u * -0.34 + uv.v * 0.94, 0), 95, 3, 71)) * smooth(0.50, 0.64, noise(place, 5.5, 2, 81))"},
+    {"type": "value", "name": "bootB", "expression": "smooth(0.60, 0.74, noise(vec((uv.u * -0.5 + uv.v * 0.866) * 0.16, uv.u * -0.866 + uv.v * -0.5, 0), 130, 3, 72)) * smooth(0.50, 0.64, noise(place, 5.5, 2, 82))"},
+    {"type": "value", "name": "bootC", "expression": "smooth(0.60, 0.74, noise(vec((uv.u * 0.26 + uv.v * -0.966) * 0.22, uv.u * 0.966 + uv.v * 0.26, 0), 60, 3, 73)) * smooth(0.50, 0.64, noise(place, 5.5, 2, 83))"},
+    {"type": "value", "name": "boot", "expression": "clamp01($amount * max(bootA, max(bootB, 0.6 * bootC)))"},
+    {"type": "layer", "name": "boot marks", "albedo": {"to": "vec(0.035, 0.035, 0.037)", "mask": "boot * (0.10 + 0.55 * noise)"}, "roughness": {"to": 0.55, "mask": "boot * 0.6"}}
+  ],
+  "outputs": {"mask": "boot"}
+}

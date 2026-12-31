@@ -424,7 +424,7 @@ void TestBuiltins() {
         patina::Atlas a1, a2;
         const patina::Textures t1 = BakeAlone(m1, a1, look, 0.004, {}, true), t2 = BakeAlone(m2, a2, look, 0.004, {}, true);
         CHECK(t1.albedo.rgba == t2.albedo.rgba && t1.pbr.rgba == t2.pbr.rgba && t1.normal.rgba == t2.normal.rgba);
-        const std::vector<patina::Stage> stages = patina::MaterialChain::Builtin(name).stages;
+        const std::vector<patina::Stage> stages = patina::MaterialChain::Builtin(name).expanded().stages;
         const bool height = std::any_of(stages.begin(), stages.end(), [](const patina::Stage& s) {
             const auto* l = std::get_if<patina::stage::Layer>(&s.does);
             return l && !l->height.to.empty();

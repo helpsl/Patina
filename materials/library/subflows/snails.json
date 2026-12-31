@@ -1,0 +1,22 @@
+{
+  "name": "snails",
+  "description": "Sea snails cut across, their whorls showing.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "amount": {"default": 1, "description": "how many", "least": 0, "most": 1},
+    "spar": {"default": [0.4, 0.34, 0.265], "description": "the clear calcite's that fills them"},
+    "stone": {"default": "position", "description": "where its finer noise is read"},
+    "shell": {"default": [0.74, 0.7, 0.61], "description": "a shell's colour"},
+    "roughness": {"default": 0.46, "description": "of the stone round them", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "w", "expression": "grains(place, 0.05, 60, 0.9, 1, 1, 0.7, 0)"},
+    {"type": "value", "name": "wl", "expression": "grainPoint(place, 0.05, 60, 0.9, 1, 1, 0.7, 0)"},
+    {"type": "value", "name": "wr", "expression": "sqrt(wl.x * wl.x + wl.y * wl.y + 1.3 * wl.z * wl.z)"},
+    {"type": "value", "name": "whorls", "expression": "wr / 0.0034 - atan2(wl.y, wl.x) / 6.28318"},
+    {"type": "value", "name": "wUp", "expression": "whorls - floor(whorls)"},
+    {"type": "value", "name": "snail", "expression": "(1 - smooth(-0.0001, 0.0001, w.y - 0.012 * (0.55 + 0.6 * rand(w.z * 9973, 61)))) * smooth(0.45, 0.47, rand(w.z * 9973, 62)) * $amount"},
+    {"type": "value", "name": "snailWall", "expression": "snail * (1 - smooth(0.09, 0.15, min(wUp, 1 - wUp)))"},
+    {"type": "layer", "name": "sea snails, cut across", "albedo": {"to": "mix($spar * (0.8 + 0.4 * noise(stone, 300, 2, 65)), $shell * 1.05, snailWall)", "mask": "snail * 0.9"}, "roughness": {"to": "$roughness - 0.12", "mask": "snail"}}
+  ]
+}

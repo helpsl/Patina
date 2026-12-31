@@ -1,8 +1,6 @@
 {
   "name": "porphyry",
   "description": "Porphyry, frozen in two stages: deep down, slowly, feldspar grew into pale crystals with faces of its own, ring on ring, some knotted together, with a little dark hornblende; then the melt broke out near the surface, chipping some of them, and set round them at once in a ground too fine to see, stained red to purple by iron. No bedding. Polished.",
-  "stock": {"description": "the dyke: metres; no direction"},
-  "samples": 2,
   "params": {
     "colour": [0.188, 0.1, 0.092],
     "ground": [0.12, 0.04, 0.037],
@@ -15,60 +13,20 @@
     "contact": 1,
     "edge": 1
   },
-  "generators": [
-    {"type": "blur", "name": "broken", "source": "smooth(0.03, 0.12, crease)", "radius": 0.006}
-  ],
-  "let": {
-    "p": "stock + (vec(noise(stock, 420, 2, 1), noise(stock, 420, 2, 2), noise(stock, 420, 2, 3)) - 0.5) * 0.0005",
-    "knot": "noise(stock, 55, 2, 4)",
-    "f": "grains(p, 1.5 * $crystal, 5, 1, 1, 0.6, 0.42, 0.95)",
-    "fIn": "1 - smooth(-0.00004, 0.00004, f.y - $crystal * $crowd * (0.3 + 1.1 * rand(f.z * 9973, 6) * (0.45 + knot)))",
-    "s": "grains(p, 0.5 * $crystal, 7, 1, 1, 0.55, 0.4, 0.95)",
-    "sIn": "(1 - smooth(-0.00004, 0.00004, s.y - 0.29 * $crystal * $crowd * (0.65 + 0.9 * rand(s.z * 9973, 8)))) * smooth(0.1, 0.12, rand(s.z * 9973, 9))",
-    "h": "grains(p, 1.1 * $crystal, 10, 1, 1, 0.35, 0.3, 0.95)",
-    "hIn": "1 - smooth(-0.00004, 0.00004, h.y - 0.27 * $crystal * rand(h.z * 9973, 11))",
-    "rings": "0.5 + 0.5 * sin(f.y * 11000 + 6 * f.z)",
-    "fTone": "0.72 + 0.4 * rand(f.z * 9973, 12) + 0.1 * (rings - 0.5) + 0.35 * (noise(p, 800, 3, 13) - 0.5)",
-    "sTone": "0.6 + 0.55 * rand(s.z * 9973, 14)",
-    "pale": "mix(vec(1, 1, 1), vec(1.12, 1.42, 1.5), rand(f.z * 9973, 15) * 0.7)",
-    "speck": "grains(stock, 0.00045, 16, 0.5)",
-    "gTone": "0.72 + 0.4 * rand(speck.z * 9973, 17) + 0.4 * (noise(stock, 28, 3, 18) - 0.5) + 1.6 * smooth(0.93, 0.96, rand(speck.z * 9973, 19))",
-    "in": "max(fIn, sIn)",
-    "rough": "broken",
-    "hand": "contact * $contact"
-  },
-  "layers": [
-    {
-      "name": "the ground, set at once",
-      "albedo": "$ground * gTone",
-      "roughness": "$roughness + clamp01(1 - $polish) * 0.6 + 0.02 * rand(speck.z * 9973, 20)",
-      "metalness": 0,
-      "height": "0"
-    },
-    {
-      "name": "hornblende",
-      "albedo": {"to": "$hornblende * (0.7 + rand(h.z * 9973, 21))", "mask": "hIn"}
-    },
-    {
-      "name": "small feldspars",
-      "albedo": {"to": "$feldspar * sTone", "mask": "sIn"}
-    },
-    {
-      "name": "large feldspars",
-      "albedo": {"to": "$feldspar * pale * fTone", "mask": "fIn"},
-      "roughness": {"to": "below + 0.02", "mask": "fIn"}
-    },
-    {
-      "name": "broken",
-      "albedo": {"to": "below * 1.15 + 0.01", "mask": "rough"},
-      "roughness": {"to": "mix(0.72, 0.4, in)", "mask": "rough"},
-      "height": {"to": "0.0005 * noise(stock, 300, 4, 90) + 0.0004 * in * rand(f.z * 9973, 22)", "mask": "rough"}
-    },
-    {
-      "name": "hands and edges",
-      "albedo": {"to": "below * 0.9", "mask": "hand * 0.5"},
-      "roughness": {"to": "below + 0.05", "mask": "hand"}
-    }
-  ],
-  "debug": ["fIn", "sIn", "hIn"]
+  "stock": {"description": "the dyke: metres; no direction"},
+  "samples": 2,
+  "debug": ["fIn", "fIn_small", "fIn_dark"],
+  "stages": [
+    {"type": "fine_ground", "name": "gTone", "place": "stock"},
+    {"type": "layer", "name": "the ground, set at once", "albedo": "$ground * gTone", "roughness": "$roughness + clamp01(1 - $polish) * 0.6 + 0.02 * rand(gTone_cell.z * 9973, 20)", "metalness": 0, "height": 0},
+    {"type": "large_crystals", "name": "fIn", "place": "stock", "size": "$crystal", "crowd": "$crowd"},
+    {"type": "layer", "name": "hornblende", "albedo": {"to": "$hornblende * (0.7 + rand(fIn_darkCell.z * 9973, 21))", "mask": "fIn_dark"}},
+    {"type": "layer", "name": "small feldspars", "albedo": {"to": "$feldspar * fIn_smallTone", "mask": "fIn_small"}},
+    {"type": "layer", "name": "large feldspars", "albedo": {"to": "$feldspar * fIn_pale * fIn_tone", "mask": "fIn"}, "roughness": {"to": "below + 0.02", "mask": "fIn"}},
+    {"type": "broken_face", "name": "rough"},
+    {"type": "value", "name": "in", "expression": "max(fIn, fIn_small)"},
+    {"type": "layer", "name": "broken", "albedo": {"to": "below * 1.15 + 0.01", "mask": "rough"}, "roughness": {"to": "mix(0.72, 0.4, in)", "mask": "rough"}, "height": {"to": "0.0005 * noise(stock, 300, 4, 90) + 0.0004 * in * rand(fIn_cell.z * 9973, 22)", "mask": "rough"}},
+    {"type": "value", "name": "hand", "expression": "contact * $contact"},
+    {"type": "layer", "name": "hands and edges", "albedo": {"to": "below * 0.9", "mask": "hand * 0.5"}, "roughness": {"to": "below + 0.05", "mask": "hand"}}
+  ]
 }

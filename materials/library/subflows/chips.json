@@ -1,0 +1,32 @@
+{
+  "name": "chips",
+  "description": "What is below, chipped through to primer and to metal: where it is told, ragged by fine noise; with the metal polished by hands and marked by scratches.",
+  "inputs": {
+    "where": {"default": "0", "description": "how near to chipped: any value, with what is over `primerAt` down to primer and over `metalAt` to metal"},
+    "primerToo": {"default": 0, "description": "down to primer here as well: a mask"},
+    "metalToo": {"default": 0, "description": "down to metal here as well: a mask"},
+    "primerAt": {"default": 0.62, "description": "where the primer begins to show", "least": 0, "most": 1},
+    "primerSoft": {"default": 0.04, "description": "and how soon it does", "least": 0.001, "most": 1},
+    "metalAt": {"default": 0.8, "description": "where the metal does", "least": 0, "most": 1},
+    "primer": {"default": [0.115, 0.098, 0.08], "description": "its colour"},
+    "metal": {"default": [0.86, 0.86, 0.85], "description": "its colour"},
+    "metalRoughness": {"default": 0.32, "description": "the metal's", "least": 0, "most": 1},
+    "polishedRoughness": {"default": 0.16, "description": "the metal's, where hands rest", "least": 0, "most": 1},
+    "primerThickness": {"default": 0.00005, "description": "metres", "least": 0, "most": 0.001},
+    "hand": {"default": "contact", "description": "where hands rest: any mask"},
+    "scratches": {"default": 0, "description": "scratches that go through to metal: a mask"},
+    "deep": {"default": "hand", "description": "and where they are deep enough to"},
+    "fine": {"default": "fbm(380, 3, 3)", "description": "what makes the chips ragged, 0 to 1"},
+    "grain": {"default": "fbm(1400, 2, 4)", "description": "and more finely, 0 to 1"}
+  },
+  "stages": [
+    {"type": "value", "name": "cut", "expression": "where + (fine - 0.5) * 0.9 + (grain - 0.5) * 0.15"},
+    {"type": "value", "name": "toPrimer", "expression": "max(smooth($primerAt, $primerAt + $primerSoft, cut), primerToo)"},
+    {"type": "value", "name": "toMetal", "expression": "max(smooth($metalAt, $metalAt + 0.04, cut), metalToo)"},
+    {"type": "value", "name": "scratchedThrough", "expression": "0.29 * scratches * pow(smooth(0, 0.5, deep), 2) * 0.6 * (0.3 + hand)"},
+    {"type": "layer", "name": "primer", "albedo": {"to": "$primer", "mask": "toPrimer"}, "roughness": {"to": 0.85, "mask": "toPrimer"}, "height": {"to": "$primerThickness", "mask": "toPrimer"}},
+    {"type": "layer", "name": "metal", "albedo": {"to": "$metal * (0.92 + 0.12 * (grain - 0.5))", "mask": "toMetal"}, "roughness": {"to": "mix($metalRoughness, $polishedRoughness, smooth(0.2, 0.8, hand)) + 0.08 * (fine - 0.5)", "mask": "toMetal"}, "metalness": {"to": 1, "mask": "toMetal"}, "height": {"to": 0, "mask": "toMetal"}},
+    {"type": "layer", "name": "scratched metal", "albedo": {"to": "$metal * 0.9", "mask": "scratchedThrough"}, "roughness": {"to": "$metalRoughness", "mask": "scratchedThrough"}, "metalness": {"to": 1, "mask": "scratchedThrough"}}
+  ],
+  "outputs": {"primer": "toPrimer", "metal": "toMetal"}
+}

@@ -13,87 +13,78 @@
     "contact": 1,
     "soot": [0.06, 0.042, 0.026]
   },
-  "generators": [
-    {"type": "blur", "name": "rim", "source": "smooth(0.13, 0.22, convex)", "radius": 0.012},
-    {"type": "blur", "name": "rimY", "source": "smooth(0.13, 0.22, convex) * position.y", "radius": 0.012}
-  ],
-  "let": {
-    "broad": "fbm(12, 3, 1)",
-    "across": "position.x + position.z",
-    "dv": "(across + 0.12 * position.y + 0.22 * (fbm(9, 3, 6, 1, 0.7, 1) - 0.5)) / (0.6 * $foldPitch)",
-    "d1": "(0.85 * across + 0.5 * position.y + 0.12 * (fbm(11, 3, 7) - 0.5)) / $foldPitch",
-    "d2": "(-0.85 * across + 0.5 * position.y + 0.12 * (fbm(11, 3, 8) - 0.5)) / (0.85 * $foldPitch)",
-    "dh": "(position.y + 0.1 * across + 0.05 * (fbm(14, 3, 9, 0.4, 1, 0.4) - 0.5)) / (0.45 * $foldPitch)",
-    "d3": "(0.4 * across + 0.9 * position.y + 0.1 * (fbm(16, 3, 26) - 0.5)) / (0.35 * $foldPitch)",
-    "d4": "(-0.95 * across + 0.3 * position.y + 0.1 * (fbm(16, 3, 27) - 0.5)) / (0.3 * $foldPitch)",
-    "tv": "abs(2 * (dv - floor(dv)) - 1)",
-    "t1": "abs(2 * (d1 - floor(d1)) - 1)",
-    "t2": "abs(2 * (d2 - floor(d2)) - 1)",
-    "th": "abs(2 * (dh - floor(dh)) - 1)",
-    "t3": "abs(2 * (d3 - floor(d3)) - 1)",
-    "t4": "abs(2 * (d4 - floor(d4)) - 1)",
-    "wv": "0.25 + 0.6 * smooth(0.3, 0.7, fbm(6, 2, 13, 1, 0.4, 1))",
-    "w1": "0.2 + 0.8 * smooth(0.3, 0.7, fbm(7, 2, 11))",
-    "w2": "0.2 + 0.8 * smooth(0.3, 0.7, fbm(7, 2, 12))",
-    "w3": "smooth(0.5, 0.75, fbm(10, 2, 28))",
-    "w4": "smooth(0.5, 0.75, fbm(10, 2, 29))",
-    "wh": "0.3 * smooth(0.4, 0.7, fbm(8, 2, 14))",
-    "wrinkles": "fbm(200, 2, 15, 0.25, 1, 0.25) - 0.5",
-    "broken": "smooth(0.5, 0.65, fbm(60, 2, 16, 0.5, 1, 0.5))",
-    "toEdgeY": "abs(rimY / max(rim, 0.0001) - position.y)",
-    "hz": "smooth(0.0012, 0.0024, toEdgeY)",
-    "lip": "(1 - smooth(0.0013, 0.0019, toEdgeY)) * smooth(0.232, 0.246, rim)",
-    "sealBand": "$seal * max(hz, lip) * smooth(0.004, 0.02, rim)",
-    "rib": "smooth(0.3, 0.7, 0.5 + 0.5 * sin(6.2832 * position.y / $ribPitch))",
-    "ribBand": "sealBand * hz * (1 - lip)",
-    "flat": "$crinkle * (1 - 0.9 * sealBand)",
-    "facet": "flat * (wv * (tv - 0.5) + w1 * (t1 - 0.5) + w2 * (t2 - 0.5))",
-    "creaseLine": "flat * max(wv * (1 - smooth(0, 0.035, min(tv, 1 - tv))), max(w1 * (1 - smooth(0, 0.03, min(t1, 1 - t1))), w2 * (1 - smooth(0, 0.03, min(t2, 1 - t2)))))",
-    "valley": "flat * max(wv * (1 - smooth(0, 0.035, tv)), max(w1 * (1 - smooth(0, 0.03, t1)), w2 * (1 - smooth(0, 0.03, t2))))",
-    "streak": "smooth(0.5, 0.68, fbm(30, 2, 18, 1, 0.15, 1))",
-    "hand": "contact * $contact",
-    "smear": "$haze * smooth(0.56, 0.74, fbm(110, 2, 24, 1, 0.6, 1)) * smooth(0.45, 0.65, fbm(8, 2, 25)) * (0.5 + 0.5 * smooth(0, 0.4, hand + 0.2))",
-    "zone": "clamp01(0.7 * smooth(0.02, 0.25, occlusion) + 0.6 * smooth(0.04, 0.3, crease) + 0.5 * valley + 0.5 * smooth(0.1, 0.4, broadConvex))",
-    "speck, bigSpeck": "specks(0.003, $grime * (0.08 + 0.4 * zone), 21)",
-    "splash": "smooth(0.68, 0.7, fbm(190, 3, 22)) * smooth(0.45, 0.7, fbm(10, 2, 23))",
-    "dirt": "$grime * clamp01(max(speck, bigSpeck) + splash)",
-    "grubby": "$grime * zone * smooth(0.4, 0.7, fbm(40, 3, 17))"
-  },
-  "layers": [
-    {
-      "name": "foil",
-      "albedo": "$colour * (0.96 + 0.08 * (broad - 0.5) + 0.02 * facet)",
-      "roughness": "$roughness * (0.85 + 0.3 * smooth(0.3, 0.7, fbm(25, 3, 5))) - 0.1 * streak",
-      "metalness": 1,
-      "height": "flat * (0.0032 * wv * (tv - 0.5) + 0.004 * w1 * (t1 - 0.5) + 0.0035 * w2 * (t2 - 0.5) + 0.0015 * wh * (th - 0.5) + 0.0012 * w3 * (t3 - 0.5) + 0.001 * w4 * (t4 - 0.5) + 0.002 * (fbm(30, 3, 3) - 0.5) + 0.0006 * (fbm(70, 2, 30) - 0.5) + 0.0012 * broken * (0.015 - abs(wrinkles)))"
+  "debug": ["sealBand", "facet_valley", "dirt"],
+  "subflows": {
+    "crinkles": {
+      "description": "Foil crumpled and pressed flat again: `facet`, how each flat piece leans; `crease` and `valley`, the lines between; and the folds themselves in six directions, 0 to 1 (`upright`, `aslant`, `against`, `level`, `fine`, `finer`), with how strong each is here.",
+      "inputs": {
+        "pitch": {"default": 0.07, "description": "from one fold to the next, metres", "least": 0.002, "most": 1},
+        "amount": {"default": 1, "description": "how crinkled", "least": 0, "most": 2},
+        "held": {"default": 0, "description": "where it is held flat: any mask"}
+      },
+      "stages": [
+        {"type": "value", "name": "across", "expression": "position.x + position.z"},
+        {"type": "value", "name": "dv", "expression": "(across + 0.12 * position.y + 0.22 * (fbm(9, 3, 6, 1, 0.7, 1) - 0.5)) / (0.6 * $pitch)"},
+        {"type": "value", "name": "d1", "expression": "(0.85 * across + 0.5 * position.y + 0.12 * (fbm(11, 3, 7) - 0.5)) / $pitch"},
+        {"type": "value", "name": "d2", "expression": "(-0.85 * across + 0.5 * position.y + 0.12 * (fbm(11, 3, 8) - 0.5)) / (0.85 * $pitch)"},
+        {"type": "value", "name": "dh", "expression": "(position.y + 0.1 * across + 0.05 * (fbm(14, 3, 9, 0.4, 1, 0.4) - 0.5)) / (0.45 * $pitch)"},
+        {"type": "value", "name": "d3", "expression": "(0.4 * across + 0.9 * position.y + 0.1 * (fbm(16, 3, 26) - 0.5)) / (0.35 * $pitch)"},
+        {"type": "value", "name": "d4", "expression": "(-0.95 * across + 0.3 * position.y + 0.1 * (fbm(16, 3, 27) - 0.5)) / (0.3 * $pitch)"},
+        {"type": "value", "name": "tv", "expression": "abs(2 * (dv - floor(dv)) - 1)"},
+        {"type": "value", "name": "t1", "expression": "abs(2 * (d1 - floor(d1)) - 1)"},
+        {"type": "value", "name": "t2", "expression": "abs(2 * (d2 - floor(d2)) - 1)"},
+        {"type": "value", "name": "th", "expression": "abs(2 * (dh - floor(dh)) - 1)"},
+        {"type": "value", "name": "t3", "expression": "abs(2 * (d3 - floor(d3)) - 1)"},
+        {"type": "value", "name": "t4", "expression": "abs(2 * (d4 - floor(d4)) - 1)"},
+        {"type": "value", "name": "wv", "expression": "0.25 + 0.6 * smooth(0.3, 0.7, fbm(6, 2, 13, 1, 0.4, 1))"},
+        {"type": "value", "name": "w1", "expression": "0.2 + 0.8 * smooth(0.3, 0.7, fbm(7, 2, 11))"},
+        {"type": "value", "name": "w2", "expression": "0.2 + 0.8 * smooth(0.3, 0.7, fbm(7, 2, 12))"},
+        {"type": "value", "name": "w3", "expression": "smooth(0.5, 0.75, fbm(10, 2, 28))"},
+        {"type": "value", "name": "w4", "expression": "smooth(0.5, 0.75, fbm(10, 2, 29))"},
+        {"type": "value", "name": "wh", "expression": "0.3 * smooth(0.4, 0.7, fbm(8, 2, 14))"},
+        {"type": "value", "name": "flat", "expression": "$amount * (1 - 0.9 * held)"},
+        {"type": "value", "name": "facet", "expression": "flat * (wv * (tv - 0.5) + w1 * (t1 - 0.5) + w2 * (t2 - 0.5))"},
+        {"type": "value", "name": "creaseLine", "expression": "flat * max(wv * (1 - smooth(0, 0.035, min(tv, 1 - tv))), max(w1 * (1 - smooth(0, 0.03, min(t1, 1 - t1))), w2 * (1 - smooth(0, 0.03, min(t2, 1 - t2)))))"},
+        {"type": "value", "name": "valley", "expression": "flat * max(wv * (1 - smooth(0, 0.035, tv)), max(w1 * (1 - smooth(0, 0.03, t1)), w2 * (1 - smooth(0, 0.03, t2))))"}
+      ],
+      "outputs": {"facet": "facet", "crease": "creaseLine", "valley": "valley", "flat": "flat", "upright": "tv", "uprightHere": "wv", "aslant": "t1", "aslantHere": "w1", "against": "t2", "againstHere": "w2", "level": "th", "levelHere": "wh", "fine": "t3", "fineHere": "w3", "finer": "t4", "finerHere": "w4"}
     },
-    {
-      "name": "creases",
-      "albedo": {"to": "below * 0.6", "mask": "valley * 0.8"},
-      "roughness": {"to": "below + 0.04", "mask": "creaseLine"}
-    },
-    {
-      "name": "seal ribs",
-      "albedo": {"to": "below * 0.75", "mask": "ribBand * (1 - rib) * 0.8"},
-      "roughness": {"to": "$roughness + 0.12", "mask": "sealBand * 0.7"},
-      "height": {"to": "below + 0.0004 * rib", "mask": "ribBand"}
-    },
-    {
-      "name": "fingers",
-      "albedo": {"to": "below * 0.97", "mask": "smear"},
-      "roughness": {"to": "below + 0.09", "mask": "smear"}
-    },
-    {
-      "name": "dull film",
-      "albedo": {"to": "mix($colour * 0.62, $soot * 4, 0.25)", "mask": "$grime * (0.06 + 0.25 * zone)"},
-      "roughness": {"to": 0.5, "mask": "$grime * (0.05 + 0.3 * zone)"}
-    },
-    {
-      "name": "grime",
-      "albedo": {"to": "$soot * (0.6 + 0.6 * fbm(200, 2, 31))", "mask": "max(dirt, 0.6 * grubby)"},
-      "roughness": {"to": 0.8, "mask": "max(dirt, 0.4 * grubby)"},
-      "metalness": {"to": 0, "mask": "max(dirt, 0.3 * grubby)"}
+    "sealed_rim": {
+      "description": "The ribbed seam along a sealed end: where it is, `ribs` in it, and `band`, those.",
+      "inputs": {
+        "amount": {"default": 1, "description": "how much", "least": 0, "most": 1},
+        "pitch": {"default": 0.0022, "description": "from one rib to the next, metres"}
+      },
+      "stages": [
+        {"type": "blur", "name": "rim", "source": "smooth(0.13, 0.22, convex)", "radius": 0.012},
+        {"type": "blur", "name": "rimY", "source": "smooth(0.13, 0.22, convex) * position.y", "radius": 0.012},
+        {"type": "value", "name": "toEdgeY", "expression": "abs(rimY / max(rim, 0.0001) - position.y)"},
+        {"type": "value", "name": "hz", "expression": "smooth(0.0012, 0.0024, toEdgeY)"},
+        {"type": "value", "name": "lip", "expression": "(1 - smooth(0.0013, 0.0019, toEdgeY)) * smooth(0.232, 0.246, rim)"},
+        {"type": "value", "name": "sealBand", "expression": "$amount * max(hz, lip) * smooth(0.004, 0.02, rim)"},
+        {"type": "value", "name": "rib", "expression": "smooth(0.3, 0.7, 0.5 + 0.5 * sin(6.2832 * position.y / $pitch))"},
+        {"type": "value", "name": "ribBand", "expression": "sealBand * hz * (1 - lip)"}
+      ],
+      "outputs": {"sealBand": "sealBand", "ribs": "rib", "band": "ribBand"}
     }
-  ],
-  "debug": ["sealBand", "valley", "dirt"]
+  },
+  "stages": [
+    {"type": "value", "name": "broad", "expression": "fbm(12, 3, 1)"},
+    {"type": "sealed_rim", "name": "sealBand", "amount": "$seal", "pitch": "$ribPitch"},
+    {"type": "crinkles", "name": "facet", "pitch": "$foldPitch", "amount": "$crinkle", "held": "sealBand"},
+    {"type": "value", "name": "streak", "expression": "smooth(0.5, 0.68, fbm(30, 2, 18, 1, 0.15, 1))"},
+    {"type": "value", "name": "broken", "expression": "smooth(0.5, 0.65, fbm(60, 2, 16, 0.5, 1, 0.5))"},
+    {"type": "value", "name": "wrinkles", "expression": "fbm(200, 2, 15, 0.25, 1, 0.25) - 0.5"},
+    {"type": "layer", "name": "foil", "albedo": "$colour * (0.96 + 0.08 * (broad - 0.5) + 0.02 * facet)", "roughness": "$roughness * (0.85 + 0.3 * smooth(0.3, 0.7, fbm(25, 3, 5))) - 0.1 * streak", "metalness": 1, "height": "facet_flat * (0.0032 * facet_uprightHere * (facet_upright - 0.5) + 0.004 * facet_aslantHere * (facet_aslant - 0.5) + 0.0035 * facet_againstHere * (facet_against - 0.5) + 0.0015 * facet_levelHere * (facet_level - 0.5) + 0.0012 * facet_fineHere * (facet_fine - 0.5) + 0.001 * facet_finerHere * (facet_finer - 0.5) + 0.002 * (fbm(30, 3, 3) - 0.5) + 0.0006 * (fbm(70, 2, 30) - 0.5) + 0.0012 * broken * (0.015 - abs(wrinkles)))"},
+    {"type": "layer", "name": "creases", "albedo": {"to": "below * 0.6", "mask": "facet_valley * 0.8"}, "roughness": {"to": "below + 0.04", "mask": "facet_crease"}},
+    {"type": "layer", "name": "seal ribs", "albedo": {"to": "below * 0.75", "mask": "sealBand_band * (1 - sealBand_ribs) * 0.8"}, "roughness": {"to": "$roughness + 0.12", "mask": "sealBand * 0.7"}, "height": {"to": "below + 0.0004 * sealBand_ribs", "mask": "sealBand_band"}},
+    {"type": "value", "name": "hand", "expression": "contact * $contact"},
+    {"type": "value", "name": "smear", "expression": "$haze * smooth(0.56, 0.74, fbm(110, 2, 24, 1, 0.6, 1)) * smooth(0.45, 0.65, fbm(8, 2, 25)) * (0.5 + 0.5 * smooth(0, 0.4, hand + 0.2))"},
+    {"type": "layer", "name": "fingers", "albedo": {"to": "below * 0.97", "mask": "smear"}, "roughness": {"to": "below + 0.09", "mask": "smear"}},
+    {"type": "value", "name": "zone", "expression": "clamp01(0.7 * smooth(0.02, 0.25, occlusion) + 0.6 * smooth(0.04, 0.3, crease) + 0.5 * facet_valley + 0.5 * smooth(0.1, 0.4, broadConvex))"},
+    {"type": "layer", "name": "dull film", "albedo": {"to": "mix($colour * 0.62, $soot * 4, 0.25)", "mask": "$grime * (0.06 + 0.25 * zone)"}, "roughness": {"to": 0.5, "mask": "$grime * (0.05 + 0.3 * zone)"}},
+    {"type": "spatters", "name": "dirt", "amount": "$grime", "where": "zone"},
+    {"type": "value", "name": "grubby", "expression": "$grime * zone * smooth(0.4, 0.7, fbm(40, 3, 17))"},
+    {"type": "layer", "name": "grime", "albedo": {"to": "$soot * (0.6 + 0.6 * fbm(200, 2, 31))", "mask": "max(dirt, 0.6 * grubby)"}, "roughness": {"to": 0.8, "mask": "max(dirt, 0.4 * grubby)"}, "metalness": {"to": 0, "mask": "max(dirt, 0.3 * grubby)"}}
+  ]
 }

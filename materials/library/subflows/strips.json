@@ -1,0 +1,16 @@
+{
+  "name": "strips",
+  "description": "Strips glued side by side and on each other: the joints, 0 to 1; and `piece`, one number each.",
+  "inputs": {
+    "strip": {"default": 0.021, "description": "how wide one is, metres; 0: not strips", "least": 0, "most": 1},
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"}
+  },
+  "stages": [
+    {"type": "value", "name": "width", "expression": "$strip + 1000 * (1 - smooth(0, 0.0001, $strip))"},
+    {"type": "value", "name": "across", "expression": "layers(place.x, width, 0, 8)"},
+    {"type": "value", "name": "ply", "expression": "layers(place.y + 0.2 * width, 0.45 * width, 0, 9)"},
+    {"type": "value", "name": "piece", "expression": "rand(across.x * 17 + ply.x * 5 + 0.5, 10)"},
+    {"type": "value", "name": "glue", "expression": "max(line(min(across.y, 1 - across.y) * width, 0.00012), line(min(ply.y, 1 - ply.y) * 0.45 * width, 0.00012))"}
+  ],
+  "outputs": {"glue": "glue", "piece": "piece"}
+}

@@ -1,0 +1,18 @@
+{
+  "name": "old_cracks",
+  "description": "Long cracks one across another: old ones, filled, and `open`.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"}
+  },
+  "stages": [
+    {"type": "value", "name": "wave", "expression": "noise(place, 2.2, 3, 10) - 0.5"},
+    {"type": "value", "name": "v1", "expression": "layers(0.42 * place.x + 0.71 * place.y + 0.56 * place.z + 0.07 * wave, 0.55, 0.6, 19)"},
+    {"type": "value", "name": "v2", "expression": "layers(0.8 * place.x - 0.52 * place.y + 0.3 * place.z - 0.09 * wave, 0.45, 0.6, 20)"},
+    {"type": "value", "name": "at1", "expression": "min(v1.y, 1 - v1.y) * v1.z"},
+    {"type": "value", "name": "at2", "expression": "min(v2.y, 1 - v2.y) * v2.z"},
+    {"type": "value", "name": "some", "expression": "noise(place, 2.6, 2, 11)"},
+    {"type": "value", "name": "filled", "expression": "(1 - smooth(0.0008, 0.0024, at1 / (0.4 + some))) * smooth(0.42, 0.56, some)"},
+    {"type": "value", "name": "open", "expression": "(1 - smooth(0.0004, 0.0020, at2)) * smooth(0.6, 0.45, some)"}
+  ],
+  "outputs": {"filled": "filled", "open": "open"}
+}

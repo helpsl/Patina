@@ -1,0 +1,23 @@
+{
+  "name": "dulled",
+  "description": "Metal gone dull in the air, in drifts: less where hands and edges are rubbed.",
+  "inputs": {
+    "amount": {"default": 0.6, "description": "how much", "least": 0, "most": 1},
+    "drift": {"default": "smooth(0.32, 0.68, noise(position, 5, 4, 32))", "description": "where more of it is, 0 to 1"},
+    "blot": {"default": "noise(position, 28, 4, 34)", "description": "small blotches, 0 to 1"},
+    "hand": {"default": "contact", "description": "where hands rest: any mask"},
+    "edge": {"default": "smooth(0.08, 0.4, convex)", "description": "edges that stick out: any mask"},
+    "roughness": {"default": 0.3, "description": "of the metal while it was bright", "least": 0, "most": 1},
+    "even": {"default": 0.62, "description": "how much of it is everywhere", "least": 0, "most": 1},
+    "drifts": {"default": 0.3, "description": "how much the drifts add", "least": 0, "most": 1},
+    "handFrom": {"default": 0.2, "description": "how handled it is where it begins to stay bright", "least": 0, "most": 1},
+    "handTo": {"default": 0.65, "description": "and stays so", "least": 0, "most": 1},
+    "edges": {"default": 0.6, "description": "how much brighter edges stay", "least": 0, "most": 1},
+    "shade": {"default": 0.88, "description": "what is left of its light", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "dulled", "expression": "clamp01($amount * ($even + $drifts * drift + 0.5 * (blot - 0.5)) * (1 - smooth($handFrom, $handTo, hand)) * (1 - $edges * edge))"},
+    {"type": "layer", "name": "dulled", "albedo": {"to": "below * $shade", "mask": "dulled"}, "roughness": {"to": "max(0.55, $roughness * 1.5)", "mask": "dulled * 0.85"}}
+  ],
+  "outputs": {"mask": "dulled"}
+}

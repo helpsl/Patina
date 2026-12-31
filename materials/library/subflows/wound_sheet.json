@@ -1,0 +1,24 @@
+{
+  "name": "wound_sheet",
+  "description": "A wound part unrolled: where each place was in the flat sheets, z through them; and `facing`, which way it is cut there. Not wound: as it stands.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "barrel": {"default": 0, "description": "half its length up to its domes, metres; 0: none"},
+    "surface": {"default": "position", "description": "the surface's own place"},
+    "facing": {"default": "normal", "description": "which way it is cut there: `stockNormal` in a stone"},
+    "bore": {"default": 0, "description": "its inner radius, metres"},
+    "wound": {"default": 0, "description": "whether it is wound: 0 or 1", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "rad", "expression": "sqrt(place.x * place.x + place.y * place.y)"},
+    {"type": "value", "name": "spun", "expression": "atan2(place.y, place.x)"},
+    {"type": "value", "name": "over", "expression": "smooth(0, 0.001, $barrel) * max(0, abs(place.z) - $barrel)"},
+    {"type": "value", "name": "domed", "expression": "smooth(0, 0.004, over)"},
+    {"type": "value", "name": "shell", "expression": "sqrt(rad * rad + 4 * over * over)"},
+    {"type": "value", "name": "rn", "expression": "(surface.x * facing.x + surface.y * facing.y + 4 * over * abs(facing.z)) / max(sqrt(rad * rad + 16 * over * over), 0.000001)"},
+    {"type": "value", "name": "tn", "expression": "(surface.x * facing.y - surface.y * facing.x) / max(rad, 0.000001)"},
+    {"type": "value", "name": "q", "expression": "mix(place, vec(place.z, spun * mix(max(rad, 0.001), $bore, smooth(0, 0.001, $barrel)), shell - $bore), $wound)"},
+    {"type": "value", "name": "n", "expression": "mix(facing, vec(facing.z * (1 - domed), tn, rn), $wound)"}
+  ],
+  "outputs": {"q": "q", "facing": "n", "domed": "domed"}
+}

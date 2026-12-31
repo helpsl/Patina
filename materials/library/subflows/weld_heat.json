@@ -1,0 +1,14 @@
+{
+  "name": "weld_heat",
+  "description": "How hot it was beside a weld, 1 on it to 0: how thick the oxide grew that gives heat its colours.",
+  "inputs": {
+    "place": {"default": "position", "description": "the weld is where x and y are 0"},
+    "reach": {"default": 0.014, "description": "how far the heat went, metres", "least": 0.0005, "most": 1},
+    "uneven": {"default": 1, "description": "how uneven", "least": 0, "most": 2}
+  },
+  "stages": [
+    {"type": "value", "name": "away", "expression": "sqrt(place.x * place.x + place.y * place.y)"},
+    {"type": "value", "name": "heat", "expression": "pow(2.71828, 0 - pow(away / max($reach * (1 + 0.5 * $uneven * (fbm(70, 3, 17) - 0.5)), 0.0001), 1.5))"}
+  ],
+  "outputs": {"heat": "heat"}
+}

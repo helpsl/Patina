@@ -1,0 +1,13 @@
+{
+  "name": "fine_crazing",
+  "description": "Fine cracks in a coat, in patches: a mask, 0 to 1.",
+  "inputs": {
+    "fineness": {"default": 40, "description": "waves in a metre: more, closer cracks", "least": 5, "most": 1000},
+    "width": {"default": 0.012, "description": "how wide they are, of that", "least": 0.001, "most": 0.1},
+    "patches": {"default": 2.7, "description": "of the patches: waves in a metre", "least": 0.2, "most": 100},
+    "from": {"default": 0.5, "description": "where a patch begins: less, more of them", "least": 0, "most": 1},
+    "to": {"default": 0.7, "description": "and is whole", "least": 0, "most": 1}
+  },
+  "stages": [],
+  "outputs": {"mask": "smooth($width, 0, abs(fbm($fineness, 3, 7) - 0.5)) * smooth($from, $to, fbm($patches, 2, 8))"}
+}

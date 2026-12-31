@@ -1,0 +1,14 @@
+{
+  "name": "settled",
+  "description": "Where dust settles: on what looks up, open above, and is not handled; and its unevenness, `noise` (to 1.1). For a material's `mask`.",
+  "inputs": {
+    "hand": {"default": "contact", "description": "where hands rest: any mask"},
+    "medium": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"},
+    "fine": {"default": "fbm(380, 3, 3)", "description": "and more finely"}
+  },
+  "stages": [
+    {"type": "exposure", "name": "skyward", "description": "open above, within 0.6 m: a console's top, not the shelf under it", "direction": "up", "cone": 45, "reach": 0.6, "rays": 24},
+    {"type": "facing", "name": "upward", "direction": "up"}
+  ],
+  "outputs": {"place": "smooth(0.55, 0.95, upward) * smooth(0.2, 0.9, skyward) * (1 - smooth(0.05, 0.3, hand))", "noise": "0.5 + 0.8 * (medium - 0.5) + 0.4 * (fine - 0.5)"}
+}

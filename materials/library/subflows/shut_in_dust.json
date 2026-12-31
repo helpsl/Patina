@@ -1,0 +1,16 @@
+{
+  "name": "shut_in_dust",
+  "description": "Dust in creases and shut-in corners, not where it is handled.",
+  "inputs": {
+    "amount": {"default": 1, "description": "how much", "least": 0, "most": 2},
+    "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"},
+    "worked": {"default": 0, "description": "where it is handled: any mask"},
+    "colour": {"default": [0.22, 0.21, 0.19], "description": "its colour"},
+    "cover": {"default": 0.5, "description": "how much of it covers, at most", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "dusty", "expression": "$amount * clamp01((smooth(0.02, 0.25, occlusion) + 0.8 * smooth(0.04, 0.3, crease)) * (0.4 + noise)) * (1 - worked)"},
+    {"type": "layer", "name": "dust", "albedo": {"to": "$colour", "mask": "dusty * $cover"}, "roughness": {"to": 0.95, "mask": "dusty * 0.5"}}
+  ],
+  "outputs": {"mask": "dusty"}
+}

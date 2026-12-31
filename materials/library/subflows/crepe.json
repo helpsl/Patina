@@ -1,0 +1,13 @@
+{
+  "name": "crepe",
+  "description": "The crinkle of crepe paper, across the tape.",
+  "inputs": {
+    "along": {"default": "uv.u", "description": "how far along the tape, metres"},
+    "amount": {"default": 1, "description": "how much", "least": 0, "most": 2}
+  },
+  "stages": [
+    {"type": "value", "name": "grain", "expression": "smooth(0.3, 0.7, 0.6 * fbm(1300, 2, 9) + 0.4 * (0.5 + 0.5 * sin(6.283185307 * (along + 0.0015 * (fbm(300, 2, 16) - 0.5)) / 0.0022)))"},
+    {"type": "value", "name": "crepeGrain", "expression": "$amount * grain * (0.6 + 0.8 * fbm(160, 2, 26))"}
+  ],
+  "outputs": {"crepeGrain": "crepeGrain"}
+}

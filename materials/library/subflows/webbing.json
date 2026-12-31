@@ -1,0 +1,23 @@
+{
+  "name": "webbing",
+  "description": "Webbing: threads over and under, woven aslant, on whatever way it faces.",
+  "inputs": {
+    "period": {"default": 0.003, "description": "from one thread to the next but one, metres", "least": 0.0002, "most": 0.05},
+    "colour": {"default": [0.05, 0.05, 0.055], "description": "of its threads"},
+    "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"},
+    "roughness": {"default": 0.9, "description": "its roughness", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "f", "expression": "2 / $period"},
+    {"type": "value", "name": "turned", "expression": "smooth(0.02, 0.15, normal.x * normal.z)"},
+    {"type": "value", "name": "top", "expression": "smooth(0.5, 0.7, normal.y * normal.y)"},
+    {"type": "value", "name": "one", "expression": "wave(position, f, 0, f)"},
+    {"type": "value", "name": "other", "expression": "wave(position, f, 0, 0 - f)"},
+    {"type": "value", "name": "across", "expression": "mix(one, other, turned)"},
+    {"type": "value", "name": "along", "expression": "mix(wave(position, 0, f, 0), mix(other, one, turned), top)"},
+    {"type": "value", "name": "weave", "expression": "0.5 + 0.25 * (along - across)"},
+    {"type": "value", "name": "thread", "expression": "smooth(0.15, 0.85, weave)"},
+    {"type": "layer", "name": "threads", "albedo": "$colour * (0.75 + 0.5 * thread + 0.15 * (noise - 0.5))", "roughness": "$roughness - 0.08 * thread", "height": "0.00015 * thread"}
+  ],
+  "outputs": {"thread": "thread"}
+}

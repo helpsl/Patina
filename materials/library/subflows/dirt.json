@@ -1,0 +1,20 @@
+{
+  "name": "dirt",
+  "description": "Dirt in creases and shut-in corners, painted over whatever is below. Its mask is `grime`.",
+  "inputs": {
+    "amount": {"default": 1, "description": "how much", "least": 0, "most": 2},
+    "colour": {"default": [0.06, 0.055, 0.05], "description": "its colour"},
+    "through": {"default": 0, "description": "how much of what is below shows through it", "least": 0, "most": 1},
+    "cover": {"default": 0.7, "description": "how much of it covers, at most", "least": 0, "most": 1},
+    "roughness": {"default": 0.85, "description": "how rough it is", "least": 0, "most": 1},
+    "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"},
+    "even": {"default": 0.5, "description": "how much of it the noise leaves everywhere", "least": 0, "most": 1},
+    "also": {"default": 0, "description": "more of it here, 0 to 1: any mask"}
+  },
+  "stages": [
+    {"type": "grime", "name": "grime", "amount": "$amount", "noise": "noise", "even": "$even", "also": "also"},
+    {"type": "value", "name": "covers", "expression": "clamp01(grime_depth * $cover)"},
+    {"type": "layer", "name": "dirt", "albedo": {"to": "$colour + below * $through", "mask": "covers"}, "roughness": {"to": "$roughness", "mask": "covers"}, "metalness": {"to": 0, "mask": "covers"}}
+  ],
+  "outputs": {"mask": "covers", "grime": "grime_depth"}
+}

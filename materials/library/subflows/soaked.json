@@ -1,0 +1,16 @@
+{
+  "name": "soaked",
+  "description": "Soaked once and dried: darker, with a tide line round it.",
+  "inputs": {
+    "amount": {"default": 0.5, "description": "how much", "least": 0, "most": 1},
+    "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"}
+  },
+  "stages": [
+    {"type": "value", "name": "soak", "expression": "noise(position, 6.5, 4, 41)"},
+    {"type": "value", "name": "ring", "expression": "$amount * smooth(0.640, 0.655, soak) * (1 - smooth(0.660, 0.700, soak)) * (0.4 + 0.9 * (noise - 0.2))"},
+    {"type": "value", "name": "inside", "expression": "$amount * smooth(0.645, 0.70, soak)"},
+    {"type": "layer", "name": "soaked once", "albedo": {"to": "below * 0.88", "mask": "inside * 0.6"}},
+    {"type": "layer", "name": "tide line", "albedo": {"to": "below * 0.72", "mask": "clamp01(ring)"}}
+  ],
+  "outputs": {"line": "ring"}
+}

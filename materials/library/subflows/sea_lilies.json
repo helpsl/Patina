@@ -1,0 +1,21 @@
+{
+  "name": "sea_lilies",
+  "description": "The stems of sea lilies cut across: round discs with a hole in the middle.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "shelly": {"default": 0.5, "description": "how many of them a bed has, 0 to 1"},
+    "amount": {"default": 1, "description": "how many", "least": 0, "most": 1},
+    "spar": {"default": [0.4, 0.34, 0.265], "description": "the clear calcite's that fills them"},
+    "clay": {"default": [0.2, 0.15, 0.1], "description": "the clay's"},
+    "roughness": {"default": 0.46, "description": "of the stone round them", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "c", "expression": "grains(place, 0.0085, 15, 1.1, 1, 1, 0.45, 0.2)"},
+    {"type": "value", "name": "cl", "expression": "grainPoint(place, 0.0085, 15, 1.1, 1, 1, 0.45, 0.2)"},
+    {"type": "value", "name": "cr", "expression": "sqrt(cl.x * cl.x + cl.y * cl.y)"},
+    {"type": "value", "name": "disc", "expression": "(1 - smooth(-0.00004, 0.00004, c.y - 0.0036)) * smooth(0.3, 0.33, rand(c.z * 9973, 16) * (0.4 + shelly)) * $amount"},
+    {"type": "value", "name": "canal", "expression": "1 - smooth(0.0003, 0.0005, cr)"},
+    {"type": "layer", "name": "sea lilies", "albedo": {"to": "mix($spar * (0.95 + 0.12 * sin(cr * 14000)), $clay * 1.6, canal)", "mask": "disc * 0.85"}, "roughness": {"to": "$roughness - 0.14", "mask": "disc"}}
+  ],
+  "outputs": {"disc": "disc"}
+}

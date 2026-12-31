@@ -1,0 +1,13 @@
+{
+  "name": "bitten_edges",
+  "description": "Edges with bits torn out.",
+  "inputs": {
+    "amount": {"default": 1, "description": "how much", "least": 0, "most": 1},
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"}
+  },
+  "stages": [
+    {"type": "value", "name": "bite", "expression": "$amount * smooth(0.25, 0.75, convex) * smooth(0.55, 0.68, noise(place, 170, 3, 6))"},
+    {"type": "layer", "name": "crumbled edges", "albedo": {"to": "below * 1.12", "mask": "bite"}, "height": {"to": "below - 0.0008 * bite", "mask": "bite"}}
+  ],
+  "outputs": {"bite": "bite"}
+}

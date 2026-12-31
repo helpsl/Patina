@@ -1,0 +1,19 @@
+{
+  "name": "grey_film",
+  "description": "The grey film that dust and grease make in years: all over, more along seams and round what was stuck there; not where it was wiped.",
+  "inputs": {
+    "amount": {"default": 0.6, "description": "how much", "least": 0, "most": 1},
+    "place": {"default": "position", "description": "where the pattern is read: its own point moved, for another"},
+    "seam": {"default": "smooth(0.05, 0.4, max(convex, crease))", "description": "near seams and edges, 0 to 1: any mask"},
+    "zone": {"default": 0, "description": "whole regions that are worse, 0 to 1: any mask"},
+    "rim": {"default": 0, "description": "more of it here: any mask"},
+    "blot": {"default": "noise(position, 24, 4, 34)", "description": "small blotches, 0 to 1"},
+    "wiped": {"default": 0, "description": "what has been wiped clean, 0 to 1: any mask"},
+    "colour": {"default": [0.17, 0.17, 0.165], "description": "its colour"}
+  },
+  "stages": [
+    {"type": "value", "name": "filmed", "expression": "clamp01($amount * (0.30 + 0.28 * smooth(0.36, 0.70, noise(place, 1.6, 4, 33)) + 0.95 * smooth(0.05, 0.6, seam) * (0.45 + zone) + 0.45 * rim) * (0.65 + 0.7 * blot) * (1 - wiped))"},
+    {"type": "layer", "name": "film", "description": "thin grey soot and skin oil, wiped off where hands and sleeves pass", "albedo": {"to": "below * 0.42 + $colour * 0.35", "mask": "filmed * 0.8"}, "roughness": {"to": 0.75, "mask": "filmed * 0.7"}}
+  ],
+  "outputs": {"mask": "filmed"}
+}

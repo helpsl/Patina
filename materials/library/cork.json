@@ -1,8 +1,6 @@
 {
   "name": "cork",
   "description": "Agglomerated cork board, years on a wall: bark ground to granules, glued and pressed flat across the board (the stock's axis), then sliced. The granules lie as flakes, wide on the face and thin on a cut edge, each its own brown, some with dark bark in them, with small voids where three meet. Pricked all over with old pin holes that go straight in, thickest where notices go; crumbled at the edges, dirtier where hands pin and unpin.",
-  "stock": {"description": "the pressed block: metres, the axis across the board"},
-  "samples": 2,
   "params": {
     "colour": [0.367, 0.235, 0.124],
     "bark": [0.13, 0.07, 0.035],
@@ -14,44 +12,16 @@
     "contact": 1,
     "soot": [0.09, 0.065, 0.045]
   },
-  "let": {
-    "p": "vec(stock.x, stock.y, stock.z / $press) + (vec(noise(stock, 500, 2, 1), noise(stock, 500, 2, 2), noise(stock, 500, 2, 3)) - 0.5) * 0.0016",
-    "g": "grains(p, $granule, 4, 0.6)",
-    "tone": "rand(g.z * 9973, 5)",
-    "glue": "line(grainEdge(p, $granule, 4, 0.6), 0.00055, 1)",
-    "void": "line(grainEdge(p, $granule, 4, 0.6), 0.0011, 1) * smooth(0.56, 0.68, noise(stock, 330, 2, 6))",
-    "cells": "noise(vec(p.x, p.y, p.z) + rand(g.z * 9973, 7), 1900, 2, 8)",
-    "dark": "smooth(0.86, 0.9, tone) * smooth(0.35, 0.6, noise(p, 420, 2, 9))",
-    "face": "vec(stock.x, stock.y, 0)",
-    "busy": "smooth(0.4, 0.75, noise(face, 9, 3, 10))",
-    "h": "grains(face, 0.009, 11, 0.3)",
-    "hole": "$holes * smooth(0.6, 0.8, abs(stockNormal.z)) * (1 - smooth(0.00045, 0.0008, h.y)) * smooth(0.5, 0.55, 0.55 * rand(h.z * 9973, 12) + 0.6 * busy)",
-    "crumb": "smooth(0.25, 0.7, convex) * smooth(0.5, 0.62, noise(stock, 240, 3, 13))",
-    "hand": "contact * $contact"
-  },
-  "layers": [
-    {
-      "name": "granules",
-      "albedo": "mix($colour * (0.88 + 0.76 * tone) * (0.86 + 0.28 * cells), $bark, dark * 0.8) * (1 - 0.3 * glue)",
-      "roughness": "$roughness - 0.05 * tone",
-      "metalness": 0,
-      "height": "0.00028 * tone + 0.00012 * cells - 0.0001 * glue"
-    },
-    {
-      "name": "voids and pin holes",
-      "albedo": {"to": "$bark * 0.6", "mask": "max(void * 0.8, hole)"},
-      "height": {"to": "below - 0.0004 * void - 0.001 * hole", "mask": "max(void, hole)"}
-    },
-    {
-      "name": "crumbled edges",
-      "albedo": {"to": "below * 1.15", "mask": "crumb"},
-      "height": {"to": "below - 0.0009", "mask": "crumb"}
-    },
-    {
-      "name": "dirt",
-      "albedo": {"to": "$soot", "mask": "$grime * 0.4 * clamp01(smooth(0.05, 0.4, occlusion) + 0.7 * hand + 0.3 * busy * noise(stock, 30, 2, 14))"},
-      "roughness": {"to": 0.96, "mask": "0.4 * hand"}
-    }
-  ],
-  "debug": ["tone", "hole", "void"]
+  "stock": {"description": "the pressed block: metres, the axis across the board"},
+  "samples": 2,
+  "debug": ["tone", "hole", "tone_void"],
+  "stages": [
+    {"type": "granules", "name": "tone", "place": "stock", "press": "$press", "size": "$granule"},
+    {"type": "layer", "name": "granules", "albedo": "mix($colour * (0.88 + 0.76 * tone) * (0.86 + 0.28 * tone_cells), $bark, tone_dark * 0.8) * (1 - 0.3 * tone_glue)", "roughness": "$roughness - 0.05 * tone", "metalness": 0, "height": "0.00028 * tone + 0.00012 * tone_cells - 0.0001 * tone_glue"},
+    {"type": "pin_holes", "name": "hole", "place": "stock", "amount": "$holes", "facing": "stockNormal"},
+    {"type": "layer", "name": "voids and pin holes", "albedo": {"to": "$bark * 0.6", "mask": "max(tone_void * 0.8, hole)"}, "height": {"to": "below - 0.0004 * tone_void - 0.001 * hole", "mask": "max(tone_void, hole)"}},
+    {"type": "crumbled_edges", "name": "crumb", "place": "stock"},
+    {"type": "value", "name": "hand", "expression": "contact * $contact"},
+    {"type": "layer", "name": "dirt", "albedo": {"to": "$soot", "mask": "$grime * 0.4 * clamp01(smooth(0.05, 0.4, occlusion) + 0.7 * hand + 0.3 * hole_busy * noise(stock, 30, 2, 14))"}, "roughness": {"to": 0.96, "mask": "0.4 * hand"}}
+  ]
 }

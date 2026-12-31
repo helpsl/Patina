@@ -84,7 +84,7 @@ int main() {
     // Every built-in bakes as it comes.
     for (const patina::SubflowType& t : patina::SubflowTypes()) {
         const std::string one = R"({"type": ")" + t.type.type + R"(", "name": "it")" + (t.growth ? R"(, "amount": 0.7)" : "") + "}";
-        const std::string end = t.outputs.empty() ? "" : R"(, {"type": "layer", "name": "seen", "roughness": "clamp01(it) * 1"})";
+        const std::string end = t.outputs.empty() ? "" : R"(, {"type": "layer", "name": "seen", "albedo": "vec(1, 1, 1) * it"})";
         const Baked b = BakeOf(R"({"name": "one", "stages": [{"type": "layer", "albedo": "1 * vec(0.3, 0.3, 0.3) * 1", "roughness": 0.5}, )" + one + end + "]}");
         if (!b.baked)
             std::fprintf(stderr, "%s: %s\n", t.type.type.c_str(), b.error.c_str());

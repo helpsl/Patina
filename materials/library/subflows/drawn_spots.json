@@ -1,0 +1,17 @@
+{
+  "name": "drawn_spots",
+  "description": "Pale spots, drawn out as the rock was pressed.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "amount": {"default": 1, "description": "how strong", "least": 0, "most": 1},
+    "colour": {"default": [0.13, 0.16, 0.12], "description": "their colour"},
+    "grain": {"default": 0.5, "description": "the grain of the rock, 0 to 1"}
+  },
+  "stages": [
+    {"type": "value", "name": "s", "expression": "vec(place.x, place.y * 0.62, place.z * 5)"},
+    {"type": "value", "name": "a", "expression": "grains(s, 0.075, 10, 1.5)"},
+    {"type": "value", "name": "spotIn", "expression": "$amount * (1 - smooth(-0.0012, 0.0012, a.y - 0.021 + 0.004 * noise(place, 90, 2, 11)))"},
+    {"type": "layer", "name": "drawn spots", "albedo": {"to": "$colour * (0.9 + 0.3 * (grain - 0.5))", "mask": "spotIn * 0.6"}}
+  ],
+  "outputs": {"spotIn": "spotIn"}
+}

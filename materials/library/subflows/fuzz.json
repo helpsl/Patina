@@ -1,0 +1,14 @@
+{
+  "name": "fuzz",
+  "description": "Loose fibres that stand off the edges of cloth, pale.",
+  "inputs": {
+    "amount": {"default": 1, "description": "how much", "least": 0, "most": 1},
+    "fine": {"default": "fbm(600, 2, 3)", "description": "what breaks it up, 0 to 1"},
+    "colour": {"default": [0.16, 0.16, 0.17], "description": "its colour"}
+  },
+  "stages": [
+    {"type": "value", "name": "fuzzy", "expression": "$amount * smooth(0.1, 0.45, convex) * smooth(0.4, 0.8, fine)"},
+    {"type": "layer", "name": "fuzz", "albedo": {"to": "$colour", "mask": "fuzzy * 0.35"}, "roughness": {"to": 0.98, "mask": "fuzzy"}}
+  ],
+  "outputs": {"mask": "fuzzy"}
+}

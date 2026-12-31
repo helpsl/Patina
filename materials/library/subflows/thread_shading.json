@@ -1,0 +1,24 @@
+{
+  "name": "thread_shading",
+  "description": "The fine unevenness of threads, whichever way the cloth faces, 0 to 1; and `speckle`, of single fibres.",
+  "inputs": {
+    "slubs": {"default": 1, "description": "how many thick threads, `slub`, and thin ones, `thin`", "least": 0, "most": 2}
+  },
+  "stages": [
+    {"type": "value", "name": "wX", "expression": "1 - abs(normal.x)"},
+    {"type": "value", "name": "wY", "expression": "0.5 * (1 - abs(normal.y))"},
+    {"type": "value", "name": "wZ", "expression": "0.7 * (1 - abs(normal.z))"},
+    {"type": "value", "name": "h0", "expression": "floor(position.x * 3971 + 0.37) + 4096 * rand(floor(position.y * 3971 + 0.37) + 4096 * rand(position.z * 3971 + 0.37, 41), 42)"},
+    {"type": "value", "name": "h1", "expression": "rand(h0 + 0.5, 43)"},
+    {"type": "value", "name": "h2", "expression": "rand(h0 + 0.5, 44)"},
+    {"type": "value", "name": "speckle", "expression": "0.5 * (h1 + h2)"},
+    {"type": "value", "name": "threadGrain", "expression": "smooth(0.3, 0.7, (wX * fbm(330, 1, 5, 0.3, 1, 1) + wY * fbm(330, 1, 6, 1, 0.3, 1) + wZ * fbm(330, 1, 13, 1, 1, 0.3)) / (wX + wY + wZ + 0.01))"},
+    {"type": "value", "name": "slubPatch", "expression": "smooth(0.55, 0.7, fbm(20, 2, 30))"},
+    {"type": "value", "name": "slubX", "expression": "wX * smooth(0.64, 0.78, fbm(260, 2, 7, 0.3, 1, 1))"},
+    {"type": "value", "name": "slubY", "expression": "wY * smooth(0.64, 0.78, fbm(260, 2, 8, 1, 0.3, 1))"},
+    {"type": "value", "name": "slubZ", "expression": "wZ * smooth(0.64, 0.78, fbm(260, 2, 9, 1, 1, 0.3))"},
+    {"type": "value", "name": "slub", "expression": "$slubs * slubPatch * max(slubX, slubY, slubZ)"},
+    {"type": "value", "name": "thin", "expression": "$slubs * (1 - slubPatch) * wX * smooth(0.66, 0.8, fbm(260, 2, 17, 0.3, 1, 1))"}
+  ],
+  "outputs": {"threads": "threadGrain", "speckle": "speckle", "slub": "slub", "thin": "thin"}
+}

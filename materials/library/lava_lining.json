@@ -1,8 +1,6 @@
 {
   "name": "lava_lining",
   "description": "The inside of a lava tube, or a flow's own top: a dark glazed skin, cracked into cells as it cooled, pieces of it fallen away to the rough red-brown rock behind; lips along the walls where the lava stood, and driblets that ran down them; ropes on the floor. The glaze is dull where it is worn. The stock's axis is up, along is the way the lava ran.",
-  "stock": {"description": "the tube or the flow, its axis up, along the way it ran: metres"},
-  "samples": 2,
   "params": {
     "colour": [0.036, 0.031, 0.029],
     "worn": [0.072, 0.064, 0.058],
@@ -18,29 +16,28 @@
     "dusty": 0.4,
     "roughness": 0.27
   },
+  "stock": {"description": "the tube or the flow, its axis up, along the way it ran: metres"},
+  "samples": 2,
+  "debug": ["skin", "skin_crack", "drip"],
   "stages": [
     {"type": "value", "name": "level", "expression": "smooth(0.6, 0.85, stockNormal.z)"},
-    {"type": "value", "name": "side", "expression": "1 - smooth(0.45, 0.8, abs(stockNormal.z))"},
-    {"type": "value", "name": "slow", "expression": "noise(stock, 1.3, 4, 1)"},
     {"type": "lava_skin", "name": "skin", "at": "vec(0.75 * stock.x, stock.y, stock.z)", "size": "$cell", "missing": "$missing * (1 - 0.35 * level)", "depth": "$depth", "cracks": "$cracks"},
-    {"type": "ropes", "name": "rope", "at": "stock", "cover": "$ropy", "steep": 0.85},
-    {"type": "driblets", "name": "drip", "at": "stock", "width": 0.03, "length": 0.5, "where": "$drips * side * skin * smooth(0.35, 0.55, noise(stock, 1.9, 3, 2))"},
-    {"type": "value", "name": "bench", "expression": "layers(stock.z + 0.09 * (noise(vec(0.4 * stock.x, 0.4 * stock.y, stock.z), 2.2, 3, 3) - 0.5), 0.16, 0.95, 4)"},
-    {"type": "value", "name": "lip", "expression": "side * skin * rand(bench.x, 5) * rand(bench.x, 5) * smooth(0.4, 0.6, slow + 0.4 * (rand(bench.x, 6) - 0.5))"},
-    {"type": "value", "name": "wrinkle", "expression": "noise(vec(0.6 * stock.x, stock.y, stock.z), 45, 4, 7)"},
-    {"type": "value", "name": "grain", "expression": "noise(stock, 420, 3, 8)"},
     {"type": "value", "name": "lump", "expression": "noise(stock, 9, 4, 9)"},
+    {"type": "value", "name": "slow", "expression": "noise(stock, 1.3, 4, 1)"},
+    {"type": "value", "name": "wrinkle", "expression": "noise(vec(0.6 * stock.x, stock.y, stock.z), 45, 4, 7)"},
     {"type": "value", "name": "bare", "expression": "smooth(-0.14, 0.14, slow + 0.4 * (skin_tone - 0.5) + 0.3 * (lump - 0.5) + 0.2 * (wrinkle - 0.5) - 0.75 + 0.5 * $wear)"},
-    {"type": "value", "name": "gas", "expression": "grains(stock, 0.011, 10, 0.9)"},
-    {"type": "value", "name": "hole", "expression": "clamp01((mix(0.0062, 0.0105, 1 - skin) * noise(stock, 14, 3, 11) - gas.y + 0.0012 * (grain - 0.5)) / 0.0026)"},
     {"type": "value", "name": "craze", "expression": "noise(vec(stock.x + 0.012 * wrinkle, stock.y, stock.z + 0.012 * wrinkle), 170, 4, 12)"},
+    {"type": "value", "name": "grain", "expression": "noise(stock, 420, 3, 8)"},
+    {"type": "gas_holes", "name": "hole", "place": "stock", "skin": "skin", "grain": "grain"},
     {"type": "value", "name": "ropy", "expression": "level * skin"},
-    {"type": "value", "name": "lipHigh", "expression": "0.014 * lip * smooth(1, 0.78, bench.y) * bench.y * bench.y"},
-    {"type": "layer", "name": "skin", "albedo": "mix($colour * (0.75 + 0.5 * skin_tone), $worn * (0.75 + 0.5 * lump), bare) * (0.7 + 0.6 * craze) * (1 - 0.5 * hole)", "roughness": "mix($roughness + 0.2 * (wrinkle - 0.5), 0.8, bare)", "metalness": 0, "height": "skin_height + ropy * rope_height + lipHigh + 0.026 * (lump - 0.5) + skin * (0.0022 * wrinkle + 0.0007 * craze + 0.0004 * bare * grain - 0.0016 * hole * (2 - hole))"},
+    {"type": "ropes", "name": "rope", "at": "stock", "cover": "$ropy", "steep": 0.85},
+    {"type": "value", "name": "side", "expression": "1 - smooth(0.45, 0.8, abs(stockNormal.z))"},
+    {"type": "benches", "name": "lip", "place": "stock", "side": "side", "where": "skin", "slow": "slow"},
+    {"type": "layer", "name": "skin", "albedo": "mix($colour * (0.75 + 0.5 * skin_tone), $worn * (0.75 + 0.5 * lump), bare) * (0.7 + 0.6 * craze) * (1 - 0.5 * hole)", "roughness": "mix($roughness + 0.2 * (wrinkle - 0.5), 0.8, bare)", "metalness": 0, "height": "skin_height + ropy * rope_height + lip + 0.026 * (lump - 0.5) + skin * (0.0022 * wrinkle + 0.0007 * craze + 0.0004 * bare * grain - 0.0016 * hole * (2 - hole))"},
     {"type": "layer", "name": "behind it", "albedo": {"to": "mix($inside, $worn, 0.55 * smooth(0.45, 0.68, noise(stock, 5, 4, 13))) * (0.6 + 0.8 * lump) * (0.7 + 0.6 * grain) * (1 - 0.5 * hole) * (1 - 0.5 * skin_rim)", "mask": "1 - skin"}, "roughness": {"to": 0.94, "mask": "1 - skin"}, "height": {"to": "below + 0.009 * wrinkle + 0.003 * craze - 0.003 * hole * (2 - hole) + 0.0007 * grain", "mask": "1 - skin"}},
+    {"type": "driblets", "name": "drip", "at": "stock", "width": 0.03, "length": 0.5, "where": "$drips * side * skin * smooth(0.35, 0.55, noise(stock, 1.9, 3, 2))"},
     {"type": "layer", "name": "driblets", "albedo": {"to": "$colour * (0.8 + 0.4 * wrinkle) * (1 - 0.4 * drip_foot)", "mask": "drip"}, "roughness": {"to": "$roughness + 0.25 * bare", "mask": "drip"}, "height": "below + drip_height"},
     {"type": "layer", "name": "creases and cracks", "albedo": {"to": "below * 0.25", "mask": "max(skin_crack * (1 - drip), 0.6 * ropy * rope_crease)"}, "roughness": {"to": 0.95, "mask": "max(skin_crack * (1 - drip), 0.6 * ropy * rope_crease)"}, "height": {"to": "below - 0.004", "mask": "skin_crack * (1 - drip)"}},
     {"type": "layer", "name": "dust", "albedo": {"to": "$dust * (0.85 + 0.3 * grain)", "mask": "(1 - 0.8 * skin_crack) * clamp01($dusty * level * (0.75 * smooth(0.4, 0.62, lump) + 0.6 * ropy * rope_crease + 0.5 * (1 - skin)))"}, "roughness": {"to": 1, "mask": "clamp01($dusty * level * (0.4 + 0.6 * smooth(0.4, 0.62, lump)))"}}
-  ],
-  "debug": ["skin", "skin_crack", "drip"]
+  ]
 }

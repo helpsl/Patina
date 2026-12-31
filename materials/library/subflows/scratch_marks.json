@@ -1,0 +1,23 @@
+{
+  "name": "scratch_marks",
+  "description": "Fine scratches as they show on whatever is below: of another colour, rougher, and cut in. Where they are is `scratched`.",
+  "inputs": {
+    "amount": {"default": 1, "description": "how many", "least": 0, "most": 4},
+    "where": {"default": "0.2 + 0.9 * contact + 0.3 * smooth(0.08, 0.3, convex)", "description": "how thick they lie, 0 to 1: of maps, not of values"},
+    "deep": {"default": 1, "description": "where they are deepest, 0 to 1: any mask"},
+    "least": {"default": 0.5, "description": "how deep they are elsewhere", "least": 0, "most": 1},
+    "more": {"default": 0.5, "description": "and how much deeper there", "least": 0, "most": 1},
+    "width": {"default": 0.0005, "description": "how wide they are, metres", "least": 0.00002, "most": 0.005},
+    "colour": {"default": [0.03, 0.03, 0.03], "description": "theirs"},
+    "through": {"default": 1.4, "description": "and how much of the colour below goes into it", "least": 0, "most": 2},
+    "cover": {"default": 0.5, "description": "how much of it shows", "least": 0, "most": 1},
+    "roughness": {"default": 0.65, "description": "how rough they are", "least": 0, "most": 1},
+    "roughCover": {"default": 0.6, "description": "how much of that shows", "least": 0, "most": 1},
+    "depth": {"default": 0.00001, "description": "metres", "least": 0, "most": 0.001}
+  },
+  "stages": [
+    {"type": "scratched", "name": "cut", "amount": "$amount", "where": "where", "deep": "deep", "least": "$least", "more": "$more", "width": "$width"},
+    {"type": "layer", "name": "scratches", "albedo": {"to": "$colour + below * $through", "mask": "cut * $cover"}, "roughness": {"to": "$roughness", "mask": "cut * $roughCover"}, "height": {"to": "below - $depth", "mask": "clamp01(cut * 1.5)"}}
+  ],
+  "outputs": {"mask": "cut"}
+}

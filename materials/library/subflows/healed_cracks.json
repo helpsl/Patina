@@ -1,0 +1,16 @@
+{
+  "name": "healed_cracks",
+  "description": "Thin cracks healed with calcite.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "amount": {"default": 1, "description": "how many", "least": 0, "most": 1},
+    "colour": {"default": [0.74, 0.7, 0.61], "description": "of what fills them, a little darker"},
+    "roughness": {"default": 0.46, "description": "of the stone", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "k", "expression": "grainEdge(place + (vec(noise(place, 20, 3, 25), noise(place, 20, 3, 26), noise(place, 20, 3, 27)) - 0.5) * 0.03, 0.34, 28, 0.6)"},
+    {"type": "value", "name": "vein", "expression": "$amount * line(k, 0.00055 + 0.001 * (noise(place, 12, 2, 29) - 0.35), 1) * smooth(0.5, 0.6, noise(place, 7, 2, 30))"},
+    {"type": "layer", "name": "healed cracks", "albedo": {"to": "$colour * 1.06", "mask": "vein * 0.85"}, "roughness": {"to": "$roughness - 0.16", "mask": "vein"}}
+  ],
+  "outputs": {"vein": "vein"}
+}

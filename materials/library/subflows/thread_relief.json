@@ -1,0 +1,15 @@
+{
+  "name": "thread_relief",
+  "description": "The threads of a cloth showing through its coat, along the part's own u and v. -1 to 1.",
+  "inputs": {
+    "pitch": {"default": 0.0012, "description": "from one thread to the next, metres", "least": 0.0001, "most": 0.05},
+    "amount": {"default": 1, "description": "how much they show", "least": 0, "most": 2}
+  },
+  "stages": [
+    {"type": "value", "name": "at", "expression": "vec(uv.u, uv.v, 0)"},
+    {"type": "value", "name": "warpways", "expression": "wave(at, 1 / max($pitch, 0.0001), 0, 0)"},
+    {"type": "value", "name": "weftways", "expression": "wave(at, 0, 1 / max($pitch, 0.0001), 0)"},
+    {"type": "value", "name": "weave", "expression": "$amount * 0.5 * (warpways + weftways)"}
+  ],
+  "outputs": {"weave": "weave"}
+}

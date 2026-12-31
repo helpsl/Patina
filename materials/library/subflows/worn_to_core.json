@@ -1,0 +1,16 @@
+{
+  "name": "worn_to_core",
+  "description": "Edges worn through to the core.",
+  "inputs": {
+    "amount": {"default": 1, "description": "how much", "least": 0, "most": 2},
+    "edge": {"default": "smooth(0.08, 0.4, convex)", "description": "edges that stick out: any mask"},
+    "core": {"default": [0.7, 0.65, 0.55], "description": "the core's colour"},
+    "fibre": {"default": 0, "description": "its fibres, -0.5 to 0.5"}
+  },
+  "stages": [
+    {"type": "value", "name": "rag", "expression": "noise(position, 150, 3, 12)"},
+    {"type": "value", "name": "worn", "expression": "$amount * smooth(0.42, 0.6, edge * (0.25 + 0.9 * rag))"},
+    {"type": "layer", "name": "worn to the core", "albedo": {"to": "$core * (0.92 + 0.3 * fibre)", "mask": "worn * 0.85"}, "roughness": {"to": 0.95, "mask": "worn"}, "height": {"to": "below - 0.00008 + 0.00003 * fibre", "mask": "worn"}}
+  ],
+  "outputs": {"mask": "worn"}
+}

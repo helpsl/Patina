@@ -3,10 +3,14 @@
   "description": "Fine scratches, thickest where hands and edges are. A mask, 0 to 1.",
   "inputs": {
     "amount": {"default": 1, "description": "how many", "least": 0, "most": 4},
-    "where": {"default": "0.2 + 0.9 * contact + 0.3 * smooth(0.08, 0.3, convex)", "description": "how thick they lie, 0 to 1: of maps, not of values"}
+    "where": {"default": "0.2 + 0.9 * contact + 0.3 * smooth(0.08, 0.3, convex)", "description": "how thick they lie, 0 to 1: of maps, not of values"},
+    "deep": {"default": 1, "description": "where they are deepest, 0 to 1: any mask"},
+    "least": {"default": 0.5, "description": "how deep they are elsewhere", "least": 0, "most": 1},
+    "more": {"default": 0.5, "description": "and how much deeper there", "least": 0, "most": 1},
+    "width": {"default": 0.0005, "description": "how wide they are, metres", "least": 0.00002, "most": 0.005}
   },
   "stages": [
-    {"type": "scratches", "name": "lines", "amount": "$amount", "density": "clamp01(where)"}
+    {"type": "scratches", "name": "lines", "amount": "$amount", "density": "where", "width": "$width"}
   ],
-  "outputs": {"mask": "lines"}
+  "outputs": {"mask": "lines * ($least + $more * smooth(0, 0.5, deep))"}
 }

@@ -1,0 +1,17 @@
+{
+  "name": "weathered",
+  "description": "Where rock has been open longest and has a weathered rind, 0 to 1; and `pits`, eaten into it.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "tone": {"default": 0.5, "description": "a face's own number, 0 to 1"},
+    "amount": {"default": 0.55, "description": "how much of it has one", "least": 0, "most": 1},
+    "grit": {"default": "noise(position, 230, 3, 2)", "description": "grit, 0 to 1"},
+    "lumps": {"default": "noise(position, 34, 4, 3)", "description": "lumps, 0 to 1"}
+  },
+  "stages": [
+    {"type": "value", "name": "cloud", "expression": "noise(place, 1.7, 4, 1)"},
+    {"type": "value", "name": "old", "expression": "smooth(0.05, -0.05, cloud - 0.75 * (tone - 0.5) - 0.25 - 0.5 * $amount)"},
+    {"type": "value", "name": "pits", "expression": "smooth(0.4, 0.2, 0.55 * noise(place, 95, 3, 10) + 0.45 * grit + 0.35 * (lumps - 0.5))"}
+  ],
+  "outputs": {"old": "old", "pits": "pits"}
+}

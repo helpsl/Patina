@@ -1,9 +1,6 @@
 {
   "name": "titanium_heat",
   "description": "Titanium coloured by heat: a skin of oxide grown thicker where it was hotter, straw, then violet, then blue, in clouds. Rubbed and scratched through to the grey metal. The thicknesses are from general knowledge, not measured.",
-  "generators": [
-    {"type": "scratches", "name": "scratch", "width": 0.0005, "amount": "$scratches"}
-  ],
   "params": {
     "metal": [0.61, 0.57, 0.54],
     "roughness": 0.3,
@@ -18,23 +15,14 @@
     "edge": 0.6
   },
   "film": {"index": "$index", "least": "$thinnest", "most": "$thickest"},
-  "let": {
-    "rubbed": "clamp01(contact * $contact + $edge * smooth(0.35, 0.8, convex + 0.25 * (fbm(160, 3, 71) - 0.5)))",
-    "wave": "clamp01(0.5 + 2.1 * (fbm(1 / max($waves, 0.001), 3, 11) - 0.5))",
-    "brush": "fbm(900, 2, 12, 0.04, 1, 1) - 0.5",
-    "sc": "0.9 * scratch"
-  },
-  "layers": [
-    {"name": "metal", "albedo": "$metal", "roughness": "$roughness * (1 + 0.5 * $brushed * brush)", "metalness": 1, "film": "$amount", "filmThickness": "mix($thinnest, $thickest, wave) * (1 + 0.05 * $brushed * brush)"},
-    {"name": "rubbed", "roughness": {"to": "$roughness * 0.75", "mask": "rubbed"}, "film": {"to": 0, "mask": "max(rubbed, sc)"}}
+  "stages": [
+    {"type": "value", "name": "brush", "expression": "fbm(900, 2, 12, 0.04, 1, 1) - 0.5"},
+    {"type": "film_waves", "name": "wave", "size": "$waves", "strength": 2.1},
+    {"type": "layer", "name": "metal", "albedo": "$metal", "roughness": "$roughness * (1 + 0.5 * $brushed * brush)", "metalness": 1, "film": "$amount", "filmThickness": "mix($thinnest, $thickest, wave) * (1 + 0.05 * $brushed * brush)"},
+    {"type": "rubbed_off", "name": "rubbed", "handled": "$contact", "edge": "$edge"},
+    {"type": "scratches", "name": "scratch", "amount": "$scratches", "width": 0.0005},
+    {"type": "value", "name": "sc", "expression": "0.9 * scratch"},
+    {"type": "layer", "name": "rubbed", "roughness": {"to": "$roughness * 0.75", "mask": "rubbed"}, "film": {"to": 0, "mask": "max(rubbed, sc)"}}
   ],
-  "fineDetail": {
-    "description": "For a part baked coarse (\"detail\": true): the brushing and the scratches, which go through the oxide, tiled by the renderer.",
-    "brush": {"frequency": 2500, "octaves": 3, "stretch": 0.004},
-    "scratches": {"count": 70, "length": [0.003, 0.035], "width": [0.00006, 0.00018]},
-    "roughness": {"brush": "0.8 * $brushed"},
-    "scratch": {"amount": "clamp01(0.4 * $scratches)", "roughness": 1.2, "strength": 0.6, "film": 0.1},
-    "anisotropy": "0.7 * $brushed",
-    "bakedValues": {"brush": "0", "sc": "0"}
-  }
+  "fineDetail": {"description": "For a part baked coarse (\"detail\": true): the brushing and the scratches, which go through the oxide, tiled by the renderer.", "brush": {"frequency": 2500, "octaves": 3, "stretch": 0.004}, "scratches": {"count": 70, "length": [0.003, 0.035], "width": [0.00006, 0.00018]}, "roughness": {"brush": "0.8 * $brushed"}, "scratch": {"amount": "clamp01(0.4 * $scratches)", "roughness": 1.2, "strength": 0.6, "film": 0.1}, "anisotropy": "0.7 * $brushed", "bakedValues": {"brush": "0", "sc": "0"}}
 }

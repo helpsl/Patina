@@ -1,0 +1,19 @@
+{
+  "name": "granules",
+  "description": "Granules pressed together: one number each, 0 to 1; `glue`, between them; `void`, the gaps; `cells`, the cells in them; and `dark`, the bark.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "press": {"default": 0.42, "description": "how flat they are pressed: 1, not", "least": 0.1, "most": 1},
+    "size": {"default": 0.0042, "description": "of one, metres", "least": 0.0005, "most": 0.05}
+  },
+  "stages": [
+    {"type": "value", "name": "p", "expression": "vec(place.x, place.y, place.z / $press) + (vec(noise(place, 500, 2, 1), noise(place, 500, 2, 2), noise(place, 500, 2, 3)) - 0.5) * 0.0016"},
+    {"type": "value", "name": "g", "expression": "grains(p, $size, 4, 0.6)"},
+    {"type": "value", "name": "tone", "expression": "rand(g.z * 9973, 5)"},
+    {"type": "value", "name": "glue", "expression": "line(grainEdge(p, $size, 4, 0.6), 0.00055, 1)"},
+    {"type": "value", "name": "void", "expression": "line(grainEdge(p, $size, 4, 0.6), 0.0011, 1) * smooth(0.56, 0.68, noise(place, 330, 2, 6))"},
+    {"type": "value", "name": "cells", "expression": "noise(vec(p.x, p.y, p.z) + rand(g.z * 9973, 7), 1900, 2, 8)"},
+    {"type": "value", "name": "dark", "expression": "smooth(0.86, 0.9, tone) * smooth(0.35, 0.6, noise(p, 420, 2, 9))"}
+  ],
+  "outputs": {"tone": "tone", "glue": "glue", "void": "void", "cells": "cells", "dark": "dark"}
+}

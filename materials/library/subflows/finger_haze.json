@@ -1,0 +1,14 @@
+{
+  "name": "finger_haze",
+  "description": "The haze that fingers leave on bare metal: smudges, rougher and a little darker, where hands rest.",
+  "inputs": {
+    "hand": {"default": "contact", "description": "where hands rest: any mask"},
+    "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"},
+    "roughness": {"default": 0.3, "description": "of the metal", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "smudge", "expression": "smooth(0.5, 0.8, fbm(60, 3, 9)) * smooth(0.05, 0.5, hand) * (0.6 + 0.4 * noise)"},
+    {"type": "layer", "name": "fingers", "albedo": {"to": "below * 0.9", "mask": "smudge * 0.6"}, "roughness": {"to": "$roughness + 0.2", "mask": "smudge"}}
+  ],
+  "outputs": {"mask": "smudge"}
+}

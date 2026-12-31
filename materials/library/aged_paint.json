@@ -2,421 +2,76 @@
   "name": "aged_paint",
   "description": "Painted metal that was looked after for generations and then left. It ages as paint does: chalked paler and greyer in broad patches, a thin grey film where no cloth reached, chips along the edges, paint lifted in a few islands (rust under it on steel, white salts on aluminium), and where it stayed damp mould in small round colonies, close together at the cold corner and the seams and thinning out. No streaks, no settled dust: a sheltered place. Lots: chalk, film, flake, mould and cold say which sheet this is; ghost is a clean place where something hung, wipe an arc a sleeve kept clean, scuff what boots did.",
   "params": {
-    "paint": [
-      0.42,
-      0.4,
-      0.35
-    ],
+    "paint": [0.42, 0.4, 0.35],
     "roughness": 0.72,
     "edge": 1,
     "grime": 1,
     "contact": 1,
     "scratches": 1,
-    "primer": [
-      0.115,
-      0.098,
-      0.08
-    ],
-    "metal": [
-      0.86,
-      0.86,
-      0.85
-    ],
+    "primer": [0.115, 0.098, 0.08],
+    "metal": [0.86, 0.86, 0.85],
     "metalRoughness": 0.32,
     "polishedMetalRoughness": 0.16,
-    "soot": [
-      0.075,
-      0.064,
-      0.052
-    ],
+    "soot": [0.075, 0.064, 0.052],
     "paintThickness": 0.00015,
-    "primerThickness": 5e-05,
+    "primerThickness": 0.00005,
     "chalk": 0.6,
     "film": 0.6,
-    "filmColour": [
-      0.17,
-      0.17,
-      0.165
-    ],
+    "filmColour": [0.17, 0.17, 0.165],
     "flake": 0.5,
-    "rust": [
-      0.62,
-      0.62,
-      0.6
-    ],
+    "rust": [0.62, 0.62, 0.6],
     "spread": 0.4,
-    "mould": 0.0,
-    "mouldColour": [
-      0.055,
-      0.06,
-      0.052
-    ],
-    "cold": [
-      0.0,
-      0.0,
-      0.0
-    ],
-    "scuff": 0.0,
-    "ghostAt": [
-      0,
-      0,
-      0
-    ],
-    "ghostSize": [
-      0,
-      0,
-      0
-    ],
-    "wipeAt": [
-      0,
-      0,
-      0
-    ],
-    "wipeR": 0.0,
-    "lotAt": [
-      0,
-      0,
-      0
-    ],
-    "lint": 0.0,
-    "lintAt": [
-      0.3,
-      0.15,
-      0.0
-    ],
-    "lintColour": [
-      0.31,
-      0.305,
-      0.29
-    ]
+    "mould": 0,
+    "mouldColour": [0.055, 0.06, 0.052],
+    "cold": [0, 0, 0],
+    "scuff": 0,
+    "ghostAt": [0, 0, 0],
+    "ghostSize": [0, 0, 0],
+    "wipeAt": [0, 0, 0],
+    "wipeR": 0,
+    "lotAt": [0, 0, 0],
+    "lint": 0,
+    "lintAt": [0.3, 0.15, 0],
+    "lintColour": [0.31, 0.305, 0.29]
   },
-  "generators": [
-    {
-      "type": "scratches",
-      "name": "scratch",
-      "width": 0.0005,
-      "description": "thickest where hands rest and along the edges",
-      "amount": "$scratches",
-      "density": "0.125 + 0.9 * contact + 0.25 * smooth(0.08, 0.3, convex)"
-    },
-    {
-      "type": "blur",
-      "name": "seam",
-      "source": "smooth(0.06, 0.3, max(convex, crease))",
-      "radius": 0.014
-    }
-  ],
-  "let": {
-    "broad": "fbm(6, 3, 1)",
-    "medium": "fbm(45, 3, 2)",
-    "fine": "fbm(380, 3, 3)",
-    "grain": "fbm(1400, 2, 4)",
-    "edgeMask": "max(smooth(0.08, 0.4, convex), 0.45 * smooth(0.25, 0.5, broadConvex))",
-    "creaseAmt": "smooth(0.04, 0.3, crease)",
-    "enclosed": "smooth(0.02, 0.22, occlusion)",
-    "hand": "clamp01(contact * $contact * clamp01(2.6 * noise(position, 17, 4, 95) - 0.45))",
-    "at": "position + $lotAt",
-    "slow": "noise(at, 1.7, 3, 31)",
-    "zone": "smooth(0.50, 0.66, slow)",
-    "drift": "smooth(0.32, 0.68, noise(at, 2.6, 4, 32))",
-    "blot": "noise(at, 24, 4, 34)",
-    "gx": "abs(position.x - $ghostAt.x) - $ghostSize.x",
-    "gy": "abs(position.y - $ghostAt.y) - $ghostSize.y",
-    "ghost": "smooth(0, 0.001, $ghostSize.x) * (1 - smooth(-0.004, 0.003, max(gx, gy) + 0.004 * (blot - 0.5)))",
-    "ghostRim": "smooth(0, 0.001, $ghostSize.x) * smooth(-0.012, 0, max(gx, gy)) * (1 - smooth(0.0, 0.012, max(gx, gy) + 0.012 * (blot - 0.5)))",
-    "wr": "sqrt(pow(position.x - $wipeAt.x, 2) + pow(position.y - $wipeAt.y, 2) + 0.000001)",
-    "wa": "(position.x - $wipeAt.x) / wr",
-    "wo": "wr + 0.10 * (noise(at, 3.5, 2, 35) - 0.5) + 0.02 * (noise(at, 14, 2, 36) - 0.5)",
-    "wipe": "smooth(0, 0.001, $wipeR) * smooth(0.55, 0.85, wa + 0.3 * (noise(at, 5, 2, 39) - 0.5)) * max(1 - smooth(0.015, 0.075, abs(wo - $wipeR)), 0.6 * (1 - smooth(0.01, 0.05, abs(wo - 0.78 * $wipeR)))) * (0.45 + 0.55 * smooth(0.35, 0.6, noise(vec(wo, 0.04 * wa, 0), 300, 2, 37)))",
-    "wiped": "clamp01(max(max(0.9 * ghost, wipe), 0.75 * smooth(0.12, 0.75, hand)))",
-    "wet": "clamp01($mould * (0.95 * smooth(0.55, 1.35, 0.5 + dot(position, $cold) + 0.7 * (slow - 0.42) + 0.7 * (blot - 0.5)) + 0.75 * smooth(0.05, 0.5, seam + 0.4 * broadConvex) * smooth(0.25, 0.9, 0.5 + dot(position, $cold) + 0.7 * (slow - 0.4))))",
-    "furred": "at + 0.007 * vec(noise(at, 130, 3, 90) - 0.5, noise(at, 130, 3, 91) - 0.5, noise(at, 130, 3, 92) - 0.5)",
-    "g1": "grains(furred, 0.017, 81, 0.9)",
-    "col1": "1 - smooth(0.35, 1, g1.y / (0.017 * 0.72 * (0.12 + 0.88 * rand(g1.z * 9973, 82)) * smooth(0.3, 1, wet) + 0.00001))",
-    "g2": "grains(furred, 0.0085, 83, 0.9)",
-    "col2": "1 - smooth(0.35, 1, g2.y / (0.0085 * 0.72 * (0.12 + 0.88 * rand(g2.z * 9973, 84)) * smooth(0.12, 1, wet) + 0.00001))",
-    "g3": "grains(furred, 0.0045, 85, 0.9)",
-    "col3": "1 - smooth(0.35, 1, g3.y / (0.0045 * 0.72 * (0.12 + 0.88 * rand(g3.z * 9973, 86)) * smooth(0.0, 1, wet) + 0.00001))",
-    "fuzz": "0.55 + 0.9 * (noise(at, 900, 2, 87) - 0.5)",
-    "colony": "clamp01(max(max(col1, 0.85 * col2), 0.7 * col3) * smooth(0.04, 0.25, wet) * (0.12 + 0.95 * smooth(0.36, 0.56, noise(at, 11, 3, 88))) * fuzz * 1.35)",
-    "bloomed": "smooth(0.15, 0.85, wet) * (0.4 + 0.6 * blot)",
-    "chalked": "clamp01($chalk * (0.42 + 0.62 * drift + 0.45 * (blot - 0.5)) * (1 - 0.75 * wiped))",
-    "filmed": "clamp01($film * (0.30 + 0.28 * smooth(0.36, 0.70, noise(at, 1.6, 4, 33)) + 0.95 * smooth(0.05, 0.6, seam) * (0.45 + zone) + 0.45 * ghostRim) * (0.65 + 0.7 * blot) * (1 - wiped))",
-    "smudge": "smooth(0.55, 0.85, fbm(14, 4, 8))",
-    "grime": "$grime * clamp01((1.0 * enclosed + 0.7 * creaseAmt) * (0.55 + 1.0 * medium) + 0.12 * smudge)",
-    "handGrime": "smooth(0.05, 0.4, hand) * (1 - smooth(0.55, 0.9, hand)) * (0.5 + medium)",
-    "lift": "0.55 * noise(at, 15, 5, 38) + 0.25 * medium + 0.55 * $flake * (0.22 * zone + 0.85 * smooth(0.1, 0.6, seam) * (0.4 + zone) + 0.12 * wet) + 0.24 * smooth(0.10, 0.6, contact * $contact) - 0.05",
-    "cutCoarse": "max($edge * edgeMask * (0.45 + 1.1 * (medium - 0.5) + 0.5 + 0.25 * zone) * (0.85 + 1.4 * hand), smooth(0, 0.05, $flake) * clamp01(0.64 + 3.0 * (lift - 0.68)))",
-    "under": "clamp01($spread * smooth(0.40, 0.66, cutCoarse) * (0.35 + 0.65 * zone + 0.6 * wet))",
-    "bootA": "smooth(0.60, 0.74, noise(vec((uv.u * 0.94 + uv.v * 0.34) * 0.1, uv.u * -0.34 + uv.v * 0.94, 0), 95, 3, 71)) * smooth(0.50, 0.64, noise(at, 5.5, 2, 81))",
-    "bootB": "smooth(0.60, 0.74, noise(vec((uv.u * -0.5 + uv.v * 0.866) * 0.16, uv.u * -0.866 + uv.v * -0.5, 0), 130, 3, 72)) * smooth(0.50, 0.64, noise(at, 5.5, 2, 82))",
-    "bootC": "smooth(0.60, 0.74, noise(vec((uv.u * 0.26 + uv.v * -0.966) * 0.22, uv.u * 0.966 + uv.v * 0.26, 0), 60, 3, 73)) * smooth(0.50, 0.64, noise(at, 5.5, 2, 83))",
-    "boot": "clamp01($scuff * max(bootA, max(bootB, 0.6 * bootC)))",
-    "cut": "cutCoarse + (fine - 0.5) * 0.9 + (grain - 0.5) * 0.15",
-    "speckDensity": "$edge * (0.002 + 0.025 * zone * smooth(0.45, 0.75, broad) + 0.30 * smooth(0.05, 0.5, seam) * (0.3 + zone) + 0.40 * edgeMask) + 1.9 * hand * (0.35 + edgeMask) + 0.10 * $scuff * smooth(0.45, 0.7, noise(at, 5.5, 2, 71))",
-    "speck, bigSpeck": "specks(0.007, speckDensity, 7)",
-    "rubbed": "hand + (medium - 0.5) * 0.6 + (fine - 0.5) * 0.2",
-    "handThrough": "smooth(0.6, 0.8, rubbed)",
-    "handRim": "smooth(0.5, 0.6, rubbed) * (1 - handThrough)",
-    "chipPrimer": "max(smooth(0.62, 0.66, cut), speck, 0.6 * handRim)",
-    "chipMetal": "max(smooth(0.80, 0.84, cut), bigSpeck, handThrough)",
-    "rub": "smooth(0.15, 0.7, hand) * (0.6 + 0.4 * medium)",
-    "sc": "scratch * (0.5 + 0.5 * smooth(0.0, 0.5, hand + edgeMask))",
-    "back": "$lintAt.z - position.z",
-    "inside": "smooth(0, 0.001, $lint) * smooth(-0.0016, -0.0004, back) * smooth(0, 0.0015, $lintAt.x + 0.0005 - abs(position.x)) * smooth(0, 0.0015, $lintAt.y + 0.0005 - abs(position.y))",
-    "corner": "(1 - smooth(0.0, 0.075, $lintAt.x - abs(position.x) + 0.6 * max(0, $lintAt.y - abs(position.y)))) * smooth(0.25, 0.85, abs(position.y) / $lintAt.y)",
-    "pull": "1 - smooth(0.0, 0.34, abs(sqrt(pow(position.x, 2) + pow(position.y, 2)) / $lintAt.y - 0.62))",
-    "depthOf": "(0.0011 + 0.0042 * smooth(0.30, 0.72, noise(vec(position.x, position.y * 3, 0), 17, 3, 51)) + 0.0085 * corner) * (1 - 0.8 * pull)",
-    "strands": "noise(vec(position.x * 900, position.y * 170, position.z * 230), 1, 4, 52)",
-    "felt": "clamp01($lint * inside * (1 - smooth(0.40, 1.25, back / depthOf + 0.95 * (strands - 0.5))) * (0.72 + 0.5 * noise(position, 420, 3, 53)))"
-  },
-  "layers": [
-    {
-      "name": "paint",
-      "albedo": "$paint * (1 + 0.12 * (broad - 0.5) + 0.06 * (medium - 0.5) + 0.03 * (grain - 0.5))",
-      "roughness": "$roughness * (1 + 0.06 * (medium - 0.5))",
-      "height": "$primerThickness + $paintThickness * (1 + 0.08 * (fine - 0.5))"
-    },
-    {
-      "name": "chalked",
-      "description": "the binder gone from the top: paler, greyer, matt",
-      "albedo": {
-        "to": "mix(below, vec(1, 1, 1) * dot(below, vec(0.3, 0.6, 0.1)), 0.35) * 0.88 + 0.105",
-        "mask": "chalked"
-      },
-      "roughness": {
-        "to": 0.9,
-        "mask": "chalked * 0.8"
-      }
-    },
-    {
-      "name": "film",
-      "description": "thin grey soot and skin oil, wiped off where hands and sleeves pass",
-      "albedo": {
-        "to": "below * 0.42 + $filmColour * 0.35",
-        "mask": "filmed * 0.8"
-      },
-      "roughness": {
-        "to": 0.75,
-        "mask": "filmed * 0.7"
-      }
-    },
-    {
-      "name": "polished",
-      "description": "rubbed paint, a little lighter",
-      "albedo": {
-        "to": "below * 1.10 + 0.01",
-        "mask": "rub"
-      },
-      "roughness": {
-        "to": 0.45,
-        "mask": "rub"
-      }
-    },
-    {
-      "name": "dirt",
-      "albedo": {
-        "to": "$soot + below * 0.25",
-        "mask": "clamp01(grime * 0.8)"
-      },
-      "roughness": {
-        "to": 0.88,
-        "mask": "clamp01(grime * 0.8)"
-      }
-    },
-    {
-      "name": "grease",
-      "description": "the dark, slightly shiny ring round where hands rest",
-      "albedo": {
-        "to": "below * 0.55",
-        "mask": "clamp01(handGrime * 0.7)"
-      },
-      "roughness": {
-        "to": 0.5,
-        "mask": "clamp01(handGrime * 0.6)"
-      }
-    },
-    {
-      "name": "scratched",
-      "description": "scratched paint shows lighter",
-      "albedo": {
-        "to": "$paint * 1.25 + 0.02",
-        "mask": "sc * 0.55"
-      },
-      "roughness": {
-        "to": 0.6,
-        "mask": "sc * 0.5"
-      },
-      "height": {
-        "to": "below - $paintThickness * 0.5",
-        "mask": "clamp01(sc * 1.5)"
-      }
-    },
-    {
-      "name": "under the paint",
-      "description": "rust or salts creeping out from under a chip's edge",
-      "albedo": {
-        "to": "mix(below, $rust, 0.55)",
-        "mask": "under * 0.55"
-      }
-    },
-    {
-      "name": "boot marks",
-      "albedo": {
-        "to": "vec(0.035, 0.035, 0.037)",
-        "mask": "boot * (0.10 + 0.55 * medium)"
-      },
-      "roughness": {
-        "to": 0.55,
-        "mask": "boot * 0.6"
-      }
-    },
-    {
-      "name": "primer",
-      "description": "chipped to the undercoat",
-      "albedo": {
-        "to": "$primer",
-        "mask": "chipPrimer"
-      },
-      "roughness": {
-        "to": 0.85,
-        "mask": "chipPrimer"
-      },
-      "height": {
-        "to": "$primerThickness",
-        "mask": "chipPrimer"
-      }
-    },
-    {
-      "name": "metal",
-      "description": "and through it to bare aluminium (its colour is its reflectance), polished smooth where hands rub",
-      "albedo": {
-        "to": "$metal * (0.92 + 0.12 * (grain - 0.5))",
-        "mask": "chipMetal"
-      },
-      "roughness": {
-        "to": "mix($metalRoughness, $polishedMetalRoughness, smooth(0.2, 0.8, hand)) + 0.08 * (fine - 0.5)",
-        "mask": "chipMetal"
-      },
-      "metalness": {
-        "to": 1,
-        "mask": "chipMetal"
-      },
-      "height": {
-        "to": 0,
-        "mask": "chipMetal"
-      }
-    },
-    {
-      "name": "scratched metal",
-      "description": "deep scratches through to the metal, most where hands are",
-      "albedo": {
-        "to": "$metal * 0.9",
-        "mask": "0.29 * sc * pow(smooth(0.0, 0.5, hand + edgeMask), 2) * 0.6 * (0.3 + hand)"
-      },
-      "roughness": {
-        "to": "$metalRoughness",
-        "mask": "0.29 * sc * pow(smooth(0.0, 0.5, hand + edgeMask), 2) * 0.6 * (0.3 + hand)"
-      },
-      "metalness": {
-        "to": 1,
-        "mask": "0.29 * sc * pow(smooth(0.0, 0.5, hand + edgeMask), 2) * 0.6 * (0.3 + hand)"
-      }
-    },
-    {
-      "name": "corroded",
-      "description": "the bare places themselves, dulled",
-      "albedo": {
-        "to": "$rust * (0.55 + 0.9 * (fine - 0.2))",
-        "mask": "clamp01($spread * chipMetal * (0.2 + 0.9 * smooth(0.45, 0.6, blot)) * (1 - 0.9 * smooth(0.2, 0.5, hand)))"
-      },
-      "roughness": {
-        "to": 0.92,
-        "mask": "clamp01($spread * chipMetal)"
-      },
-      "metalness": {
-        "to": 0,
-        "mask": "clamp01($spread * chipMetal)"
-      }
-    },
-    {
-      "name": "mould stain",
-      "description": "the paint greyed round the colonies",
-      "albedo": {
-        "to": "below * 0.55",
-        "mask": "bloomed * 0.5"
-      }
-    },
-    {
-      "name": "mould",
-      "albedo": {
-        "to": "$mouldColour",
-        "mask": "colony * 0.85"
-      },
-      "roughness": {
-        "to": 0.96,
-        "mask": "colony"
-      },
-      "metalness": {
-        "to": 0,
-        "mask": "colony"
-      }
-    },
-    {
-      "name": "lint",
-      "description": "grey felt caught on a return grille",
-      "albedo": {
-        "to": "$lintColour * (0.72 + 0.55 * strands)",
-        "mask": "felt"
-      },
-      "roughness": {
-        "to": 1.0,
-        "mask": "felt"
-      },
-      "metalness": {
-        "to": 0,
-        "mask": "felt"
-      }
-    }
-  ],
-  "debug": [
-    "wet",
-    "filmed",
-    "felt"
+  "debug": ["wet", "filmed", "lint"],
+  "stages": [
+    {"type": "unevenness", "name": "uneven"},
+    {"type": "layer", "name": "paint", "albedo": "$paint * (1 + 0.12 * (uneven_broad - 0.5) + 0.06 * (uneven - 0.5) + 0.03 * (uneven_grain - 0.5))", "roughness": "$roughness * (1 + 0.06 * (uneven - 0.5))", "height": "$primerThickness + $paintThickness * (1 + 0.08 * (uneven_fine - 0.5))"},
+    {"type": "value", "name": "at", "expression": "position + $lotAt"},
+    {"type": "blotches", "name": "blot", "place": "at"},
+    {"type": "ghost", "name": "ghost", "middle": "$ghostAt", "size": "$ghostSize", "blot": "blot"},
+    {"type": "wipe", "name": "wipe", "place": "at", "middle": "$wipeAt", "radius": "$wipeR"},
+    {"type": "touched", "name": "hand", "amount": "$contact"},
+    {"type": "value", "name": "wiped", "expression": "clamp01(max(max(0.9 * ghost, wipe), 0.75 * smooth(0.12, 0.75, hand)))"},
+    {"type": "chalked", "name": "chalked", "amount": "$chalk", "drift": "blot_drift", "blot": "blot", "wiped": "wiped", "drifts": 0.62, "blots": 0.45},
+    {"type": "blur", "name": "seam", "source": "smooth(0.06, 0.3, max(convex, crease))", "radius": 0.014},
+    {"type": "grey_film", "name": "filmed", "amount": "$film", "colour": "$filmColour", "place": "at", "seam": "seam", "zone": "blot_zone", "rim": "ghost_rim", "blot": "blot", "wiped": "wiped"},
+    {"type": "hand_wear", "name": "handled", "hand": "hand", "noise": "uneven", "fine": "uneven_fine"},
+    {"type": "layer", "name": "polished", "description": "rubbed paint, a little lighter", "albedo": {"to": "below * 1.10 + 0.01", "mask": "handled"}, "roughness": {"to": 0.45, "mask": "handled"}},
+    {"type": "value", "name": "smudge", "expression": "smooth(0.55, 0.85, fbm(14, 4, 8))"},
+    {"type": "dirt", "name": "dirt", "amount": "$grime", "colour": "$soot", "through": 0.25, "cover": 0.8, "roughness": 0.88, "noise": "uneven", "even": 0.55, "also": "0.12 * smudge"},
+    {"type": "layer", "name": "grease", "description": "the dark, slightly shiny ring round where hands rest", "albedo": {"to": "below * 0.55", "mask": "clamp01(handled_ring * 0.7)"}, "roughness": {"to": 0.5, "mask": "clamp01(handled_ring * 0.6)"}},
+    {"type": "edges", "name": "edgeMask"},
+    {"type": "scratch_marks", "name": "scratched", "description": "scratched paint shows lighter", "amount": "$scratches", "where": "0.125 + 0.9 * contact + 0.25 * smooth(0.08, 0.3, convex)", "deep": "hand + edgeMask", "colour": "$paint * 1.25 + 0.02", "through": 0, "cover": 0.55, "roughness": 0.6, "roughCover": 0.5, "depth": "$paintThickness * 0.5"},
+    {"type": "value", "name": "wet", "expression": "clamp01($mould * (0.95 * smooth(0.55, 1.35, 0.5 + dot(position, $cold) + 0.7 * (blot_slow - 0.42) + 0.7 * (blot - 0.5)) + 0.75 * smooth(0.05, 0.5, seam + 0.4 * broadConvex) * smooth(0.25, 0.9, 0.5 + dot(position, $cold) + 0.7 * (blot_slow - 0.4))))"},
+    {"type": "value", "name": "lift", "expression": "0.55 * noise(at, 15, 5, 38) + 0.25 * uneven + 0.55 * $flake * (0.22 * blot_zone + 0.85 * smooth(0.1, 0.6, seam) * (0.4 + blot_zone) + 0.12 * wet) + 0.24 * smooth(0.10, 0.6, contact * $contact) - 0.05"},
+    {"type": "value", "name": "cutCoarse", "expression": "max($edge * edgeMask * (0.45 + 1.1 * (uneven - 0.5) + 0.5 + 0.25 * blot_zone) * (0.85 + 1.4 * hand), smooth(0, 0.05, $flake) * clamp01(0.64 + 3.0 * (lift - 0.68)))"},
+    {"type": "creeping_rust", "name": "under", "amount": "$spread", "colour": "$rust", "chipped": "cutCoarse", "zone": "blot_zone", "wet": "wet"},
+    {"type": "boot_marks", "name": "boot", "amount": "$scuff", "place": "at", "noise": "uneven"},
+    {"type": "value", "name": "speckDensity", "expression": "$edge * (0.002 + 0.025 * blot_zone * smooth(0.45, 0.75, uneven_broad) + 0.30 * smooth(0.05, 0.5, seam) * (0.3 + blot_zone) + 0.40 * edgeMask) + 1.9 * hand * (0.35 + edgeMask) + 0.10 * $scuff * smooth(0.45, 0.7, noise(at, 5.5, 2, 71))"},
+    {"type": "value", "name": "speck, bigSpeck", "expression": "specks(0.007, speckDensity, 7)"},
+    {"type": "chips", "name": "chips", "description": "chipped to the undercoat, and through it to bare aluminium (its colour is its reflectance), polished smooth where hands rub", "where": "cutCoarse", "primer": "$primer", "metal": "$metal", "metalRoughness": "$metalRoughness", "polishedRoughness": "$polishedMetalRoughness", "primerThickness": "$primerThickness", "hand": "hand", "scratches": "scratched", "deep": "hand + edgeMask", "fine": "uneven_fine", "grain": "uneven_grain", "primerToo": "max(speck, 0.6 * handled_rim)", "metalToo": "max(bigSpeck, handled_through)"},
+    {"type": "layer", "name": "corroded", "description": "the bare places themselves, dulled", "albedo": {"to": "$rust * (0.55 + 0.9 * (uneven_fine - 0.2))", "mask": "clamp01($spread * chips_metal * (0.2 + 0.9 * smooth(0.45, 0.6, blot)) * (1 - 0.9 * smooth(0.2, 0.5, hand)))"}, "roughness": {"to": 0.92, "mask": "clamp01($spread * chips_metal)"}, "metalness": {"to": 0, "mask": "clamp01($spread * chips_metal)"}},
+    {"type": "mould_colonies", "name": "colony", "place": "at", "wet": "wet", "blot": "blot", "colour": "$mouldColour", "everywhere": 0.12, "inPatches": 0.95, "patchFrom": 0.36, "patchTo": 0.56},
+    {"type": "lint", "name": "lint", "amount": "$lint", "frame": "$lintAt", "colour": "$lintColour"}
   ],
   "detail": {
     "description": "the chips cut finer than the texels: the primer and the metal cut at each pixel from cutCoarse plus the fine noise (fine and grain, as in cut); the specks and hand rims as baked",
-    "noise": [
-      {
-        "frequency": 380,
-        "octaves": 3,
-        "amount": 0.9
-      },
-      {
-        "frequency": 1400,
-        "octaves": 2,
-        "amount": 0.15
-      }
-    ],
+    "noise": [{"frequency": 380, "octaves": 3, "amount": 0.9}, {"frequency": 1400, "octaves": 2, "amount": 0.15}],
     "layers": [
-      {
-        "layer": "primer",
-        "field": "cutCoarse",
-        "at": 0.64,
-        "bakedMask": "max(speck, 0.6 * handRim)",
-        "albedo": "$primer",
-        "roughness": 0.85,
-        "metalness": 0
-      },
-      {
-        "layer": "metal",
-        "field": "cutCoarse",
-        "at": 0.82,
-        "bakedMask": "max(bigSpeck, handThrough)",
-        "albedo": "mix($metal * 0.92, $rust * 0.8, 0.6 * $spread)",
-        "roughness": "mix($metalRoughness, 0.85, 0.7 * $spread)",
-        "metalness": 1
-      }
+      {"layer": "chips_primer", "field": "cutCoarse", "at": 0.64, "bakedMask": "max(speck, 0.6 * handled_rim)", "albedo": "$primer", "roughness": 0.85, "metalness": 0},
+      {"layer": "chips_metal", "field": "cutCoarse", "at": 0.82, "bakedMask": "max(bigSpeck, handled_through)", "albedo": "mix($metal * 0.92, $rust * 0.8, 0.6 * $spread)", "roughness": "mix($metalRoughness, 0.85, 0.7 * $spread)", "metalness": 1}
     ]
   }
 }

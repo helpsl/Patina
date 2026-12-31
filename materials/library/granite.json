@@ -1,8 +1,6 @@
 {
   "name": "granite",
   "description": "Granite, as it froze: plagioclase and black mica first, free in the melt with their own flat faces, then big potash feldspars that took in what was near them, and last the quartz, filling what was left. Coarse grained, the same all through the block. polish 1 mirror polished, dark and deep in colour; 0.5 honed, paler, as a dull face scatters light before it goes in; 0 flamed or broken, paler still: the quartz splits off in flakes, the mica is soft and is left a little low.",
-  "stock": {"description": "the quarry block: metres"},
-  "samples": 2,
   "params": {
     "colour": [0.42, 0.385, 0.345],
     "plagioclase": [0.62, 0.6, 0.55],
@@ -15,58 +13,18 @@
     "contact": 1,
     "edge": 1
   },
-  "generators": [
-    {"type": "blur", "name": "broken", "source": "smooth(0.03, 0.12, crease)", "radius": 0.006}
-  ],
-  "let": {
-    "p": "stock + (vec(noise(stock, 330, 2, 1), noise(stock, 330, 2, 2), noise(stock, 330, 2, 3)) - 0.5) * 0.0009",
-    "swarm": "noise(stock, 38, 2, 4)",
-
-    "m": "grains(p, 0.62 * $grain, 11, 1.1, 1, 0.9, 0.38, 0.9)",
-    "micaIn": "1 - smooth(-0.00005, 0.00005, m.y - $grain * (0.13 + 0.6 * swarm))",
-    "g": "grains(p, 1.05 * $grain, 12, 0.55, 1, 0.66, 0.5, 0.95)",
-    "gl": "grainPoint(p, 1.05 * $grain, 12, 0.55, 1, 0.66, 0.5, 0.95)",
-    "plagIn": "1 - smooth(-0.00005, 0.00005, g.y - (0.66 + 0.4 * noise(stock, 60, 2, 5)) * $grain)",
-    "k": "grains(p, 2.1 * $grain, 13, 0.6, 1, 0.72, 0.58, 0.6)",
-    "kl": "grainPoint(p, 2.1 * $grain, 13, 0.6, 1, 0.72, 0.58, 0.6)",
-    "potashIn": "1 - smooth(-0.00005, 0.00005, k.y - (1.4 + 1.1 * noise(stock, 45, 2, 6)) * $grain)",
-    "q": "grains(p, 0.75 * $grain, 14, 0.5)",
-
-    "zones": "0.5 + 0.5 * sin(g.y * 9000 + 6 * g.z)",
-    "plagTone": "0.78 + 0.34 * rand(g.z * 9973, 21) + 0.07 * (zones - 0.5) + 0.3 * (noise(p, 700, 3, 22) - 0.5) - 0.18 * smooth(0.55, 0.75, noise(g.z * vec(1, 1, 1) + p, 330, 2, 29))",
-    "threads": "smooth(0.52, 0.72, noise(vec(kl.x * 0.16, kl.y, kl.z), 2600, 2, 23))",
-    "potashTone": "0.8 + 0.3 * rand(k.z * 9973, 24) + 0.22 * threads + 0.34 * (noise(p, 420, 3, 25) - 0.5)",
-    "quartzTone": "0.55 + 0.6 * rand(q.z * 9973, 26) + 1.1 * (noise(p, 300, 4, 27) - 0.5)",
-    "micaTone": "0.6 + 1.6 * rand(m.z * 9973, 28)",
-    "seam": "line(grainEdge(p, 0.75 * $grain, 14, 0.5), 0.00025, 1)",
-
-    "rock": "mix(mix(mix($quartz * quartzTone, $potash * potashTone, potashIn), $plagioclase * plagTone, plagIn), $mica * micaTone, micaIn)",
-    "hard": "mix(mix(1, 0.85, max(potashIn, plagIn)), 0.15, micaIn)",
-    "rough": "clamp01(1 - $polish + broken)",
-    "hand": "contact * $contact",
-    "flake": "mix(mix(q.z, rand(k.z * 9973, 31), potashIn), rand(g.z * 9973, 32), plagIn)",
-    "facets": "0.0011 * flake + 0.0011 * noise(p, 260, 3, 33)",
-    "bruised": "rough * (0.2 + 0.3 * smooth(0.5, 1, rough) * noise(p, 900, 2, 35))"
-  },
-  "layers": [
-    {
-      "name": "crystals",
-      "albedo": "rock * (0.72 + 0.28 * rough) * (1 - 0.25 * seam * (1 - plagIn) * (1 - potashIn))",
-      "roughness": "$roughness + 0.02 * (noise(p, 800, 2, 34) - 0.5) + (1 - hard) * 0.14",
-      "metalness": 0,
-      "height": "-0.000006 * (1 - hard)"
-    },
-    {
-      "name": "honed, flamed or broken",
-      "albedo": {"to": "vec(0.66, 0.65, 0.63)", "mask": "bruised"},
-      "roughness": {"to": "0.62 - 0.12 * micaIn", "mask": "smooth(0, 0.55, rough)"},
-      "height": {"to": "facets", "mask": "smooth(0.4, 1, rough)"}
-    },
-    {
-      "name": "hands and edges",
-      "albedo": {"to": "below * 0.94", "mask": "hand * 0.5"},
-      "roughness": {"to": "below + 0.1", "mask": "clamp01($edge * smooth(0.3, 0.9, convex) * 0.4)"}
-    }
-  ],
-  "debug": ["micaIn", "plagIn", "potashIn"]
+  "stock": {"description": "the quarry block: metres"},
+  "samples": 2,
+  "debug": ["rock_mica", "rock_plagioclase_in", "rock_potash_in"],
+  "stages": [
+    {"type": "crystals", "name": "rock", "place": "stock", "grain": "$grain", "quartz": "$quartz", "potash": "$potash", "plagioclase": "$plagioclase", "mica": "$mica"},
+    {"type": "broken_face", "name": "rough", "polish": "$polish"},
+    {"type": "value", "name": "hard", "expression": "mix(mix(1, 0.85, max(rock_potash_in, rock_plagioclase_in)), 0.15, rock_mica)"},
+    {"type": "layer", "name": "crystals", "albedo": "rock * (0.72 + 0.28 * rough) * (1 - 0.25 * rock_seam * (1 - rock_plagioclase_in) * (1 - rock_potash_in))", "roughness": "$roughness + 0.02 * (noise(rock_at, 800, 2, 34) - 0.5) + (1 - hard) * 0.14", "metalness": 0, "height": "-0.000006 * (1 - hard)"},
+    {"type": "value", "name": "bruised", "expression": "rough * (0.2 + 0.3 * smooth(0.5, 1, rough) * noise(rock_at, 900, 2, 35))"},
+    {"type": "value", "name": "facets", "expression": "0.0011 * rock_flake + 0.0011 * noise(rock_at, 260, 3, 33)"},
+    {"type": "layer", "name": "honed, flamed or broken", "albedo": {"to": "vec(0.66, 0.65, 0.63)", "mask": "bruised"}, "roughness": {"to": "0.62 - 0.12 * rock_mica", "mask": "smooth(0, 0.55, rough)"}, "height": {"to": "facets", "mask": "smooth(0.4, 1, rough)"}},
+    {"type": "value", "name": "hand", "expression": "contact * $contact"},
+    {"type": "layer", "name": "hands and edges", "albedo": {"to": "below * 0.94", "mask": "hand * 0.5"}, "roughness": {"to": "below + 0.1", "mask": "clamp01($edge * smooth(0.3, 0.9, convex) * 0.4)"}}
+  ]
 }

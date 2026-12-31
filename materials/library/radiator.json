@@ -1,30 +1,11 @@
 {
   "name": "radiator",
   "description": "A radiator panel's face: silicate white over thin aluminium skin, the heat pipes under it just showing as straight ridges, yellowed toward the middle of each panel where it ran warm, hairline crazing, chips to the grey primer and bright metal along the edges, pits from dust strikes with a dark middle and a pale spall round each, a wiped streak or two from gloves.",
-  "stock": {
-    "description": "the panel: x along the ridges, z across them, metres"
-  },
   "params": {
-    "colour": [
-      0.78,
-      0.77,
-      0.72
-    ],
-    "yellow": [
-      0.6,
-      0.53,
-      0.38
-    ],
-    "primer": [
-      0.3,
-      0.31,
-      0.3
-    ],
-    "metal": [
-      0.8,
-      0.81,
-      0.82
-    ],
+    "colour": [0.78, 0.77, 0.72],
+    "yellow": [0.6, 0.53, 0.38],
+    "primer": [0.3, 0.31, 0.3],
+    "metal": [0.8, 0.81, 0.82],
     "roughness": 0.58,
     "pitch": 0.19,
     "ridge": 0.0007,
@@ -34,78 +15,40 @@
     "leakX": 0,
     "leakZ": 0
   },
-  "let": {
-    "r": "stock.z / $pitch",
-    "dr": "abs(r - floor(r) - 0.5) * $pitch",
-    "rib": "1 - smooth(0.010, 0.018, dr)",
-    "old": "$warm * smooth(0.3, 0.75, 0.6 * fbm(1.4, 3, 4) + 0.4 * rib)",
-    "craze": "smooth(0.012, 0.0, abs(fbm(40, 3, 7) - 0.5)) * smooth(0.5, 0.7, fbm(2.7, 2, 8))",
-    "chip": "$chips * max(smooth(0.42, 0.46, 0.4 * fbm(70, 3, 9) + 0.8 * convex), smooth(0.80, 0.82, fbm(38, 3, 10)))",
-    "pit, bigPit": "specks(0.02, 0.06, 31)",
-    "halo, bigHalo": "specks(0.05, 0.03, 32)",
-    "lx": "stock.x - $leakX",
-    "lz": "stock.z - $leakZ",
-    "ld": "sqrt(lx * lx + lz * lz)",
-    "burst": "$leak * (1 - smooth(0.05, 0.75, ld * (0.6 + 0.9 * fbm(5, 3, 12))))"
-  },
-  "layers": [
-    {
-      "name": "white",
-      "albedo": "mix($colour, $yellow, 0.45 * old) * (0.95 + 0.1 * fbm(6, 2, 1))",
-      "roughness": "$roughness",
-      "metalness": 0,
-      "height": "$ridge * rib + 0.0008 * (fbm(3, 2, 2) - 0.5)"
-    },
-    {
-      "name": "crazing",
-      "albedo": {
-        "to": "below * 0.72",
-        "mask": "0.7 * craze"
-      }
-    },
-    {
-      "name": "blown off",
-      "albedo": {
-        "to": "$primer * (0.8 + 0.4 * fbm(30, 2, 13))",
-        "mask": "burst"
+  "stock": {"description": "the panel: x along the ridges, z across them, metres"},
+  "subflows": {
+    "leak": {
+      "description": "Paint blown off round a leak.",
+      "inputs": {
+        "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+        "x": {"default": 0, "description": "where it is, metres"},
+        "z": {"default": 0, "description": "and"},
+        "amount": {"default": 0, "description": "how much", "least": 0, "most": 1},
+        "primer": {"default": [0.3, 0.31, 0.3], "description": "the colour of what is under it"}
       },
-      "roughness": {
-        "to": 0.75,
-        "mask": "burst"
-      }
-    },
-    {
-      "name": "chips",
-      "albedo": {
-        "to": "$primer",
-        "mask": "chip"
-      },
-      "height": {
-        "to": "below - 0.0001",
-        "mask": "chip"
-      }
-    },
-    {
-      "name": "spall",
-      "albedo": {
-        "to": "$metal * 0.8",
-        "mask": "0.6 * bigHalo"
-      },
-      "metalness": {
-        "to": 0.9,
-        "mask": "0.6 * bigHalo"
-      },
-      "roughness": {
-        "to": 0.4,
-        "mask": "bigHalo"
-      }
-    },
-    {
-      "name": "pits",
-      "albedo": {
-        "to": "vec(0.05, 0.05, 0.05)",
-        "mask": "max(pit, bigPit)"
-      }
+      "stages": [
+        {"type": "value", "name": "lx", "expression": "place.x - $x"},
+        {"type": "value", "name": "lz", "expression": "place.z - $z"},
+        {"type": "value", "name": "ld", "expression": "sqrt(lx * lx + lz * lz)"},
+        {"type": "value", "name": "burst", "expression": "$amount * (1 - smooth(0.05, 0.75, ld * (0.6 + 0.9 * fbm(5, 3, 12))))"},
+        {"type": "layer", "name": "blown off", "albedo": {"to": "$primer * (0.8 + 0.4 * fbm(30, 2, 13))", "mask": "burst"}, "roughness": {"to": 0.75, "mask": "burst"}}
+      ],
+      "outputs": {"mask": "burst"}
     }
+  },
+  "stages": [
+    {"type": "value", "name": "r", "expression": "stock.z / $pitch"},
+    {"type": "value", "name": "dr", "expression": "abs(r - floor(r) - 0.5) * $pitch"},
+    {"type": "value", "name": "rib", "expression": "1 - smooth(0.010, 0.018, dr)"},
+    {"type": "value", "name": "old", "expression": "$warm * smooth(0.3, 0.75, 0.6 * fbm(1.4, 3, 4) + 0.4 * rib)"},
+    {"type": "layer", "name": "white", "albedo": "mix($colour, $yellow, 0.45 * old) * (0.95 + 0.1 * fbm(6, 2, 1))", "roughness": "$roughness", "metalness": 0, "height": "$ridge * rib + 0.0008 * (fbm(3, 2, 2) - 0.5)"},
+    {"type": "fine_crazing", "name": "craze", "fineness": 40, "width": 0.012, "patches": 2.7, "from": 0.5, "to": 0.7},
+    {"type": "layer", "name": "crazing", "albedo": {"to": "below * 0.72", "mask": "0.7 * craze"}},
+    {"type": "leak", "name": "burst", "place": "stock", "x": "$leakX", "z": "$leakZ", "amount": "$leak", "primer": "$primer"},
+    {"type": "value", "name": "chip", "expression": "$chips * max(smooth(0.42, 0.46, 0.4 * fbm(70, 3, 9) + 0.8 * convex), smooth(0.80, 0.82, fbm(38, 3, 10)))"},
+    {"type": "layer", "name": "chips", "albedo": {"to": "$primer", "mask": "chip"}, "height": {"to": "below - 0.0001", "mask": "chip"}},
+    {"type": "value", "name": "halo, bigHalo", "expression": "specks(0.05, 0.03, 32)"},
+    {"type": "layer", "name": "spall", "albedo": {"to": "$metal * 0.8", "mask": "0.6 * bigHalo"}, "roughness": {"to": 0.4, "mask": "bigHalo"}, "metalness": {"to": 0.9, "mask": "0.6 * bigHalo"}},
+    {"type": "impact_pits", "name": "struck", "apart": 0.02, "density": 0.06, "colour": [0.05, 0.05, 0.05]}
   ]
 }

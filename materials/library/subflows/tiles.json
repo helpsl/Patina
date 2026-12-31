@@ -1,0 +1,17 @@
+{
+  "name": "tiles",
+  "description": "Set in square tiles, each its own piece: `at`, a place in it, and `fire`, how hard it was fired, 0 to 1. Size 0: all one piece.",
+  "inputs": {
+    "size": {"default": 0, "description": "of one, metres; 0: one piece", "least": 0, "most": 5},
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"}
+  },
+  "stages": [
+    {"type": "value", "name": "many", "expression": "smooth(0, 0.001, $size)"},
+    {"type": "value", "name": "tx", "expression": "many * floor(place.x / max($size, 0.001))"},
+    {"type": "value", "name": "ty", "expression": "many * floor(place.y / max($size, 0.001))"},
+    {"type": "value", "name": "one", "expression": "tx * 57 + ty * 131"},
+    {"type": "value", "name": "p", "expression": "place + many * vec(rand(one, 1), rand(one, 2), rand(one, 3))"},
+    {"type": "value", "name": "fire", "expression": "rand(one, 4) * many + 0.5 * (1 - many)"}
+  ],
+  "outputs": {"at": "p", "fire": "fire"}
+}

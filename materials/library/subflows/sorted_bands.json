@@ -1,0 +1,17 @@
+{
+  "name": "sorted_bands",
+  "description": "Bands of dark and light, wide and thin, pinched out along them: how dark, 0 to 1; and `at`, how high in them it is, metres.",
+  "inputs": {
+    "height": {"default": "position.z", "description": "how high in the beds, metres"},
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "width": {"default": 0.021, "description": "of a wide one, metres", "least": 0.001, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "z", "expression": "height + 0.004 * (noise(vec(place.x, place.y, height * 3), 26, 3, 8) - 0.5)"},
+    {"type": "value", "name": "wide", "expression": "layers(z, $width, 0.95, 9)"},
+    {"type": "value", "name": "thin", "expression": "layers(z + 0.0012 * (noise(vec(place.x, place.y, z * 3), 70, 2, 10) - 0.5), $width * 0.17, 0.95, 11)"},
+    {"type": "value", "name": "pinch", "expression": "noise(vec(place.x * 0.4, place.y * 0.4, z), 55, 3, 12)"},
+    {"type": "value", "name": "darkness", "expression": "clamp01(0.62 * smooth(0.35, 0.6, rand(wide.x, 13)) + 0.42 * smooth(0.2, 0.8, rand(thin.x, 14)) + 0.9 * (pinch - 0.55))"}
+  ],
+  "outputs": {"darkness": "darkness", "at": "z"}
+}

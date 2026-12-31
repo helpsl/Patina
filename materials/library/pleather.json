@@ -2,62 +2,52 @@
   "name": "pleather",
   "description": "Protein leather over foam, worn for years: a fine pebbled grain with soft creases, polished where worked, its thin black skin cracked and flaked off the edges and folds down to the tan cloth under it.",
   "params": {
-    "colour": [0.030, 0.028, 0.027],
+    "colour": [0.03, 0.028, 0.027],
     "roughness": 0.38,
-    "backing": [0.24, 0.16, 0.10],
+    "backing": [0.24, 0.16, 0.1],
     "peel": 1,
     "creases": 1,
     "dust": 1,
     "contact": 1,
-    "dustColour": [0.20, 0.17, 0.13]
+    "dustColour": [0.2, 0.17, 0.13]
   },
-  "let": {
-    "broad": "fbm(14, 3, 1)",
-    "medium": "fbm(70, 3, 2)",
-    "fine": "fbm(420, 3, 3)",
-    "grain": "fbm(900, 2, 4)",
-    "fold": "$creases * smooth(0.86, 0.99, 1 - abs(2 * fbm(130, 2, 5) - 1))",
-    "edgeMask": "smooth(0.12, 0.45, convex)",
-    "hand": "contact * $contact",
-    "rub": "smooth(0.1, 0.7, hand) * (0.7 + 0.3 * medium)",
-    "thin": "0.07 + 0.5 * edgeMask + 0.25 * fold + 0.3 * hand + 0.75 * (broad - 0.5) + 0.55 * (medium - 0.5) + 0.35 * (fine - 0.5)",
-    "crack": "$peel * smooth(0.42, 0.47, thin) * smooth(0.5, 0.62, fine)",
-    "flake": "$peel * smooth(0.56, 0.59, thin)",
-    "dusty": "$dust * clamp01((smooth(0.02, 0.25, occlusion) + 0.8 * smooth(0.04, 0.3, crease)) * (0.4 + medium)) * (1 - rub)"
-  },
-  "layers": [
-    {
-      "name": "skin",
-      "albedo": "$colour * (1 + 0.35 * (broad - 0.5) + 0.25 * (grain - 0.5))",
-      "roughness": "$roughness * (1 + 0.35 * (medium - 0.5) + 0.3 * (grain - 0.5))",
-      "height": "0.00006 * grain - 0.00012 * fold"
-    },
-    {
-      "name": "worked",
-      "albedo": {"to": "below * 0.85", "mask": "rub"},
-      "roughness": {"to": 0.28, "mask": "rub * 0.7"}
-    },
-    {
-      "name": "creased",
-      "albedo": {"to": "below * 1.8 + 0.008", "mask": "fold * 0.5"},
-      "roughness": {"to": 0.65, "mask": "fold * 0.6"}
-    },
-    {
-      "name": "cracked",
-      "albedo": {"to": "$backing * 0.45", "mask": "crack * 0.8"},
-      "roughness": {"to": 0.85, "mask": "crack"}
-    },
-    {
-      "name": "flaked",
-      "albedo": {"to": "$backing * (0.7 + 0.6 * fine)", "mask": "flake"},
-      "roughness": {"to": 0.95, "mask": "flake"},
-      "height": {"to": "below - 0.00015", "mask": "flake"}
-    },
-    {
-      "name": "dust",
-      "albedo": {"to": "$dustColour", "mask": "dusty * 0.4"},
-      "roughness": {"to": 0.95, "mask": "dusty * 0.5"}
+  "debug": ["peel", "fold", "dusty"],
+  "subflows": {
+    "peeling": {
+      "description": "The skin cracked and flaked off its backing: at edges and folds, and where hands rest.",
+      "inputs": {
+        "edge": {"default": "smooth(0.08, 0.4, convex)", "description": "edges that stick out: any mask"},
+        "fold": {"default": 0.5, "description": "where it creases: any mask"},
+        "hand": {"default": "contact", "description": "where hands rest: any mask"},
+        "broad": {"default": 0.5, "description": "broad unevenness, 0 to 1"},
+        "noise": {"default": "fbm(45, 3, 2)", "description": "what breaks it up, 0 to 1"},
+        "fine": {"default": "fbm(380, 3, 3)", "description": "and more finely"},
+        "amount": {"default": 1, "description": "how far"},
+        "backing": {"default": [0.24, 0.16, 0.1], "description": "the colour of what is under it"}
+      },
+      "stages": [
+        {"type": "value", "name": "thin", "expression": "0.07 + 0.5 * edge + 0.25 * fold + 0.3 * hand + 0.75 * (broad - 0.5) + 0.55 * (noise - 0.5) + 0.35 * (fine - 0.5)"},
+        {"type": "value", "name": "crack", "expression": "$amount * smooth(0.42, 0.47, thin) * smooth(0.5, 0.62, fine)"},
+        {"type": "value", "name": "flake", "expression": "$amount * smooth(0.56, 0.59, thin)"},
+        {"type": "layer", "name": "cracked", "albedo": {"to": "$backing * 0.45", "mask": "crack * 0.8"}, "roughness": {"to": 0.85, "mask": "crack"}},
+        {"type": "layer", "name": "flaked", "albedo": {"to": "$backing * (0.7 + 0.6 * fine)", "mask": "flake"}, "roughness": {"to": 0.95, "mask": "flake"}, "height": {"to": "below - 0.00015", "mask": "flake"}}
+      ],
+      "outputs": {"flaked": "flake"}
     }
-  ],
-  "debug": ["flake", "fold", "dusty"]
+  },
+  "stages": [
+    {"type": "value", "name": "broad", "expression": "fbm(14, 3, 1)"},
+    {"type": "value", "name": "grain", "expression": "fbm(900, 2, 4)"},
+    {"type": "value", "name": "medium", "expression": "fbm(70, 3, 2)"},
+    {"type": "value", "name": "fold", "expression": "$creases * smooth(0.86, 0.99, 1 - abs(2 * fbm(130, 2, 5) - 1))"},
+    {"type": "layer", "name": "skin", "albedo": "$colour * (1 + 0.35 * (broad - 0.5) + 0.25 * (grain - 0.5))", "roughness": "$roughness * (1 + 0.35 * (medium - 0.5) + 0.3 * (grain - 0.5))", "height": "0.00006 * grain - 0.00012 * fold"},
+    {"type": "value", "name": "hand", "expression": "contact * $contact"},
+    {"type": "value", "name": "rub", "expression": "smooth(0.1, 0.7, hand) * (0.7 + 0.3 * medium)"},
+    {"type": "layer", "name": "worked", "albedo": {"to": "below * 0.85", "mask": "rub"}, "roughness": {"to": 0.28, "mask": "rub * 0.7"}},
+    {"type": "layer", "name": "creased", "albedo": {"to": "below * 1.8 + 0.008", "mask": "fold * 0.5"}, "roughness": {"to": 0.65, "mask": "fold * 0.6"}},
+    {"type": "edges", "name": "edgeMask", "from": 0.12, "to": 0.45, "broad": 0},
+    {"type": "value", "name": "fine", "expression": "fbm(420, 3, 3)"},
+    {"type": "peeling", "name": "peel", "edge": "edgeMask", "fold": "fold", "hand": "hand", "broad": "broad", "noise": "medium", "fine": "fine", "amount": "$peel", "backing": "$backing"},
+    {"type": "shut_in_dust", "name": "dusty", "amount": "$dust", "colour": "$dustColour", "noise": "medium", "worked": "rub", "cover": 0.4}
+  ]
 }

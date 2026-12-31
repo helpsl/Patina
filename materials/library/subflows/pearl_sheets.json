@@ -1,0 +1,18 @@
+{
+  "name": "pearl_sheets",
+  "description": "Sheets of mother of pearl, one behind another: `line`, where one ends; `join`, the tiles in it; `sheet`, as `layers` gives it; `turn`, how its colour turns, 0 to 1; and `steep`, where they are cut across.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "sheet": {"default": 0.0008, "description": "how thick one is, metres", "least": 0.0001, "most": 0.02},
+    "facing": {"default": "normal", "description": "which way it is cut there: `stockNormal` in a stone"}
+  },
+  "stages": [
+    {"type": "value", "name": "lift", "expression": "0.0016 * (noise(place, 34, 3, 1) - 0.5) + 0.0005 * (noise(place, 150, 2, 2) - 0.5)"},
+    {"type": "value", "name": "s", "expression": "layers(place.z + lift, $sheet, 0.5, 3)"},
+    {"type": "value", "name": "line", "expression": "1 - smooth(0.04, 0.22, s.y)"},
+    {"type": "value", "name": "steep", "expression": "1 - smooth(0.85, 1, abs(facing.z))"},
+    {"type": "value", "name": "join", "expression": "line(grainEdge(vec(place.x, place.y, s.x * 0.05), 0.0011, 4, 0.4), 0.00019, 1)"},
+    {"type": "value", "name": "turn", "expression": "noise(vec(place.x * 0.4, place.y * 0.4, place.z + lift), 130, 2, 5)"}
+  ],
+  "outputs": {"line": "line", "sheet": "s", "steep": "steep", "join": "join", "turn": "turn"}
+}

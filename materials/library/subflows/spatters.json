@@ -1,0 +1,14 @@
+{
+  "name": "spatters",
+  "description": "Specks and splashes of grime.",
+  "inputs": {
+    "amount": {"default": 1, "description": "how much", "least": 0, "most": 2},
+    "where": {"default": 0.5, "description": "where it gathers: any mask"}
+  },
+  "stages": [
+    {"type": "value", "name": "speck, bigSpeck", "expression": "specks(0.003, $amount * (0.08 + 0.4 * where), 21)"},
+    {"type": "value", "name": "splash", "expression": "smooth(0.68, 0.7, fbm(190, 3, 22)) * smooth(0.45, 0.7, fbm(10, 2, 23))"},
+    {"type": "value", "name": "dirt", "expression": "$amount * clamp01(max(speck, bigSpeck) + splash)"}
+  ],
+  "outputs": {"dirt": "dirt"}
+}

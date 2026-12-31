@@ -1,0 +1,10 @@
+{
+  "name": "touched",
+  "description": "Where hands have rested for years: on what they reach, but more here and less there. A mask, 0 to 1.",
+  "inputs": {
+    "amount": {"default": 1, "description": "how much it is handled", "least": 0, "most": 2},
+    "spared": {"default": 0.45, "description": "how much of it is left alone", "least": 0, "most": 1}
+  },
+  "stages": [],
+  "outputs": {"mask": "clamp01(contact * $amount * clamp01(2.6 * noise(position, 17, 4, 95) - $spared))"}
+}

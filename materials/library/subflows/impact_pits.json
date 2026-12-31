@@ -1,0 +1,15 @@
+{
+  "name": "impact_pits",
+  "description": "Small dark pits, each with one larger now and then, where grains have struck it.",
+  "inputs": {
+    "apart": {"default": 0.012, "description": "from one to the next, metres, at the nearest", "least": 0.0005, "most": 0.5},
+    "density": {"default": 0.06, "description": "how many of those places have one", "least": 0, "most": 1},
+    "colour": {"default": [0.05, 0.05, 0.05], "description": "their colour"},
+    "seed": {"default": 31, "description": "another number, others"}
+  },
+  "stages": [
+    {"type": "value", "name": "pit, bigPit", "expression": "specks($apart, $density, $seed)"},
+    {"type": "layer", "name": "pits", "albedo": {"to": "$colour", "mask": "max(pit, bigPit)"}}
+  ],
+  "outputs": {"mask": "max(pit, bigPit)"}
+}

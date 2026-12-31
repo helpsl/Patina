@@ -1,0 +1,37 @@
+{
+  "name": "wood_grain",
+  "description": "Wood as it is cut from a log, whichever way: its colour, from the rings, streaks, fibres and vessels. `fibre`; `late`, the dark end of a ring; `ray`; `vessel`; and `at`, a place in the log, its axis z.",
+  "inputs": {
+    "figure": {"default": 1, "description": "how wavy it is", "least": 0, "most": 4},
+    "place": {"default": "position", "description": "where in the log, its axis z: `stock`"},
+    "ring": {"default": 0.0032, "description": "from one year to the next, metres", "least": 0.0002, "most": 0.05},
+    "lateness": {"default": 1, "description": "how dark a ring ends", "least": 0, "most": 2},
+    "streaks": {"default": 1, "description": "how streaky", "least": 0, "most": 2},
+    "end": {"default": 0, "description": "how much of the end grain shows, 0 to 1"},
+    "rays": {"default": 0, "description": "the flecks that oak has", "least": 0, "most": 2},
+    "pores": {"default": 1, "description": "how many vessels", "least": 0, "most": 1},
+    "heart": {"default": 0.3, "description": "how thick the heartwood is, metres: beyond it, sapwood", "least": 0, "most": 5},
+    "light": {"default": [0.225, 0.122, 0.063], "description": "its colours"},
+    "dark": {"default": [0.05, 0.023, 0.012], "description": "the darkest"},
+    "sap": {"default": [0.42, 0.29, 0.17], "description": "the sapwood's"}
+  },
+  "stages": [
+    {"type": "value", "name": "sway", "expression": "$figure * 0.02 * (vec(noise(vec(place.x * 0.25, place.y * 0.25, place.z), 3.2, 2, 5), noise(vec(place.x * 0.25, place.y * 0.25, place.z), 3.2, 2, 6), 0.5) - 0.5)"},
+    {"type": "value", "name": "p", "expression": "place + sway"},
+    {"type": "value", "name": "turn", "expression": "atan2(p.y, p.x)"},
+    {"type": "value", "name": "r0", "expression": "sqrt(p.x * p.x + p.y * p.y) + 0.012 * p.z"},
+    {"type": "value", "name": "r", "expression": "r0 + $figure * (0.007 * (noise(vec(p.x, p.y, p.z * 0.35), 17, 2, 7) - 0.5) + 0.0012 * (noise(vec(p.x, p.y, p.z * 0.25), 75, 2, 8) - 0.5))"},
+    {"type": "value", "name": "year", "expression": "layers(r, $ring, 0.65, 9)"},
+    {"type": "value", "name": "lateness", "expression": "$lateness * smooth(0.3, 0.94, year.y) * (1 - smooth(0.965, 1, year.y)) * (0.55 + 0.45 * rand(year.x, 10))"},
+    {"type": "value", "name": "yearTone", "expression": "rand(year.x, 11)"},
+    {"type": "value", "name": "streak", "expression": "$streaks * (1 - 0.45 * end) * smooth(0.46, 0.8, noise(vec(turn * 0.05, r, p.z * 0.02), 95, 2, 12)) * smooth(0.3, 0.7, noise(vec(p.x, p.y, p.z * 0.15), 14, 2, 13))"},
+    {"type": "value", "name": "fibre", "expression": "noise(vec(p.x, p.y, p.z * 0.016), 1700, 2, 14)"},
+    {"type": "value", "name": "ray", "expression": "$rays * smooth(0.56, 0.66, noise(vec(turn * 0.12, r * 0.14, p.z * 0.4), 2600, 1, 15)) * (1 - end)"},
+    {"type": "value", "name": "v", "expression": "grains(vec(p.x, p.y, p.z * 0.03), 0.0004, 16, 0.6)"},
+    {"type": "value", "name": "vessel", "expression": "$pores * (1 - smooth(0.00005, 0.00009, v.y - 0.00008 * (1 - 0.6 * year.y)))"},
+    {"type": "value", "name": "sapwood", "expression": "smooth($heart, $heart + 0.0015, r)"},
+    {"type": "value", "name": "tone", "expression": "clamp01(0.3 + 0.34 * (yearTone - 0.5) + 0.5 * lateness + 0.55 * streak + 0.42 * (fibre - 0.5) + 0.34 * (noise(vec(p.x, p.y, p.z * 0.2), 55, 2, 17) - 0.5))"},
+    {"type": "value", "name": "wood", "expression": "mix(mix($light, $dark, tone), $sap * (1.12 - 0.35 * tone), sapwood)"}
+  ],
+  "outputs": {"wood": "wood", "fibre": "fibre", "late": "lateness", "ray": "ray", "vessel": "vessel", "at": "p", "streak": "streak"}
+}

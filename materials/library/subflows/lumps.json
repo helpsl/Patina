@@ -1,0 +1,19 @@
+{
+  "name": "lumps",
+  "description": "Lumps grown against each other in the mud, large and small: how far each place is from the next large one, metres, and `smallEdge` from the next small one; `cloudy`, their milkiness, 0 to 1.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "flat": {"default": 2.1, "description": "how flat they are", "least": 0.2, "most": 10},
+    "size": {"default": 0.075, "description": "of a large one, metres", "least": 0.002, "most": 2}
+  },
+  "stages": [
+    {"type": "value", "name": "w", "expression": "place + (vec(noise(place, 7, 3, 1), noise(place, 7, 3, 2), noise(place, 7, 3, 3)) - 0.5) * vec(0.13, 0.13, 0.06) + (vec(noise(place, 60, 3, 4), noise(place, 60, 3, 5), noise(place, 60, 3, 6)) - 0.5) * vec(0.024, 0.024, 0.009)"},
+    {"type": "value", "name": "p", "expression": "vec(w.x, w.y, w.z * $flat)"},
+    {"type": "value", "name": "big", "expression": "grains(p, $size, 7, 0.9)"},
+    {"type": "value", "name": "small", "expression": "grains(p, $size * 0.3, 8, 0.9)"},
+    {"type": "value", "name": "bigEdge", "expression": "grainEdge(p, $size, 7, 0.9)"},
+    {"type": "value", "name": "smallEdge", "expression": "grainEdge(p, $size * 0.3, 8, 0.9)"},
+    {"type": "value", "name": "cloudy", "expression": "clamp01(0.5 + 1.5 * (noise(p, 26, 4, 13) - 0.5) + 0.5 * (rand(big.z * 9973, 14) - 0.5) + 0.35 * (rand(small.z * 9973, 15) - 0.5))"}
+  ],
+  "outputs": {"bigEdge": "bigEdge", "smallEdge": "smallEdge", "cloudy": "cloudy"}
+}

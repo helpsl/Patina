@@ -1,0 +1,35 @@
+{
+  "name": "crystals",
+  "description": "The crystals of a coarse rock, as granite has them: quartz between feldspars of two kinds, each in its own shape, with flakes of mica in swarms. Their colour; and `mica`, `plagioclase` and `potash`, where each is, `seam`, the joints, `flake`, one number a crystal, and `at`, where they are read.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "grain": {"default": 0.006, "description": "of a crystal, metres", "least": 0.0003, "most": 0.1},
+    "quartz": {"default": [0.31, 0.3, 0.285], "description": "their colours"},
+    "potash": {"default": [0.55, 0.45, 0.375], "description": "the pink one's"},
+    "plagioclase": {"default": [0.62, 0.6, 0.55], "description": "the pale feldspar's"},
+    "mica": {"default": [0.018, 0.017, 0.017], "description": "the dark flakes'"}
+  },
+  "stages": [
+    {"type": "value", "name": "p", "expression": "place + (vec(noise(place, 330, 2, 1), noise(place, 330, 2, 2), noise(place, 330, 2, 3)) - 0.5) * 0.0009"},
+    {"type": "value", "name": "swarm", "expression": "noise(place, 38, 2, 4)"},
+    {"type": "value", "name": "m", "expression": "grains(p, 0.62 * $grain, 11, 1.1, 1, 0.9, 0.38, 0.9)"},
+    {"type": "value", "name": "micaIn", "expression": "1 - smooth(-0.00005, 0.00005, m.y - $grain * (0.13 + 0.6 * swarm))"},
+    {"type": "value", "name": "g", "expression": "grains(p, 1.05 * $grain, 12, 0.55, 1, 0.66, 0.5, 0.95)"},
+    {"type": "value", "name": "gl", "expression": "grainPoint(p, 1.05 * $grain, 12, 0.55, 1, 0.66, 0.5, 0.95)"},
+    {"type": "value", "name": "plagIn", "expression": "1 - smooth(-0.00005, 0.00005, g.y - (0.66 + 0.4 * noise(place, 60, 2, 5)) * $grain)"},
+    {"type": "value", "name": "k", "expression": "grains(p, 2.1 * $grain, 13, 0.6, 1, 0.72, 0.58, 0.6)"},
+    {"type": "value", "name": "kl", "expression": "grainPoint(p, 2.1 * $grain, 13, 0.6, 1, 0.72, 0.58, 0.6)"},
+    {"type": "value", "name": "potashIn", "expression": "1 - smooth(-0.00005, 0.00005, k.y - (1.4 + 1.1 * noise(place, 45, 2, 6)) * $grain)"},
+    {"type": "value", "name": "q", "expression": "grains(p, 0.75 * $grain, 14, 0.5)"},
+    {"type": "value", "name": "zones", "expression": "0.5 + 0.5 * sin(g.y * 9000 + 6 * g.z)"},
+    {"type": "value", "name": "plagTone", "expression": "0.78 + 0.34 * rand(g.z * 9973, 21) + 0.07 * (zones - 0.5) + 0.3 * (noise(p, 700, 3, 22) - 0.5) - 0.18 * smooth(0.55, 0.75, noise(g.z * vec(1, 1, 1) + p, 330, 2, 29))"},
+    {"type": "value", "name": "threads", "expression": "smooth(0.52, 0.72, noise(vec(kl.x * 0.16, kl.y, kl.z), 2600, 2, 23))"},
+    {"type": "value", "name": "potashTone", "expression": "0.8 + 0.3 * rand(k.z * 9973, 24) + 0.22 * threads + 0.34 * (noise(p, 420, 3, 25) - 0.5)"},
+    {"type": "value", "name": "quartzTone", "expression": "0.55 + 0.6 * rand(q.z * 9973, 26) + 1.1 * (noise(p, 300, 4, 27) - 0.5)"},
+    {"type": "value", "name": "micaTone", "expression": "0.6 + 1.6 * rand(m.z * 9973, 28)"},
+    {"type": "value", "name": "seam", "expression": "line(grainEdge(p, 0.75 * $grain, 14, 0.5), 0.00025, 1)"},
+    {"type": "value", "name": "rock", "expression": "mix(mix(mix($quartz * quartzTone, $potash * potashTone, potashIn), $plagioclase * plagTone, plagIn), $mica * micaTone, micaIn)"},
+    {"type": "value", "name": "flake", "expression": "mix(mix(q.z, rand(k.z * 9973, 31), potashIn), rand(g.z * 9973, 32), plagIn)"}
+  ],
+  "outputs": {"rock": "rock", "mica": "micaIn", "plagioclase_in": "plagIn", "potash_in": "potashIn", "seam": "seam", "flake": "flake", "at": "p"}
+}

@@ -1,0 +1,14 @@
+{
+  "name": "garnets",
+  "description": "Garnets, in the dark bands.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "dark": {"default": 1, "description": "how dark the band is, 0 to 1"},
+    "colour": {"default": [0.2, 0.035, 0.03], "description": "their colour"}
+  },
+  "stages": [
+    {"type": "value", "name": "a", "expression": "grains(place, 0.013, 19, 1)"},
+    {"type": "value", "name": "red", "expression": "(1 - smooth(-0.0001, 0.0001, a.y - 0.0022 * rand(a.z * 9973, 20))) * smooth(0.5, 0.6, dark) * smooth(0.55, 0.57, rand(a.z * 9973, 21))"},
+    {"type": "layer", "name": "garnets", "albedo": {"to": "$colour * (0.7 + 0.6 * rand(a.z * 9973, 31))", "mask": "red"}}
+  ]
+}

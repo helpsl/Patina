@@ -1,0 +1,16 @@
+{
+  "name": "clasts",
+  "description": "A rock of pieces in pieces, as an impact welds them: `piece`, one number each; `seam`, between the large; the `cell` of a small one, and where they are, `small`.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"}
+  },
+  "stages": [
+    {"type": "value", "name": "warp", "expression": "(vec(noise(place, 9, 3, 1), noise(place, 9, 3, 2), noise(place, 9, 3, 3)) - 0.5) * 0.09"},
+    {"type": "value", "name": "k", "expression": "grains(place + warp, 0.13, 4, 1.4, 1, 0.75, 0.6, 0.8)"},
+    {"type": "value", "name": "piece", "expression": "rand(k.z * 9973, 5)"},
+    {"type": "value", "name": "seam", "expression": "1 - smooth(0.0006, 0.0026, grainEdge(place + warp, 0.13, 4, 1.4, 1, 0.75, 0.6, 0.8))"},
+    {"type": "value", "name": "k2", "expression": "grains(place + 0.35 * warp, 0.031, 6, 1.6, 1, 0.7, 0.55, 0.9)"},
+    {"type": "value", "name": "small", "expression": "1 - smooth(0.007, 0.0085, k2.y)"}
+  ],
+  "outputs": {"piece": "piece", "seam": "seam", "cell": "k2", "small": "small"}
+}

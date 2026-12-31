@@ -1,0 +1,13 @@
+{
+  "name": "edges",
+  "description": "Edges that stick out: a mask, 0 to 1, of the sharp ones and, less, of the gentle ones.",
+  "inputs": {
+    "from": {"default": 0.08, "description": "how sharp an edge begins to count", "least": 0, "most": 1},
+    "to": {"default": 0.4, "description": "and counts whole", "least": 0, "most": 1},
+    "broad": {"default": 0.45, "description": "how much the gentle ones count", "least": 0, "most": 1},
+    "broadFrom": {"default": 0.25, "description": "how sharp a gentle one begins to count", "least": 0, "most": 1},
+    "broadTo": {"default": 0.5, "description": "and counts whole", "least": 0, "most": 1}
+  },
+  "stages": [],
+  "outputs": {"mask": "max(smooth($from, $to, convex), $broad * smooth($broadFrom, $broadTo, broadConvex))"}
+}

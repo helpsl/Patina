@@ -1,0 +1,16 @@
+{
+  "name": "pin_holes",
+  "description": "Pin holes in the two faces, crowded in places; `busy`: where.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "amount": {"default": 1, "description": "how deep", "least": 0, "most": 1},
+    "facing": {"default": "normal", "description": "which way it is cut there: `stockNormal` in a stone"}
+  },
+  "stages": [
+    {"type": "value", "name": "face", "expression": "vec(place.x, place.y, 0)"},
+    {"type": "value", "name": "busy", "expression": "smooth(0.4, 0.75, noise(face, 9, 3, 10))"},
+    {"type": "value", "name": "h", "expression": "grains(face, 0.009, 11, 0.3)"},
+    {"type": "value", "name": "hole", "expression": "$amount * smooth(0.6, 0.8, abs(facing.z)) * (1 - smooth(0.00045, 0.0008, h.y)) * smooth(0.5, 0.55, 0.55 * rand(h.z * 9973, 12) + 0.6 * busy)"}
+  ],
+  "outputs": {"hole": "hole", "busy": "busy"}
+}

@@ -1,0 +1,12 @@
+{
+  "name": "broken_face",
+  "description": "Where stone isn't polished: along its inner edges, where it was broken, and everywhere if it is honed or flamed instead. A mask, 0 to 1.",
+  "inputs": {
+    "polish": {"default": 1, "description": "0: rough all over", "least": 0, "most": 1},
+    "radius": {"default": 0.006, "description": "how far from a break, metres", "least": 0.0002, "most": 0.1}
+  },
+  "stages": [
+    {"type": "blur", "name": "broken", "source": "smooth(0.03, 0.12, crease)", "radius": "$radius"}
+  ],
+  "outputs": {"mask": "clamp01(1 - $polish + broken)"}
+}

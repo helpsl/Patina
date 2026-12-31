@@ -1,0 +1,26 @@
+{
+  "name": "sand_cast",
+  "description": "The skin that a mould leaves: of sand, or of a die, with holes and the ridge of its parting. Its height, metres; `print`, the sand's grains, `swell`, its lumps, `flow`, a die's streaks; `hole`; `ridge`; and `sandy`.",
+  "inputs": {
+    "place": {"default": "position", "description": "where the pattern is read: `stock` in a stone"},
+    "sand": {"default": 0.0008, "description": "a grain of the mould's, metres", "least": 0.0001, "most": 0.01},
+    "pores": {"default": 1, "description": "how deep its holes are", "least": 0, "most": 1},
+    "parting": {"default": 0, "description": "how high the ridge where z is 0", "least": 0, "most": 2},
+    "facing": {"default": "normal", "description": "which way it is cut there: `stockNormal` in a stone"},
+    "rough": {"default": 1, "description": "how rough", "least": 0, "most": 2},
+    "die": {"default": 0, "description": "cast in a die: 0 or 1", "least": 0, "most": 1}
+  },
+  "stages": [
+    {"type": "value", "name": "g", "expression": "grains(place, $sand, 2, 0.9)"},
+    {"type": "value", "name": "print", "expression": "0.65 * (1 - smooth(0.1 * $sand, 0.75 * $sand, g.y)) + 0.35 * noise(place, 1500, 2, 14)"},
+    {"type": "value", "name": "swell", "expression": "noise(place, 130, 3, 3)"},
+    {"type": "value", "name": "scab", "expression": "smooth(0.66, 0.72, noise(place, 48, 2, 4)) * smooth(0.4, 0.6, noise(place, 380, 2, 5))"},
+    {"type": "value", "name": "h", "expression": "grains(place, 0.011, 6, 1.1)"},
+    {"type": "value", "name": "sandHole", "expression": "$pores * (1 - smooth(0.0004, 0.0009, h.y))"},
+    {"type": "value", "name": "ridge", "expression": "$parting * (1 - smooth(0.0006, 0.0016, abs(place.z + 0.0006 * (noise(place, 60, 2, 7) - 0.5)))) * (1 - smooth(0.8, 0.95, abs(facing.z)))"},
+    {"type": "value", "name": "flow", "expression": "noise(vec(place.x * 0.2, place.y, place.z) + 0.01 * (noise(place, 40, 2, 17) - 0.5), 210, 3, 16)"},
+    {"type": "value", "name": "sandy", "expression": "$rough * (1 - $die)"},
+    {"type": "value", "name": "skin", "expression": "sandy * (0.00034 * (print - 0.5) + 0.0007 * (swell - 0.5) + 0.0003 * scab) + $die * 0.00012 * (flow - 0.5) - 0.0006 * sandHole * (1 - $die) + (0.00035 - 0.0002 * $die) * ridge"}
+  ],
+  "outputs": {"skin": "skin", "print": "print", "swell": "swell", "flow": "flow", "hole": "sandHole", "ridge": "ridge", "sandy": "sandy"}
+}
