@@ -13,6 +13,8 @@ project(Patina VERSION 0.1.0 LANGUAGES CXX)
 # Embeddable: a parent project pulls it in with FetchContent; the CLI and
 # tests build only when this is the top-level project.
 
+set(PATINA_VERSION ${PROJECT_VERSION} CACHE STRING "The JavaScript package's version")
+
 set(ownPrograms ${PROJECT_IS_TOP_LEVEL})
 if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
   set(ownPrograms OFF)
@@ -253,6 +255,16 @@ if(PATINA_BUILD_TOOLS)
   target_link_libraries(patina_bake PRIVATE Patina)
   add_executable(patina_detail_noise tools/patina_detail_noise.cpp)
   target_link_libraries(patina_detail_noise PRIVATE Patina)
+endif()
+
+# What a release's zip holds: the library, its headers, the command-line baker.
+if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+  install(TARGETS Patina ARCHIVE DESTINATION lib)
+  install(DIRECTORY include/patina DESTINATION include)
+  install(FILES LICENSE README.md DESTINATION share/doc/patina)
+  if(PATINA_BUILD_TOOLS)
+    install(TARGETS patina_bake RUNTIME DESTINATION bin)
+  endif()
 endif()
 
 if(PATINA_BUILD_TESTS)

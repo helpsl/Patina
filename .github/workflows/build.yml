@@ -1,0 +1,167 @@
+# Builds and tests the library on every platform, WebAssembly included. Publishing a GitHub release (tag v1.2.3) attaches
+# the JavaScript package and a zip of the library for each platform to it. Nothing built is committed.
+# The bakes in Vulkan and WebGL2 are compared with the processor's where there is a graphics card, which these machines lack.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# (actions/checkout from v6.0.3 on: those before cannot read a repository with SHA-256 ids)
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PROCESSOR_TESTS: ^patina_(tests|stages_tests|library_tests|subflow_tests)$
+
+jobs:
+  web:
+    name: WebAssembly package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build
+        run: |
+          version=$([ "$GITHUB_EVENT_NAME" = release ] && echo "-DPATINA_VERSION=${GITHUB_REF_NAME#v}" || true)
+          cmake -S . -B .build/wasm -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/wasi-sdk.cmake -DCMAKE_BUILD_TYPE=Release $version
+          cmake --build .build/wasm
+      - name: Test
+        run: ctest --test-dir .build/wasm --output-on-failure --no-tests=error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: .build/wasm/package
+
+  native:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x64
+            platform: linux-x64
+            os: ubuntu-latest
+            apt: ninja-build glslc libvulkan-dev
+            configure: -G Ninja -DPATINA_VULKAN=ON
+          - name: Linux arm64
+            platform: linux-arm64
+            os: ubuntu-24.04-arm
+            apt: ninja-build glslc libvulkan-dev
+            configure: -G Ninja -DPATINA_VULKAN=ON
+          - name: Windows x64
+            platform: windows-x64
+            os: windows-latest
+            vcpkg: shaderc:x64-windows-release vulkan-headers:x64-windows-release
+            configure: >-
+              -DPATINA_VULKAN=ON
+              -DPATINA_GLSLC=C:/vcpkg/installed/x64-windows-release/tools/shaderc/glslc.exe
+              -DPATINA_VULKAN_INCLUDE=C:/vcpkg/installed/x64-windows-release/include
+          # (its bakes are the processor's: there is no Vulkan of its own)
+          - name: macOS arm64
+            platform: macos-arm64
+            os: macos-latest
+            configure: -DPATINA_VULKAN=OFF
+          # A second compiler, and memory errors and undefined behaviour looked for; not released.
+          - name: Linux x64, clang with sanitisers
+            os: ubuntu-latest
+            apt: ninja-build glslc libvulkan-dev clang
+            configure: >-
+              -G Ninja -DPATINA_VULKAN=ON -DCMAKE_CXX_COMPILER=clang++
+              "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=undefined -g1"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - if: matrix.apt
+        run: sudo apt-get update && sudo apt-get install -y ${{ matrix.apt }}
+      - if: matrix.vcpkg
+        run: C:/vcpkg/vcpkg.exe install ${{ matrix.vcpkg }}
+      - name: Build
+        run: cmake -S . -B .build/native -DCMAKE_BUILD_TYPE=Release ${{ matrix.configure }} && cmake --build .build/native --config Release --parallel 4
+      - name: Test
+        run: ctest --test-dir .build/native -C Release -R "$PROCESSOR_TESTS" -j 2 --output-on-failure --no-tests=error
+      - if: matrix.platform
+        run: cmake --install .build/native --config Release --prefix dist
+      - if: matrix.platform
+        uses: actions/upload-artifact@v4
+        with:
+          name: patina-${{ matrix.platform }}
+          path: dist
+
+  android:
+    name: Android (${{ matrix.abi }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          cmake -S . -B .build/android -DCMAKE_BUILD_TYPE=Release -DPATINA_BUILD_TESTS=OFF -DPATINA_BUILD_TOOLS=OFF \
+            -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-29
+          cmake --build .build/android --parallel 4
+          cmake --install .build/android --prefix dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: patina-android-${{ matrix.abi }}
+          path: dist
+
+  release:
+    name: Release
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
+    needs: [web, native, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+      - name: Pack
+        run: |
+          mkdir release
+          (cd built/package && npm pack --pack-destination ../../release)
+          for dir in built/patina-*; do
+            (cd "$dir" && zip -qr "../../release/$(basename "$dir")-${TAG#v}.zip" .)
+          done
+          ls -l release
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" release/* --clobber --repo "$GITHUB_REPOSITORY"
+      - name: Publish to npm (when the NPM_TOKEN secret is set)
+        if: env.NPM_TOKEN != ''
+        working-directory: built/package
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if npm view "@helpsl/patina@${TAG#v}" version > /dev/null 2>&1; then
+            echo "${TAG#v} is on npm already"
+          else
+            npm publish --access public
+          fi
