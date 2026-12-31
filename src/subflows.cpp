@@ -94,8 +94,10 @@ std::string Trimmed(const std::string& s) {
 }
 
 // Each inside the one before.
-std::vector<std::string>& DefinitionsBeingRead() {
-    static thread_local std::vector<std::string> open;
+// Each with whose it is: a material's own can have the name of a built-in one that is inside it.
+using BeingRead = std::pair<std::string, const MaterialChain*>;
+std::vector<BeingRead>& DefinitionsBeingRead() {
+    static thread_local std::vector<BeingRead> open;
     return open;
 }
 
@@ -179,14 +181,13 @@ void ReadMaterial(Definition& d, const std::string& where) {
     d.material = std::make_shared<const MaterialChain>(MaterialChain::Parse(d.text));
     d.description = d.material->description;
     d.inputs.push_back(ReadInput(where, kWhere, json::parse(R"({"default": 1, "description": "where it goes over what is there, 0 to 1"})")));
-    for (const MaterialChain::Param& p : d.material->params) {
-        if (p.name == kWhere)
-            Fail(where, "a parameter called \"where\": that says where the material goes");
-        Value standard = p.value.size() == 1 ? Value(double(p.value[0])) : Value::array();
-        for (size_t k = 0; p.value.size() > 1 && k < p.value.size(); ++k)
-            standard.push(double(p.value[k]));
-        d.inputs.push_back({p.name, {}, standard});
-    }
+    const Value written = json::parse(d.material->json());
+    if (const Value* params = written.get("params"))
+        for (const auto& [name, standard] : params->o) {
+            if (name == kWhere)
+                Fail(where, "a parameter called \"where\": that says where the material goes");
+            d.inputs.push_back({name, {}, standard});
+        }
     d.outputs.push_back({"mask", "clamp01($where)"});
     const auto layer = [](const char* key, Value v) {
         Value stage = Value::object();
@@ -194,7 +195,6 @@ void ReadMaterial(Definition& d, const std::string& where) {
         return stage;
     };
     d.stages.push_back(layer("fresh", Value(true)));
-    const Value written = json::parse(d.material->json());
     for (const Value& stage : written.get("stages")->a)
         d.stages.push_back(stage.get("type")->s == "mask" ? AsLayer(stage) : stage);
     d.stages.push_back(layer("over", "$where"));
@@ -202,9 +202,10 @@ void ReadMaterial(Definition& d, const std::string& where) {
 
 std::shared_ptr<const Definition> ReadDefinition(const std::string& name, const std::string& text, bool builtin, const MaterialChain* in) {
     const std::string where = "sub-flow " + name;
-    if (std::find(DefinitionsBeingRead().begin(), DefinitionsBeingRead().end(), name) != DefinitionsBeingRead().end())
+    const BeingRead key{name, in};
+    if (std::find(DefinitionsBeingRead().begin(), DefinitionsBeingRead().end(), key) != DefinitionsBeingRead().end())
         Fail(where, "it is made of itself");
-    DefinitionsBeingRead().push_back(name);
+    DefinitionsBeingRead().push_back(key);
     struct Close {
         ~Close() { DefinitionsBeingRead().pop_back(); }
     } close;

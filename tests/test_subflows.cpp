@@ -128,6 +128,9 @@ int main() {
     const Baked linked = painted("\"$tone\""), given = painted("[0.1, 0.2, 0.7]"), red = painted("[0.7, 0.1, 0.1]");
     CHECK(linked.baked && Same(linked, given) && red.baked && !Same(linked, red));
     Says(R"j({"name": "x", "stages": [{"type": "rubber", "name": "a", "no_such": 1}]})j", "unknown key \"no_such\"");
+    // (a sub-flow of its own by the name of a built-in one that a material in it has)
+    CHECK(MaterialChain::Parse(R"j({"name": "x", "stages": [{"type": "edges", "name": "a"}],
+        "subflows": {"edges": {"inputs": {}, "outputs": {"m": "it"}, "stages": [{"type": "worn_paint", "name": "it"}]}}})j").expanded().stages.size() > 10);
     Says(R"j({"name": "x", "stages": [{"type": "me", "name": "a"}], "subflows": {"me": {"params": {}, "stages": [{"type": "me", "name": "b"}]}}})j", "there is no \"me\"");
     Says(R"j({"name": "x", "stages": [{"type": "layer", "fresh": true, "albedo": 1}]})j", "none after it with an \"over\"");
     Says(R"j({"name": "x", "stages": [{"type": "layer", "over": "1", "albedo": 1}]})j", "no \"fresh\" layer before it");
