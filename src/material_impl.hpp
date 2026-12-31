@@ -30,6 +30,7 @@ struct Material::Impl {
 
     std::string name;
     std::vector<Param> params;
+    std::vector<Param> ownParams;   // of those, the ones it was written with: not what its sub-flows made of theirs
     std::vector<detail::Val> defaults; // the params as values
 
     // Drawn before the layers, each into a map of its name.
@@ -96,7 +97,10 @@ struct Material::Impl {
     struct Layer {
         std::string name;
         std::vector<Op> ops;
+        bool fresh = false, puts = false;   // starts a look on nothing; puts the last one started `over` what was there
+        detail::Expr over;
     };
+    static constexpr int kLooksInLooks = 4;
     std::vector<Layer> layers;
     // The stock ("stock"): the block, log, laminate or build the part was cut from, for a material that is a
     // solid. Its frame is the part's own (not the scene's: a part keeps its pattern where it goes), moved by four

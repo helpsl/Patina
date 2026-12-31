@@ -312,8 +312,8 @@ typedef struct PatinaGrowthLook {
 int patina_growth_look(const char* smart, const char* materialDir, PatinaGrowthLook* out);
 /* The sub-flows a material can use as stages, and the conditions that growths go by, as JSON, freed with patina_free:
  * {"conditions": [{"name", "description", "default", "least", "most"}], "subflows": [{...as patina_stage_types has a stage,
- * "outputs": [names], "growth": whether something grows in it, "builtin", "definition"}]}. `material`: JSON, for its own as
- * well; NULL or "": the built-in ones. NULL on failure, with the reason in error. */
+ * "outputs": [names], "growth": whether something grows in it, "builtin", "material": whether it is a whole material, to go
+ * over another, "definition"}]}. `material`: JSON, for its own as well; NULL or "": the built-in ones, materials among them. NULL on failure, with the reason in error. */
 char* patina_subflows(const char* material, char* error, uint32_t errorSize);
 
 /* That look's tiling noise: size x size RGBA8 (the noise in RGB, mean 0.5;

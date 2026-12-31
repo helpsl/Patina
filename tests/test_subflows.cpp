@@ -91,6 +91,47 @@ int main() {
         CHECK(b.baked);
     }
 
+    // A whole material as a stage: over nothing it is itself; where it doesn't go, what is under it is; half way, half of each,
+    // however many layers either has; and it lies on what is under it.
+    for (const char* over : {"rubber", "worn_paint", "rock", "used_glass", "titanium_heat"}) {
+        const auto baked = [](const std::string& text) { return Bake(R"j({"texel": 0.004, "normals": true, "transmission": true, "material": )j" + text + "}", "", PATINA_POSED); };
+        const std::string under = R"j({"type": "layer", "albedo": "vec(0.2, 0.5, 0.8)", "roughness": 0.25, "metalness": 1, "height": "0.001 * noise(position, 40, 2, 3)"})j";
+        const auto put = [&](const char* where) {
+            return baked(R"j({"name": "two", "stages": [)j" + under + R"j(, {"type": ")j" + over + R"j(", "name": "it", "where": )j" + where + "}]}");
+        };
+        const Baked alone = baked("\"" + std::string(over) + "\""), bare = baked(R"j({"name": "one", "stages": [)j" + under + "]}"), all = put("1"), none = put("0"), half = put("0.5");
+        for (const Baked* b : {&alone, &bare, &all, &none, &half})
+            if (!b->baked)
+                std::fprintf(stderr, "%s: %s\n", over, b->error.c_str());
+        CHECK(alone.baked && bare.baked && all.baked && none.baked && half.baked);
+        const auto apart = [&](const Baked& a, const Baked& b, int kind, const Baked* mean = nullptr) {
+            const PatinaImage x = a.image(kind), y = b.image(kind), z = mean ? mean->image(kind) : y;
+            int most = x.rgba && y.rgba && z.rgba && x.width == y.width ? 0 : 255;
+            for (size_t i = 0; most < 255 && i < size_t(x.width) * x.height * 4; ++i)
+                if (i % 4 < 3 && a.image(PATINA_ALBEDO).rgba[i / 4 * 4 + 3])
+                    most = std::max(most, std::abs(x.rgba[i] - (y.rgba[i] + z.rgba[i]) / 2));
+            return most;
+        };
+        CHECK(apart(all, alone, PATINA_ALBEDO) == 0 && apart(all, alone, PATINA_PBR) == 0);
+        CHECK(apart(none, bare, PATINA_ALBEDO) == 0 && apart(none, bare, PATINA_PBR) == 0);
+        CHECK(apart(none, bare, PATINA_NORMAL) <= 2);   // (rock has more samples a texel, and what is under it then too)
+        CHECK(apart(half, bare, PATINA_PBR, &alone) <= 1);
+        CHECK(apart(all, alone, PATINA_NORMAL) > 0);
+    }
+    // Its parameters are inputs, its own names don't clash with those round it, and one can be in the other's own sub-flows.
+    const auto painted = [](const char* colour) {
+        return BakeOf(R"j({"name": "p", "params": {"tone": [0.1, 0.2, 0.7]}, "stages": [{"type": "metal", "name": "dust"}, {"type": "coat", "name": "paint", "paint": )j" + std::string(colour) +
+                      R"j(, "where": "smooth(0.4, 0.6, fbm(30, 3, 1))"}, {"type": "layer", "roughness": {"to": 0.1, "mask": "paint"}}],
+                      "subflows": {"metal": {"params": {"grey": 0.6}, "stages": [{"type": "layer", "albedo": "vec($grey, $grey, $grey)", "metalness": 1}]},
+                                   "coat": {"params": {"paint": [0.5, 0, 0]}, "stages": [{"type": "value", "name": "contacted", "expression": "contact"}, {"type": "layer", "albedo": "$paint"}]}}})j");
+    };
+    const Baked linked = painted("\"$tone\""), given = painted("[0.1, 0.2, 0.7]"), red = painted("[0.7, 0.1, 0.1]");
+    CHECK(linked.baked && Same(linked, given) && red.baked && !Same(linked, red));
+    Says(R"j({"name": "x", "stages": [{"type": "rubber", "name": "a", "no_such": 1}]})j", "unknown key \"no_such\"");
+    Says(R"j({"name": "x", "stages": [{"type": "me", "name": "a"}], "subflows": {"me": {"params": {}, "stages": [{"type": "me", "name": "b"}]}}})j", "there is no \"me\"");
+    Says(R"j({"name": "x", "stages": [{"type": "layer", "fresh": true, "albedo": 1}]})j", "none after it with an \"over\"");
+    Says(R"j({"name": "x", "stages": [{"type": "layer", "over": "1", "albedo": 1}]})j", "no \"fresh\" layer before it");
+
     // A growth as a stage: by the conditions, where it is let, as many as there are.
     const auto grown = [](const std::string& stages, const char* conditions = R"({"wetness": 0.6, "light": 0.6, "days": 1500, "humidity": 0.9})") {
         return BakeOf(R"({"name": "g", "conditions": )" + std::string(conditions) + R"(, "stages": [{"type": "layer", "albedo": "1 * vec(0.5, 0.5, 0.5) * 1", "roughness": 0.5}, {"type": "tops", "name": "up"})" + stages + "]}");

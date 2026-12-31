@@ -10,6 +10,7 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 
 namespace patina::detail {
 
@@ -63,11 +64,14 @@ struct Definition {
     std::vector<Output> outputs;
     std::vector<json::Value> stages;
     bool look = false, growth = false, builtin = false;
+    // Of a whole material as a stage: that material, whose own sub-flows its stages can be, and whose parameters are the inputs.
+    std::shared_ptr<const MaterialChain> material;
 
     // What the rest of a material reads an output by.
     std::string called(size_t output, const std::string& stage) const { return output == 0 ? stage : stage + "_" + outputs[output].name; }
 };
-// Of that name, for this material (its own first); null: there is none. Throws if it is wrong, or is made of itself.
+// Of that name, for this material: its own, then a built-in one, then a built-in material. Null: there is none. Throws if it
+// is wrong, or is made of itself.
 std::shared_ptr<const Definition> DefinitionOf(const std::string& name, const MaterialChain* in);
 
 // `alone`: the last stage's growth by itself, as an "arrival" material (growth.hpp).

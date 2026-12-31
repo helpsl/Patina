@@ -468,9 +468,12 @@ float RewriteMaterial(Material::Impl& m, const std::vector<Val>& params, bool de
             for (int k = 0; k < let.count; ++k)
                 rewriter.letDrifts[let.first + k].whyNot = drift.whyNot;
     }
-    for (Material::Impl::Layer& layer : m.layers)
+    for (Material::Impl::Layer& layer : m.layers) {
         for (Material::Impl::Op& op : layer.ops)
             rewriter.rewriteResult(op.to, layer.name), rewriter.rewriteResult(op.mask, layer.name);
+        if (layer.puts)
+            rewriter.rewriteResult(layer.over, layer.name);
+    }
     if (detail) {
         for (Material::Impl::DetailLayer& d : m.detailLayers)
             rewriter.rewriteResult(d.field, "detail"), rewriter.rewriteResult(d.bakedMask, "detail");

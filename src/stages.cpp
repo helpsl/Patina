@@ -89,6 +89,8 @@ void Fields(V& v, stage::Value& s) {
 }
 template <class V>
 void Fields(V& v, stage::Layer& s) {
+    v.toggle("fresh", s.fresh, "what follows is a look of its own, painted on nothing, up to a layer with an \"over\"");
+    v.expression("over", s.over, "where that look then goes over what was there, 0 to 1");
     v.channel("albedo", s.albedo, "its colour, linear");
     v.channel("roughness", s.roughness, "0 to 1");
     v.channel("metalness", s.metalness, "0 to 1");
