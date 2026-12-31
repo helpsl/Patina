@@ -32,7 +32,7 @@
 extern "C" {
 #endif
 
-#define PATINA_C_API 16u  /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split; 7: bakes at once; 8: WebGL2; 9: stages; 10: the library, films, growths; 11: what baked a part; 12: the pace on the card; 13: heights, a film with runtime detail; 14: textures that repeat; 15: which way they face, images of the host's; 16: the light let through */
+#define PATINA_C_API 17u  /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split; 7: bakes at once; 8: WebGL2; 9: stages; 10: the library, films, growths; 11: what baked a part; 12: the pace on the card; 13: heights, a film with runtime detail; 14: textures that repeat; 15: which way they face, images of the host's; 16: the light let through; 17: what a fine scratch does to it */
 
 /* How a part is baked (PatinaPartDesc.mode). */
 enum PatinaBakeMode {
@@ -256,7 +256,7 @@ typedef struct PatinaDetailLook {
    * albedo likewise, then with a = the pbr texture's R * scratch[3] and s =
    * smoothstep(1 - a, 1.15 - a, the scratches) (each scratch's value is its
    * rank: a is the share drawn): albedo = mix(albedo, albedo * scratch[0] + scratch[1], s),
-   * roughness = mix(roughness, roughness * scratch[2], s). */
+   * roughness = mix(roughness, roughness * scratch[2], s), 1 at most. */
   uint32_t fine;
   double fineBrush[3];           /* frequency, octaves, stretch along x */
   double fineGrain[2];           /* frequency, octaves */
@@ -268,6 +268,9 @@ typedef struct PatinaDetailLook {
    * and under a fine scratch, film = mix(film, film * fineScratchFilm, s). */
   double film[2], filmThickness[2];
   double fineScratchFilm;
+  /* (C API 17) Over PATINA_TRANSMISSION, its R straight and G scattered, under a fine scratch: with t = fineScratchTransmission
+   * and h = fineScratchHaze, G = mix(G, (G + R * h) * t, s) and then R = mix(R, R * (1 - h) * t, s). */
+  double fineScratchTransmission, fineScratchHaze;
 } PatinaDetailLook;
 int patina_detail_look(const char* smart, const char* materialDir, PatinaDetailLook* out);
 

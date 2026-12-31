@@ -152,6 +152,7 @@ struct DetailLook {
         double anisotropy = 0;         // the brushing's highlights, 0..1 (KHR_materials_anisotropy's strength)
         double scratch[4] = {1, 0, 1, 1};   // albedo * mul + add, roughness * mul, the amount's scale (the share drawn)
         double scratchFilm = 1;            // the film's amount * this, under a scratch
+        double scratchTransmission = 1, scratchHaze = 0;   // the light let through * this, under a scratch, and the share of what went straight on that it scatters
     } fine;
 };
 DetailLook GetDetailLook(const Look& look);

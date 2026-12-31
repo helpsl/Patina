@@ -564,6 +564,7 @@ int patina_detail_look(const char* smart, const char* materialDir, PatinaDetailL
                 out->fineScratch[i] = d.fine.scratch[i];
             out->fineAnisotropy = d.fine.anisotropy;
             out->fineScratchFilm = d.fine.scratchFilm;
+            out->fineScratchTransmission = d.fine.scratchTransmission, out->fineScratchHaze = d.fine.scratchHaze;
             return 1;
         }
         if (d.layers.empty() || d.layers.size() > 2)

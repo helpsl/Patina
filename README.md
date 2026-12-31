@@ -191,7 +191,7 @@ It works with any material and growth. What a layer paints stops all light where
 {"name": "grease", "albedo": {"to": "$grease", "mask": "greasy"}, "transmission": {"to": "0.9 * below", "mask": "greasy"}, "haze": {"to": "max(below, 0.7)", "mask": "greasy"}}
 ```
 
-A `growth` stage has both too, as plain expressions of what it is where it covers; dust, frost and limescale let some light through, and the others none. What the renderer draws itself (the runtime `detail`, the mask of a split bake) isn't in the image. A part that doesn't ask has the key it always had.
+A `growth` stage has both too, as plain expressions of what it is where it covers; dust, frost and limescale let some light through, and the others none. What the renderer draws itself (the runtime `detail`, the mask of a split bake) isn't in the image; the scratches of a `fineDetail` say what they do to the light (`transmission`, the share they let on, 1 unless given, and `haze`, the share of what went straight on that they scatter, 0 unless given, both under `scratch`), and `patina_detail_look` gives it. `used_glass` has its scratches and lint that way, for panes baked at a millimetre a texel or more. A part that doesn't ask has the key it always had.
 
 ### Heights
 

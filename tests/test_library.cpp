@@ -77,6 +77,27 @@ void TestDetailOverSubflows() {
     }
 }
 
+// Scratched glass with the scratches left to the renderer: it is told what they do to the light, the bake has none of them.
+void TestFineScratchesOnGlass() {
+    const std::string scratchedOnly = R"({"material": "used_glass", "texel": 0.002, "transmission": true, "scratches": 1, "wipes": 0, "grease": 0, "grime": 0, "dust": 0)";
+    PatinaDetailLook look;
+    CHECK(patina_detail_look((scratchedOnly + R"(, "detail": true})").c_str(), "", &look) == 1);
+    CHECK(look.fine && look.fineScratches[0] > 0 && look.fineScratchTransmission == 0.85f && look.fineScratchHaze == 1);
+    const Baked whole = Bake(scratchedOnly + "}", "", PATINA_POSED), cut = Bake(scratchedOnly + R"(, "detail": true})", "", PATINA_POSED);
+    CHECK(whole.baked && cut.baked);
+    if (whole.baked && cut.baked) {
+        const auto scattered = [](const PatinaImage& light) {
+            size_t sum = 0;
+            for (size_t i = 0; i < size_t(light.width) * light.height; ++i)
+                sum += light.rgba[4 * i + 1];
+            return sum;
+        };
+        CHECK(scattered(whole.image(PATINA_TRANSMISSION)) > 0 && scattered(cut.image(PATINA_TRANSMISSION)) == 0);
+    }
+    // (a metal's scratches leave the light as it is)
+    CHECK(patina_detail_look(R"({"material": "bare_metal", "detail": true})", "", &look) && look.fineScratchTransmission == 1 && look.fineScratchHaze == 0);
+}
+
 PatinaBaked* BakeTile(const PatinaTileDesc& tile, char* error = nullptr, uint32_t errorSize = 0) { return patina_bake_repeating(&tile, error, errorSize); }
 int TileKey(const PatinaTileDesc& tile, char* key, char* error = nullptr, uint32_t errorSize = 0) { return patina_repeating_key(&tile, key, error, errorSize); }
 
@@ -415,6 +436,7 @@ int main() {
     }
     CHECK(patina_detail_look(R"({"material": "titanium_heat", "detail": true})", "", &detail) && detail.fine && detail.fineScratchFilm == 0.1f);
     TestDetailOverSubflows();
+    TestFineScratchesOnGlass();
     TestInputImages();
     CHECK(!Heights(Bake(R"({"material": "worn_paint", "normals": true, "texel": 0.004})", "", PATINA_POSED), 0).values);   // (not asked for)
     CHECK(!Bake(R"({"material": {"arrival": {"most": 0.01}, "fineDetail": {}, "layers": [{"arrival": 1}]}})", "", PATINA_POSED).baked);

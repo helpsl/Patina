@@ -178,7 +178,7 @@ struct Material::Impl {
         int scratchCount = 0;
         double scratchLength[2] = {0.004, 0.03}, scratchWidth[2] = {0.0001, 0.0002};
         detail::Expr roughBrush, roughGrain, albedoBrush, albedoGrain;          // params only
-        detail::Expr scratchAlbedo, scratchAdd, scratchRough, scratchStrength, scratchFilm;  // params only
+        detail::Expr scratchAlbedo, scratchAdd, scratchRough, scratchStrength, scratchFilm, scratchTransmission, scratchHaze;  // params only
         detail::Expr amount;   // per texel: the scratches' amount, 0..1
         detail::Expr anisotropy;   // params only: the brushing's highlights (KHR_materials_anisotropy's strength)
         std::vector<std::pair<int, detail::Expr>> bakedValues;   // a let (its index in lets) and its value in the bake

@@ -542,7 +542,7 @@ private:
         if (a)
             OnlyKeys(*a, {"brush", "grain"}, at + ".albedo");
         if (sc)
-            OnlyKeys(*sc, {"amount", "albedo", "add", "roughness", "strength", "film"}, at + ".scratch");
+            OnlyKeys(*sc, {"amount", "albedo", "add", "roughness", "strength", "film", "transmission", "haze"}, at + ".scratch");
         fine.roughBrush = expr(r, "brush", at + ".roughness", once, 0);
         fine.roughGrain = expr(r, "grain", at + ".roughness", once, 0);
         fine.albedoBrush = expr(a, "brush", at + ".albedo", once, 0);
@@ -552,6 +552,8 @@ private:
         fine.scratchRough = expr(sc, "roughness", at + ".scratch", once, 1);
         fine.scratchStrength = expr(sc, "strength", at + ".scratch", once, 1);
         fine.scratchFilm = expr(sc, "film", at + ".scratch", once, 1);
+        fine.scratchTransmission = expr(sc, "transmission", at + ".scratch", once, 1);
+        fine.scratchHaze = expr(sc, "haze", at + ".scratch", once, 0);
         fine.amount = expr(sc, "amount", at + ".scratch", names, 0);
         fine.anisotropy = expr(&given, "anisotropy", at, once, 0);
         if (const json::Value* s = given.get("bakedValues")) {

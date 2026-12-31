@@ -50,6 +50,7 @@ DetailLook GetDetailLook(const Look& look) {
         o.scratch[0] = f.scratchAlbedo.eval(c).v[0], o.scratch[1] = f.scratchAdd.eval(c).v[0];
         o.scratch[2] = f.scratchRough.eval(c).v[0], o.scratch[3] = f.scratchStrength.eval(c).v[0];
         o.scratchFilm = f.scratchFilm.eval(c).v[0];
+        o.scratchTransmission = Clamp01(f.scratchTransmission.eval(c).v[0]), o.scratchHaze = Clamp01(f.scratchHaze.eval(c).v[0]);
         o.anisotropy = Clamp01(f.anisotropy.eval(c).v[0]);
         return out;
     }
