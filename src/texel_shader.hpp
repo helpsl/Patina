@@ -50,6 +50,9 @@ public:
     // lets. `placement`, if given: the placement mask's let.
     TexelLook shade(ExprContext& c, Val* lets, const Steps& along, float* placement) const;
 
+    // The maps that what is drawn reads (again and again, some of them).
+    const std::vector<int>& mapsRead() const { return m_mapsRead; }
+
 private:
     const Material::Impl& m_material;
     const SurfaceMaps& m_surface;
@@ -58,6 +61,7 @@ private:
     std::vector<Val> m_known;
     std::vector<Expr> m_letExprs;   // (or their baked values)
     std::vector<size_t> m_letsRead;   // the ones that something drawn reads: no others are worked out
+    std::vector<int> m_mapsRead;
     std::vector<Material::Impl::Layer> m_layers;
     std::vector<Material::Impl::DetailLayer> m_detailLayers;
     Expr m_fineAmount;

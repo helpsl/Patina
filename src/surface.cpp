@@ -254,26 +254,31 @@ private:
 
 } // namespace
 
-void MeasureRound(SurfaceMaps& out, OwnPoints& points, const PointCloud& scene) {
+void MeasureEdges(SurfaceMaps& out, OwnPoints& points) {
     points.fine.build();
-    points.broad.build();
-    const float enclosureRadius = EnclosureReach(out.texel).radius;
     std::vector<float>& convex = out.maps[0].values;
     std::vector<float>& crease = out.maps[1].values;
-    std::vector<float>& broadConvex = out.maps[2].values;
-    std::vector<float>& occlusion = out.maps[3].values;
-    TexelCells cells(out);
-    cells.eachWithPoints(points.fine, points.edge.radius, [&](size_t idx, const float* p, const float* n, const PointCloud::Bin& bin) {
+    TexelCells(out).eachWithPoints(points.fine, points.edge.radius, [&](size_t idx, const float* p, const float* n, const PointCloud::Bin& bin) {
         const BendSums s = BendRound(bin, points.edge.radius, p, n);
         convex[idx] = shared::Ratio(s.convex, s.weight);
         crease[idx] = shared::Ratio(s.concave, s.weight);
     });
-    cells.eachWithPoints(points.broad, points.wide.radius, [&](size_t idx, const float* p, const float* n, const PointCloud::Bin& bin) {
+}
+
+void MeasureBroadEdges(SurfaceMaps& out, OwnPoints& points) {
+    points.broad.build();
+    std::vector<float>& broadConvex = out.maps[2].values;
+    TexelCells(out).eachWithPoints(points.broad, points.wide.radius, [&](size_t idx, const float* p, const float* n, const PointCloud::Bin& bin) {
         const BendSums s = BendRound(bin, points.wide.radius, p, n);
         broadConvex[idx] = shared::Ratio(s.convex, s.weight);
     });
-    cells.eachWithPoints(scene, enclosureRadius, [&](size_t idx, const float* p, const float* n, const PointCloud::Bin& bin) {
-        const CoverSums s = CoverRound(bin, enclosureRadius, p, n);
+}
+
+void MeasureEnclosure(SurfaceMaps& out, const PointCloud& scene) {
+    const float radius = EnclosureReach(out.texel).radius;
+    std::vector<float>& occlusion = out.maps[3].values;
+    TexelCells(out).eachWithPoints(scene, radius, [&](size_t idx, const float* p, const float* n, const PointCloud::Bin& bin) {
+        const CoverSums s = CoverRound(bin, radius, p, n);
         occlusion[idx] = shared::Ratio(s.over, s.weight);
     });
 }

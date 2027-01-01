@@ -4,63 +4,12 @@
 
 #include "baked_part.hpp"
 #include "gl/gl_bake.hpp"
-
-#include <dlfcn.h>
+#include "gl_context.hpp"
 
 #include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <thread>
-
-namespace {
-
-void* s_egl = nullptr;
-void* (*s_getProc)(const char*) = nullptr;
-void* Proc(const char* name) { return s_getProc(name); }
-
-template <class F>
-F Egl(const char* name) {
-    void* p = dlsym(s_egl, name);
-    return reinterpret_cast<F>(p ? p : s_getProc(name));
-}
-
-bool OpenContext(const char* library) {
-    s_egl = dlopen(library, RTLD_NOW);
-    if (!s_egl)
-        return false;
-    s_getProc = reinterpret_cast<void* (*)(const char*)>(dlsym(s_egl, "eglGetProcAddress"));
-    if (!s_getProc)
-        return false;
-    // (surfaceless, else the default display)
-    const auto platform = Egl<void* (*)(unsigned, void*, const intptr_t*)>("eglGetPlatformDisplay");
-    const auto initialize = Egl<unsigned (*)(void*, int*, int*)>("eglInitialize");
-    int major = 0, minor = 0;
-    void* display = platform ? platform(0x31DD, nullptr, nullptr) : nullptr;
-    if (!display || !initialize(display, &major, &minor)) {
-        display = Egl<void* (*)(void*)>("eglGetDisplay")(nullptr);
-        if (!display || !initialize(display, &major, &minor))
-            return false;
-    }
-    Egl<unsigned (*)(unsigned)>("eglBindAPI")(0x30A0);
-    const int configWanted[] = {0x3040, 0x40, 0x3033, 0, 0x3038}, contextWanted[] = {0x3098, 3, 0x30FB, 0, 0x3038};
-    // ANGLE: with a browser's rules (EGL_CONTEXT_WEBGL_COMPATIBILITY_ANGLE), where an extension is asked for first
-    const int browserWanted[] = {0x3098, 3, 0x30FB, 0, 0x33AC, 1, 0x3038};
-    void* config = nullptr;
-    int count = 0;
-    Egl<unsigned (*)(void*, const int*, void**, int, int*)>("eglChooseConfig")(display, configWanted, &config, 1, &count);
-    const auto create = Egl<void* (*)(void*, void*, void*, const int*)>("eglCreateContext");
-    const char* extensions = Egl<const char* (*)(void*, int)>("eglQueryString")(display, 0x3055);
-    const bool browser = extensions && std::strstr(extensions, "EGL_ANGLE_create_context_webgl_compatibility");
-    void* context = create(display, config, nullptr, browser ? browserWanted : contextWanted);
-    if (!context || !Egl<unsigned (*)(void*, void*, void*, void*)>("eglMakeCurrent")(display, nullptr, nullptr, context))
-        return false;
-    if (browser)
-        reinterpret_cast<void (*)(const char*)>(Proc("glRequestExtensionANGLE"))("GL_EXT_color_buffer_float");
-    std::printf("%s", browser ? "With WebGL's rules: " : "");
-    return true;
-}
-
-} // namespace
 
 int main(int argc, char** argv) {
     const char* library = "libEGL.so.1";
@@ -130,6 +79,23 @@ int main(int argc, char** argv) {
             CHECK(patina::gl::Bakes() == before);
         }
     }
+
+    // Texels so coarse that they are judged in bands (bands.glsl): what is measured round them counts, whether the material
+    // reads it (worn_paint does) or not.
+    if (argc < 4 || std::string(argv[2]) == "0")
+        for (const char* material : {"gneiss", "casting", "film_chips", "fabric", "worn_paint"})
+            for (const char* texel : {"0.004", "0.008"}) {
+                const Case c{material == std::string("film_chips") ? kFilmChips : material, "", std::string(", \"texel\": ") + texel};
+                patina_use_webgl2(nullptr, nullptr, 0);
+                const Baked cpu = Bake(c.smart(), "", PATINA_SPLIT);
+                if (!cpu.baked)
+                    continue;   // (built without the library)
+                CHECK(patina_use_webgl2(Proc, error, sizeof error));
+                const uint64_t before = patina::gl::Bakes();
+                const Baked gl = Bake(c.smart(), "", PATINA_SPLIT);
+                CHECK(gl.baked && patina::gl::Bakes() == before + 1);
+                Compare(c.what(), cpu, gl, 400, 40, 400);
+            }
 
     // Another thread's bakes are the CPU's: the context is this one's.
     const uint64_t before = patina::gl::Bakes();

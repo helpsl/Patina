@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Patina VERSION 0.4.0 LANGUAGES CXX)
+project(Patina VERSION 0.5.0 LANGUAGES CXX)
 
 # Patina: textures generated from geometry, the way a texturing tool bakes
 # them -- a part's faces unwrapped into an atlas, and per texel what the solid
@@ -8,6 +8,7 @@ project(Patina VERSION 0.4.0 LANGUAGES CXX)
 # encodes the images.
 #   Patina          the library, with the materials in materials/ built in
 #   patina_bake     a CLI: an OBJ in, a material's textures (PAM) out
+#   patina_bench    times bakes on this machine: on the CPU, in WebGL2, on Vulkan, stage by stage
 #   patina_wasm     the library as a WebAssembly module, and its JavaScript package (wasm/), with cmake/wasi-sdk.cmake
 #
 # Embeddable: a parent project pulls it in with FetchContent; the CLI and
@@ -257,6 +258,13 @@ endif()
 if(PATINA_BUILD_TOOLS)
   add_executable(patina_bake tools/patina_bake.cpp)
   target_link_libraries(patina_bake PRIVATE Patina)
+  add_executable(patina_bench tools/patina_bench.cpp)
+  target_link_libraries(patina_bench PRIVATE Patina ${CMAKE_DL_LIBS})
+  target_include_directories(patina_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)   # (the tests' part)
+  target_compile_definitions(patina_bench PRIVATE PATINA_BENCH_VERSION="${PATINA_VERSION}")
+  if(PATINA_WEBGL2 AND UNIX AND NOT APPLE AND NOT ANDROID)
+    target_compile_definitions(patina_bench PRIVATE PATINA_BENCH_WEBGL2)
+  endif()
   add_executable(patina_detail_noise tools/patina_detail_noise.cpp)
   target_link_libraries(patina_detail_noise PRIVATE Patina)
 endif()
@@ -271,7 +279,7 @@ if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
   install(DIRECTORY include/patina DESTINATION include)
   install(FILES LICENSE README.md DESTINATION share/doc/patina)
   if(PATINA_BUILD_TOOLS)
-    install(TARGETS patina_bake RUNTIME DESTINATION bin)
+    install(TARGETS patina_bake patina_bench RUNTIME DESTINATION bin)
   endif()
 endif()
 

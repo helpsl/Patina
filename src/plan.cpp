@@ -6,12 +6,19 @@
 
 namespace patina::detail {
 
-BakePlan PlanOf(const Material::Impl& m, const BakeOptions& options, bool contacts) {
+namespace {
+constexpr int kMeasuredRound = 4;   // the first of kSurfaceMaps
+}
+
+BakePlan PlanOf(const Material::Impl& m, const BakeOptions& options, bool contacts, float texel) {
     BakePlan plan;
+    plan.banded = EdgeReach(texel).share < 1;
     for (const char* map : kSurfaceMaps)
         plan.maps.push_back(map);
     const int contact = static_cast<int>(plan.maps.size()) - 1;
-    plan.stages.push_back({.kind = PlannedStage::Round, .name = "round", .map = 0, .maps = contact});
+    plan.stages.push_back({.kind = PlannedStage::Edges, .name = "edges", .map = 0, .maps = 2});
+    plan.stages.push_back({.kind = PlannedStage::BroadEdges, .name = "broad edges", .map = 2});
+    plan.stages.push_back({.kind = PlannedStage::Enclosure, .name = "enclosure", .map = 3});
     plan.stages.push_back({.kind = PlannedStage::Contact, .name = "contact", .map = contact, .left = !contacts,
                            .neutral = options.split ? PlannedStage::Zero : PlannedStage::Same});
     plan.neutral.assign(plan.maps.size(), PlannedStage::Same);
@@ -32,6 +39,9 @@ BakePlan PlanOf(const Material::Impl& m, const BakeOptions& options, bool contac
             for (const auto* more : {&g.imperfections, &g.growth})
                 if (*more)
                     (*more)->references(s.reads, lets);
+            if (plan.banded)
+                for (int i = 0; i < kMeasuredRound; ++i)
+                    s.reads.push_back(i);
             std::sort(s.reads.begin(), s.reads.end());
             s.reads.erase(std::unique(s.reads.begin(), s.reads.end()), s.reads.end());
         }
@@ -61,8 +71,12 @@ std::vector<char> BakePlan::here(const std::function<bool(const PlannedStage&)>&
     return out;
 }
 
-std::vector<char> BakePlan::read(const std::vector<char>& wanted) const {
-    std::vector<char> out(stages.size(), 0), needed = wanted;
+std::vector<char> BakePlan::read(const std::vector<int>& read) const {
+    std::vector<char> out(stages.size(), 0), needed(maps.size(), 0);
+    for (const int i : read)
+        needed[i] = 1;
+    if (banded)
+        std::fill_n(needed.begin(), kMeasuredRound, char(1));
     for (size_t i = stages.size(); i-- > 0;) {
         const PlannedStage& s = stages[i];
         out[i] = std::any_of(needed.begin() + s.map, needed.begin() + s.map + s.maps, [](char n) { return n != 0; });

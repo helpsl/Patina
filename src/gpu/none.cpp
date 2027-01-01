@@ -17,5 +17,6 @@ void DispatchGroups(uint32_t) { }
 void WaveStarts(double) { }
 double LastBake() { return 0; }
 uint64_t BakesDone() { return 0; }
+std::string DeviceName(std::string& why) { return why = "built without Vulkan", std::string(); }
 
 } // namespace patina::gpu

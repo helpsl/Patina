@@ -178,6 +178,14 @@ std::optional<Textures> Bake(const PartInput& in, std::string& why) {
 }
 
 void UseDevice(bool use) { s_use = use; }
+std::string DeviceName(std::string& why) {
+    try {
+        return Device::Open()->name;
+    } catch (const GpuError& e) {
+        why = e.what();
+        return {};
+    }
+}
 void ReleaseMemory() { Device::ReleaseMemory(); }
 void Close() { Device::Close(); }
 

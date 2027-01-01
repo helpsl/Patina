@@ -70,6 +70,7 @@ struct Context {
 #define X(R, name, ...) R (*name)(__VA_ARGS__) = nullptr;
     PATINA_GL(X)
 #undef X
+    void (*Finish)() = nullptr;   // (for timing alone: a host may not have it)
     detail::ThreadId thread;
     int maxSize = 0, maxLayers = 0, maxDrawn = 0;   // (maxDrawn: images at once)
     unsigned vertexArray = 0;

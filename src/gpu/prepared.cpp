@@ -138,18 +138,23 @@ Prepared Prepare(const Device& device, const PartInput& in) {
         return WriteMaterial(shader.code, shader.words, m, out.graph, out.params);
     });
 
-    const BakePlan plan = PlanOf(m, options, !in.contacts.empty());
+    const BakePlan plan = PlanOf(m, options, !in.contacts.empty(), 1 / in.atlas.texelsPerUnit * in.pose.scale);
     out.maps = static_cast<int>(plan.maps.size());
     if (out.maps > 32)
         throw GpuError("a material of too many maps");
-    for (int i = 0; i < out.maps; ++i)
-        out.placedMaps |= uint32_t(plan.neutral[i] != PlannedStage::Same) << i;
+    const std::vector<char> read = plan.read(out.look.maps);
     bool needsRays = false;
-    for (const PlannedStage& stage : plan.stages)
-        if (stage.kind == PlannedStage::Drawn) {
+    for (size_t s = 0; s < plan.stages.size(); ++s) {
+        const PlannedStage& stage = plan.stages[s];
+        for (int i = stage.map; read[s] && i < stage.map + stage.maps; ++i)
+            out.readMaps |= 1u << i, out.placedMaps |= uint32_t(plan.neutral[i] != PlannedStage::Same) << i;
+        if (stage.kind == PlannedStage::Drawn && !read[s])
+            out.generators.push_back({.read = false});
+        else if (stage.kind == PlannedStage::Drawn) {
             out.generators.push_back(PrepareGenerator(device, in, stage, out.params));
             needsRays = needsRays || stage.generator->type == GeneratorType::Flow || stage.generator->type == GeneratorType::Exposure;
         }
+    }
     if (needsRays && in.reach > 0 && !device.rays) {
         Occluders occluders;
         occluders.add(in.mesh, in.pose);

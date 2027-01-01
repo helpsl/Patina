@@ -34,6 +34,7 @@ struct Prepared {
         Shader shader;                   // its expression's
         Shader stops, drawn;             // branches: the operations after the first (branch_tree.glsl)
         Shader flaws, speeds;            // and what the surface is like, if it says (source.comp)
+        bool read = true;                // anything reads what it draws (else there is no more of it here)
         bool placed = false;             // it reads the part's placement itself
         bool readsPlacement = false;     // it, or a map it reads: with the placement neutral its map is another
         detail::BranchOptions branches;
@@ -42,7 +43,8 @@ struct Prepared {
     };
     std::vector<Generator> generators;   // as the material's
     int maps = 5;
-    uint32_t placedMaps = 0;             // a bit each map that reads the placement
+    uint32_t readMaps = 0;               // a bit each map that is read: the others aren't drawn
+    uint32_t placedMaps = 0;             // and each of those that reads the placement
 };
 
 Prepared Prepare(const Device& device, const PartInput& in);
