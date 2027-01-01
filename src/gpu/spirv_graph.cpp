@@ -9,6 +9,7 @@
 #include <cmath>
 #include <format>
 #include <map>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -117,7 +118,7 @@ public:
     }
 
     // The body as GLSL ES.
-    ShaderText text() const { return {TextOf(*this).write(), m_uniforms, m_noises}; }
+    ShaderText text() const { return {TextOf(*this).write(), m_uniforms, m_noises, mapsRead()}; }
 
     // The shader with the body written, and what it reads.
     Shader finish() {
@@ -130,8 +131,11 @@ public:
         out.code.insert(out.code.end(), m_in.begin() + m_bodyTo, m_in.end());
         out.uniforms = m_uniforms;
         out.noises = m_noises;
+        out.maps = mapsRead();
         return out;
     }
+
+    std::vector<int> mapsRead() const { return {m_maps.begin(), m_maps.end()}; }
 
     Value constantOf(const Val& v, bool uniform) {
         Value out;
@@ -425,7 +429,7 @@ private:
         switch (s.kind) {
         case Node::Const: return number(s.value);
         case Node::Param: return m_params.at(s.index);
-        case Node::Map: return single(call("map_", {integer(s.index)}));
+        case Node::Map: m_maps.insert(s.index); return single(call("map_", {integer(s.index)}));
         case Node::Position: return parts(call("position_", {}), 3);
         case Node::Normal: return parts(call("normal_", {}), 3);
         case Node::Stock: {
@@ -572,6 +576,7 @@ private:
     std::vector<Value> m_params;
     std::vector<float> m_uniforms;
     std::vector<Noise> m_noises;
+    std::set<int> m_maps;   // read so far
     std::map<std::vector<float>, int> m_noiseOf;   // (alike by what is written in the material, not by a parameter's value)
 };
 

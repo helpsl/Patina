@@ -48,7 +48,7 @@ TexelShader::TexelShader(const Material::Impl& m, const std::vector<Val>& params
     if (parts.extra)
         m_extraLeast = OfParams(m.extra.least, params), m_extraMost = OfParams(m.extra.most, params);
 
-    std::vector<int> knownLets(m.letCount, -1), maps;
+    std::vector<int> knownLets(m.letCount, -1);
     for (size_t i = 0; i < m.lets.size(); ++i) {
         m_letExprs[i] = m_letExprs[i].with(m_known, knownLets);
         if (m.lets[i].count == 1)
@@ -60,7 +60,7 @@ TexelShader::TexelShader(const Material::Impl& m, const std::vector<Val>& params
         read.insert(read.end(), {m.mask.placement, m.mask.noise});
     const auto drawn = [&](Expr& e) {
         e = e.with(m_known, knownLets);
-        e.references(maps, read);
+        e.references(m_mapsRead, read);
     };
     for (size_t i = 0; i < m_layers.size(); ++i) {
         if (m_left[i])
@@ -82,8 +82,10 @@ TexelShader::TexelShader(const Material::Impl& m, const std::vector<Val>& params
         exprs.push_back(&e);
     const std::vector<char> needed = LetsRead(m, exprs, read);
     for (size_t i = 0; i < needed.size(); ++i)
-        if (needed[i])
+        if (needed[i]) {
             m_letsRead.push_back(i);
+            m_letExprs[i].references(m_mapsRead, read);
+        }
 }
 
 TexelShader::Step TexelShader::across(size_t idx, size_t step, bool hasBefore, bool hasAfter) const {

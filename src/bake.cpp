@@ -108,7 +108,7 @@ class PartMaps {
 public:
     PartMaps(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Material::Impl& material, const std::vector<Val>& params,
              const PointCloud& scene, const std::vector<Contact>& contacts, const BakeOptions& options, std::vector<uint32_t> images, uint64_t seed, StageTimer& timer)
-      : surface(TraceSurface(mesh, atlas, pose)), plan(PlanOf(material, options, !contacts.empty())), m_atlas(atlas), m_scene(scene),
+      : surface(TraceSurface(mesh, atlas, pose)), plan(PlanOf(material, options, !contacts.empty(), surface.texel)), m_atlas(atlas), m_scene(scene),
         m_contacts(contacts), m_options(options), m_timer(timer) {
         surface.tile = options.tile;
         surface.images = std::move(images);
@@ -138,10 +138,10 @@ public:
     }
     PartMaps(const PartMaps&) = delete;   // (the contexts point into it)
 
-    // The stages not drawn yet; `which`, if given: only these.
-    void draw(const std::vector<char>* which = nullptr) {
+    // Those stages, but for what is drawn already.
+    void draw(const std::vector<char>& which) {
         for (size_t i = 0; i < plan.stages.size(); ++i)
-            if (!m_drawn[i] && (!which || (*which)[i])) {
+            if (!m_drawn[i] && which[i]) {
                 draw(plan.stages[i]);
                 m_drawn[i] = 1;
                 m_timer.lap(plan.stages[i].name);
@@ -179,8 +179,12 @@ private:
     void draw(const PlannedStage& stage) {
         if (stage.left)
             return;
-        if (stage.kind == PlannedStage::Round)
-            return MeasureRound(surface, *points, m_scene);
+        if (stage.kind == PlannedStage::Edges)
+            return MeasureEdges(surface, *points);
+        if (stage.kind == PlannedStage::BroadEdges)
+            return MeasureBroadEdges(surface, *points);
+        if (stage.kind == PlannedStage::Enclosure)
+            return MeasureEnclosure(surface, m_scene);
         if (stage.kind == PlannedStage::Contact)
             return MeasureContacts(surface, m_contacts);
         const int first = stage.map, second = stage.map + 1;
@@ -337,7 +341,7 @@ Textures ToTextures(TexelImages& images, const Material::Impl& m, const SurfaceM
 std::optional<Textures> BakeInWebGL2(PartMaps& maps, const Material::Impl& m, const std::vector<Val>& params, const Atlas& atlas, const PointCloud& scene,
                                      const std::vector<Contact>& contacts, const DrawnParts& parts, const BakeOptions& options, uint64_t seed, std::string& why) {
     const std::vector<char> here = maps.plan.here(gl::Can);
-    maps.draw(&here);
+    maps.draw(here);
     std::optional<gl::Baked> baked = gl::Bake({.m = m, .params = params, .surface = maps.surface, .atlas = atlas, .plan = maps.plan,
                                                .here = here, .neutralValues = maps.neutralValues, .points = *maps.points, .scene = scene,
                                                .contacts = contacts, .options = options, .stock = maps.stock ? &*maps.stock : nullptr,
@@ -400,8 +404,8 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
             return std::move(*out);
         }
 #endif
-    maps.draw();
     const TexelShader shader(m, params, maps.surface, parts);
+    maps.draw(maps.plan.read(shader.mapsRead()));
     TexelImages images = ShadeTexels(m, shader, maps, parts, options.split);
     timer.lap("material");
     Textures out = ToTextures(images, m, maps.surface, atlas, parts, options);

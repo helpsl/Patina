@@ -22,6 +22,7 @@ struct Shader {
     std::vector<uint32_t> code;      // the same for a material and its options, whatever its parameters' values
     std::vector<float> uniforms;    // what the expressions make of the parameters alone: read by the code, by number
     std::vector<Noise> noises;       // and its noises (shaders/part.h's NoiseCall)
+    std::vector<int> maps;           // the maps it reads
 };
 
 // The same as GLSL ES 3.00: what goes between the braces of `void material_()`. (std::runtime_error: not one WebGL2 can do.)
@@ -29,6 +30,7 @@ struct ShaderText {
     std::string body;
     std::vector<float> uniforms;
     std::vector<Noise> noises;
+    std::vector<int> maps;
 };
 
 struct GraphOptions {

@@ -82,14 +82,13 @@ public:
     Baked bake() {
         const gpu::ShaderText look = gpu::WriteMaterialText(
             in.m, {.detailed = in.detailed, .fine = in.fine, .masked = in.masked, .height = in.height, .light = in.light}, in.params);
-        placeMaps(look.body);
+        placeMaps(look.maps);
         uploadTexels();
         lap("upload");
         for (size_t i = 0; i < in.plan.stages.size(); ++i)
             if (m_drawn[i]) {
                 draw(in.plan.stages[i]);
-                if (in.plan.stages[i].kind != PlannedStage::Round)   // (in three: drawRound)
-                    lap(in.plan.stages[i].name);
+                lap(in.plan.stages[i].name);
             }
         placeImages();
         drawLook(look);
@@ -155,27 +154,20 @@ private:
     }
     // ---- the maps, a layer each of those that are read
 
-    void placeMaps(const std::string& body) {
+    void placeMaps(const std::vector<int>& ofMaterial) {
         const size_t count = in.plan.maps.size();
-        std::vector<char> wanted(count, 0);
-        for (size_t i = 0; i < count; ++i)
-            wanted[i] = body.find("map_(" + std::to_string(i) + ")") != std::string::npos;
-        const std::vector<char> read = in.plan.read(wanted);
+        const std::vector<char> read = in.plan.read(ofMaterial);
         m_drawn.assign(in.plan.stages.size(), 0);
-        for (size_t s = 0; s < in.plan.stages.size(); ++s) {
+        for (size_t s = 0; s < in.plan.stages.size(); ++s)
             m_drawn[s] = read[s] && !in.here[s] && !in.plan.stages[s].left;
-            if (m_drawn[s])
-                for (const int r : in.plan.stages[s].reads)
-                    wanted[r] = 1;
-        }
         m_layers.assign(2 * count, -1);
         int layers = 0;
         std::vector<std::pair<int, const std::vector<float>*>> made;   // on the CPU
         for (size_t s = 0; s < in.plan.stages.size(); ++s) {
             const PlannedStage& stage = in.plan.stages[s];
+            if (!read[s] || stage.left)
+                continue;
             for (int i = stage.map; i < stage.map + stage.maps; ++i) {
-                if (!wanted[i] || stage.left)
-                    continue;
                 m_layers[2 * i] = layers++;
                 m_layers[2 * i + 1] = stage.neutral == PlannedStage::Same ? m_layers[2 * i] : stage.neutral == PlannedStage::Again ? layers++ : -1;
                 if (in.here[s]) {
@@ -229,8 +221,12 @@ private:
     // ---- the stages
 
     void draw(const PlannedStage& s) {
-        if (s.kind == PlannedStage::Round)
-            return drawRound();
+        if (s.kind == PlannedStage::Edges)
+            return drawRound(s, in.points.fine, in.points.edge);
+        if (s.kind == PlannedStage::BroadEdges)
+            return drawRound(s, in.points.broad, in.points.wide);
+        if (s.kind == PlannedStage::Enclosure)
+            return drawRound(s, in.scene, EnclosureReach(in.surface.texel), "#define ENCLOSURE\n");
         if (s.kind == PlannedStage::Contact) {
             std::vector<Four> marks;
             for (const Contact& c : in.contacts)
@@ -279,29 +275,22 @@ private:
     }
     void dropCells(Cells& c) { drop(c.ends), drop(c.points), drop(c.normals); }
 
-    void drawRound() {
-        const auto one = [&](const char* name, const PointCloud& cloud, const Reach& reach, const char* defines, int map, int second) {
-            if (m_layers[2 * map] < 0 && (second < 0 || m_layers[2 * second] < 0))
-                return;
-            const auto &p = cloud.positions(), &n = cloud.normals();
-            Cells c = upload(BucketsOf(p.size(), reach.radius, [&](size_t i, Four& at, Four& normal) {
-                at = {p[i][0], p[i][1], p[i][2], 0}, normal = {n[i][0], n[i][1], n[i][2], 0};
-                return true;
-            }), reach.radius);
-            Texture a = newImage(R32F, W, H), b = newImage(R32F, W, H);
-            use(defines, {{"gl/buckets.glsl"}, {"neighbours.glsl"}, {"gl/round.frag"}});
-            setCells(c);
-            drawInto({a, b});
-            drawOver(a, kLongRows);
-            storeMap(map, false, 0);
-            if (second >= 0)
-                storeMap(second, false, 1);
-            drop(a), drop(b), dropCells(c);
-            lap(name);
-        };
-        one("edges", in.points.fine, in.points.edge, "", 0, 1);
-        one("broad edges", in.points.broad, in.points.wide, "", 2, -1);
-        one("enclosure", in.scene, EnclosureReach(in.surface.texel), "#define ENCLOSURE\n", 3, -1);
+    // What is measured of the solid round each texel, by the points near it.
+    void drawRound(const PlannedStage& s, const PointCloud& cloud, const Reach& reach, const char* defines = "") {
+        const auto &p = cloud.positions(), &n = cloud.normals();
+        Cells c = upload(BucketsOf(p.size(), reach.radius, [&](size_t i, Four& at, Four& normal) {
+            at = {p[i][0], p[i][1], p[i][2], 0}, normal = {n[i][0], n[i][1], n[i][2], 0};
+            return true;
+        }), reach.radius);
+        Texture a = newImage(R32F, W, H), b = newImage(R32F, W, H);
+        use(defines, {{"gl/buckets.glsl"}, {"neighbours.glsl"}, {"gl/round.frag"}});
+        setCells(c);
+        drawInto({a, b});
+        drawOver(a, kLongRows);
+        storeMap(s.map, false, 0);
+        if (s.maps > 1)
+            storeMap(s.map + 1, false, 1);
+        drop(a), drop(b), dropCells(c);
     }
 
     void drawExposure(const PlannedStage& s, const Vec3& toward) {

@@ -75,7 +75,8 @@ void Recorder::allocateMaps() {
     data.dist = recording.memory(texels * 4);
     data.chart = recording.memory(texels * 4);
     for (int i = 0; i < prepared.maps; ++i)
-        data.maps[i] = data.neutral[i] = recording.memory(texels * 4);
+        if (prepared.readMaps >> i & 1)
+            data.maps[i] = data.neutral[i] = recording.memory(texels * 4);
 
     // With the placement neutral, a map that reads it is 0 everywhere, or drawn again.
     for (int i = 0; i < prepared.maps; ++i)
@@ -218,6 +219,8 @@ void Recorder::measure() {
 
     const auto measureRound = [&](const std::string& stage, const Spirv& shader, const Reach& reach, uint64_t seed, const PointCloud::Box& box,
                                   uint64_t first, uint64_t second) {
+        if (!first)   // (nothing reads it)
+            return;
         const Cloud points = cloud(reach.spacing, reach.radius, seed, box);
         recording.lap("clouds");
         everyTexel(stage + ofTexel, shader, with(NeighboursParameters{points.ends, points.points, points.normals, first, second, points.perCell, reach.radius, points.mask}));
@@ -228,6 +231,8 @@ void Recorder::measure() {
     measureRound("edges", kNeighbours, EdgeReach(texel), data.seed ^ 0x51, in.clip, data.maps[0], data.maps[1]);
     measureRound("broad edges", kNeighbours, BroadReach(texel), data.seed ^ 0x52, in.clip, data.maps[2], 0);
     measureRound("enclosure", kNeighbours_ENCLOSURE, EnclosureReach(texel), in.nearSeed, in.near, data.maps[3], 0);
+    if (!data.maps[4])
+        return;
     everyTexel("contacts", kContact, with(ContactParameters{data.maps[4]}));
     recording.barrier();
     recording.lap("contacts");
@@ -290,10 +295,13 @@ Recorder::Cloud Recorder::cloud(float spacing, float radius, uint64_t seed, cons
 void Recorder::generate() {
     const std::vector<Generator>& generators = prepared.material.generators;
     // (first: they stay for all the generators)
-    for (const Generator& gen : generators)
-        if ((gen.type == GeneratorType::Exposure || gen.type == GeneratorType::Flow) && !(in.options.intrinsic && Material::Impl::Placed(gen)))
+    for (size_t i = 0; i < generators.size(); ++i)
+        if (const Generator& gen = generators[i]; prepared.generators[i].read && (gen.type == GeneratorType::Exposure || gen.type == GeneratorType::Flow) &&
+                                                  !(in.options.intrinsic && Material::Impl::Placed(gen)))
             prepareRays();
     for (size_t i = 0; i < generators.size(); ++i) {
+        if (!prepared.generators[i].read)
+            continue;
         const uint64_t mark = recording.mark();
         draw(generators[i], prepared.generators[i]);
         recording.barrier();
