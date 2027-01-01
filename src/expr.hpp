@@ -75,6 +75,12 @@ public:
     // The maps and lets it reads (their indices, as compiled).
     void references(std::vector<int>& maps, std::vector<int>& lets) const;
     bool readsUnder() const;
+    // The same, with what hangs on nothing but `known` worked out once: its parameters are known's first values, and a let
+    // is the known value lets[its index], if that is not -1. What is worked out is added to `known`, to be the parameters
+    // it is evaluated with.
+    Expr with(std::vector<Val>& known, const std::vector<int>& lets) const;
+    // Which value of `known` it is, as `with` leaves it (-1: it hangs on the texel).
+    int asKnown() const;
 
     struct Node;
     struct Program;

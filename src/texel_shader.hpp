@@ -32,6 +32,9 @@ struct TexelLook {
     float height = 0;
 };
 
+// Which of a material's lets are read (by index): `exprs` theirs, `values` the let values that the rest reads.
+std::vector<char> LetsRead(const Material::Impl& material, const std::vector<const Expr*>& exprs, const std::vector<int>& values);
+
 class TexelShader {
 public:
     TexelShader(const Material::Impl& material, const std::vector<Val>& params, const SurfaceMaps& surface, const DrawnParts& parts);
@@ -51,7 +54,13 @@ private:
     const Material::Impl& m_material;
     const SurfaceMaps& m_surface;
     DrawnParts m_parts;
-    std::vector<const Expr*> m_letExprs;   // (or their baked values)
+    // The material's, for this bake: what hangs on the parameters alone is worked out once, into m_known (the parameters first).
+    std::vector<Val> m_known;
+    std::vector<Expr> m_letExprs;   // (or their baked values)
+    std::vector<size_t> m_letsRead;   // the ones that something drawn reads: no others are worked out
+    std::vector<Material::Impl::Layer> m_layers;
+    std::vector<Material::Impl::DetailLayer> m_detailLayers;
+    Expr m_fineAmount;
     std::vector<char> m_left, m_onlyHeight;   // of each layer
     float m_extraLeast = 0, m_extraMost = 1;
 

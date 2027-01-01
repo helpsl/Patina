@@ -9,6 +9,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
+#include <optional>
 #include <stdexcept>
 
 namespace patina::detail {
@@ -675,6 +677,62 @@ Val EvalStep(const Expr::Program::Step& step, const std::vector<Val>& args) {
     slot.push_back({});
     Run(p, {}, slot.data(), args.size());
     return slot.back();
+}
+
+Expr Expr::with(std::vector<Val>& known, const std::vector<int>& lets) const {
+    if (!m_program)
+        return *this;
+    const Program& from = *m_program;
+    const size_t n = from.steps.size();
+    std::vector<std::optional<Val>> values(n);
+    const auto valueOf = [&](const Program::Step& s) -> std::optional<Val> {
+        switch (s.kind) {
+        case Node::Const: return Val{{static_cast<float>(s.value), 0, 0}, 1};
+        case Node::Param: return known[s.index];
+        case Node::Let: return lets[s.index] < 0 ? std::nullopt : std::optional<Val>(known[lets[s.index]]);
+        default: break;
+        }
+        // (grains that go on over a tile read the tile)
+        const bool overTile = s.kind == Node::Call && (s.fn == Node::Grains || s.fn == Node::GrainPoint || s.fn == Node::GrainEdge) && s.argCount > 8;
+        if (!s.argCount || ReadsTexel(s) || overTile)
+            return std::nullopt;
+        std::vector<Val> args;
+        for (int k = 0; k < s.argCount; ++k) {
+            const std::optional<Val>& arg = values[from.args[s.firstArg + k]];
+            if (!arg)
+                return std::nullopt;
+            args.push_back(*arg);
+        }
+        return EvalStep(s, args);
+    };
+    for (size_t i = 0; i < n; ++i)
+        values[i] = valueOf(from.steps[i]);
+
+    auto made = std::make_shared<Program>();
+    const std::function<int(int)> add = [&](int i) {
+        Program::Step s = from.steps[i];
+        std::vector<int> args;
+        if (values[i]) {
+            if (s.kind != Node::Param) {
+                s.index = s.kind == Node::Let ? lets[s.index] : static_cast<int>(known.size());
+                if (s.kind != Node::Let)
+                    known.push_back(*values[i]);
+            }
+            s.kind = Node::Param, s.argCount = 0;
+        } else
+            for (int k = 0; k < s.argCount; ++k)
+                args.push_back(add(from.args[s.firstArg + k]));
+        s.firstArg = static_cast<int>(made->args.size());
+        made->args.insert(made->args.end(), args.begin(), args.end());
+        made->steps.push_back(s);
+        return static_cast<int>(made->steps.size()) - 1;
+    };
+    add(static_cast<int>(n) - 1);
+    return Of(std::move(made), m_text);
+}
+
+int Expr::asKnown() const {
+    return m_program && m_program->steps.back().kind == Node::Param ? m_program->steps.back().index : -1;
 }
 
 int Expr::size() const { return m_program->steps.back().size; }

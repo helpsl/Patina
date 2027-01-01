@@ -1,6 +1,7 @@
 #include "spirv_graph.hpp"
 
 #include "../expr_program.hpp"
+#include "../texel_shader.hpp"
 
 #include <array>
 #include <algorithm>
@@ -576,6 +577,22 @@ private:
 
 // (These do as the CPU does: TexelShader.)
 
+// (the lets that no layer, mask, detail or debug value reads: left out, whatever is drawn of those)
+std::vector<char> LetsWritten(const Material::Impl& m, const std::vector<const Expr*>& letExpr) {
+    std::vector<int> maps, read(m.debug, m.debug + 3);
+    if (m.mask.on)
+        read.insert(read.end(), {m.mask.placement, m.mask.noise});
+    for (const Material::Impl::Layer& layer : m.layers) {
+        for (const Material::Impl::Op& op : layer.ops)
+            op.to.references(maps, read), op.mask.references(maps, read);
+        layer.over.references(maps, read);
+    }
+    for (const Material::Impl::DetailLayer& d : m.detailLayers)
+        d.field.references(maps, read), d.bakedMask.references(maps, read);
+    m.fineDetail.amount.references(maps, read);
+    return LetsRead(m, letExpr, read);
+}
+
 std::vector<Value> WriteLets(Writer& w, const Material::Impl& m, const GraphOptions& o) {
     std::vector<const Expr*> letExpr;
     for (const Material::Impl::Let& let : m.lets)
@@ -583,8 +600,11 @@ std::vector<Value> WriteLets(Writer& w, const Material::Impl& m, const GraphOpti
     if (o.fine)
         for (const auto& [let, e] : m.fineDetail.bakedValues)
             letExpr[let] = &e;
+    const std::vector<char> written = LetsWritten(m, letExpr);
     std::vector<Value> lets(m.letCount);
     for (size_t i = 0; i < m.lets.size(); ++i) {
+        if (!written[i])
+            continue;
         const Material::Impl::Let& let = m.lets[i];
         const Value v = w.expression(*letExpr[i], lets);
         if (let.count == 2) {
