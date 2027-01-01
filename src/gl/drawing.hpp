@@ -37,6 +37,7 @@ protected:
     // Without `data` it is to be drawn all over, or cleared: it may be one from before, with what was in it.
     unsigned newTexture(unsigned target);
     Texture newImage(unsigned internal, int w, int h, const void* data = nullptr);
+    Texture newLayers(unsigned internal, int w, int h, int layers);   // each to be drawn or filled all over
     template <class T>
     Texture newList(unsigned internal, std::vector<T> values) {
         values.resize(WholeRows(values.size()));

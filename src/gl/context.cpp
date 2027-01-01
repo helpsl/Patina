@@ -95,9 +95,9 @@ Context::Program& Context::program(const std::string& defines, const std::vector
     return m_programs[key] = {p};
 }
 
-unsigned Context::takeImage(unsigned internal, int w, int h) {
+unsigned Context::takeImage(unsigned internal, int w, int h, int layers) {
     for (size_t i = m_images.size(); i-- > 0;)
-        if (const Image t = m_images[i]; t.internal == internal && t.w == w && t.h == h) {
+        if (const Image t = m_images[i]; t.internal == internal && t.w == w && t.h == h && t.layers == layers) {
             m_images.erase(m_images.begin() + static_cast<std::ptrdiff_t>(i));
             return t.id;
         }
@@ -109,7 +109,7 @@ void Context::keepImage(const Image& image) { m_images.push_back(image); }
 void Context::trimImages(uint64_t most) {
     const auto bytes = [](const Image& t) {
         const uint64_t texel = t.internal == RGBA32F || t.internal == RGBA32UI ? 16 : t.internal == RGBA16F || t.internal == RG32F ? 8 : t.internal == R8 || t.internal == R8UI ? 1 : 4;
-        return texel * uint64_t(t.w) * uint64_t(t.h);
+        return texel * uint64_t(t.w) * uint64_t(t.h) * uint64_t(std::max(1, t.layers));
     };
     uint64_t kept = 0;
     size_t first = m_images.size();

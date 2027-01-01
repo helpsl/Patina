@@ -132,6 +132,7 @@ public:
     const SurfaceMaps& traced() {
         if (!surface.chart.empty())
             return surface;
+        m_timer.last = std::chrono::steady_clock::now();   // (WebGL2's stages before it have a timer of their own)
         TraceTexels(surface, m_mesh, m_atlas, m_pose);
         for (size_t i = surface.maps.size(); i < plan.maps.size(); ++i)
             surface.add(plan.maps[i]);

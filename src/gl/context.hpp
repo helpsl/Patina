@@ -92,9 +92,9 @@ struct Context {
     // what was drawn there last.
     struct Image {
         unsigned id = 0, internal = 0;
-        int w = 0, h = 0;
+        int w = 0, h = 0, layers = 0;   // (0: not an array)
     };
-    unsigned takeImage(unsigned internal, int w, int h);   // 0: none such
+    unsigned takeImage(unsigned internal, int w, int h, int layers = 0);   // 0: none such
     void keepImage(const Image& image);
     void trimImages(uint64_t most = kMostKept);            // those not used for longest go
     void deleteTexture(unsigned id);

@@ -74,6 +74,17 @@ Texture Drawing::newImage(unsigned internal, int w, int h, const void* data) {
     return t;
 }
 
+Texture Drawing::newLayers(unsigned internal, int w, int h, int layers) {
+    unsigned id = g.takeImage(internal, w, h, layers);
+    if (!id) {
+        id = newTexture(TEXTURE_2D_ARRAY);
+        const auto [format, type] = FormatOf(internal);
+        g.TexImage3D(TEXTURE_2D_ARRAY, 0, static_cast<int>(internal), w, h, layers, 0, format, type, nullptr);
+    }
+    m_textures[id] = {id, internal, w, h, layers};
+    return {id, TEXTURE_2D_ARRAY, w, h};
+}
+
 void Drawing::drop(Texture& t) {
     if (t.id) {
         release(t.id, m_textures[t.id]);

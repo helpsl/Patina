@@ -115,6 +115,13 @@ private:
         m_timer.lap("gl." + stage);
     }
 
+    // (its time is told by itself)
+    const SurfaceMaps& traced() {
+        const SurfaceMaps& texels = in.traced();
+        m_timer.last = std::chrono::steady_clock::now();
+        return texels;
+    }
+
     // A program to draw with, with what they all read.
     void use(Context::Program& program) {
         start(program);
@@ -186,8 +193,9 @@ private:
         }
         if (layers > g.maxLayers)
             throw Failed("too many maps");
-        m_maps = {newTexture(TEXTURE_2D_ARRAY), TEXTURE_2D_ARRAY, W, H};
-        g.TexImage3D(TEXTURE_2D_ARRAY, 0, R32F, layers ? W : 1, layers ? H : 1, std::max(1, layers), 0, RED, FLOAT, nullptr);
+        m_maps = newLayers(R32F, layers ? W : 1, layers ? H : 1, std::max(1, layers));
+        if (!made.empty())
+            g.ActiveTexture(TEXTURE0 + kSpareUnit), g.BindTexture(TEXTURE_2D_ARRAY, m_maps.id);
         for (const auto& [layer, values] : made)
             g.TexSubImage3D(TEXTURE_2D_ARRAY, 0, 0, 0, layer, W, H, 1, RED, FLOAT, values->data());
     }
@@ -442,7 +450,7 @@ private:
         if (uint64_t(all.trees) * all.strokes > 1u << 24)
             throw Failed(std::format("{} trees of {} branches", all.trees, all.strokes));
         std::vector<std::array<uint32_t, 3>> strokes;
-        const std::vector<BranchRun> runs = BranchList(in.traced(), in.atlas, b.options, all, strokes);
+        const std::vector<BranchRun> runs = BranchList(traced(), in.atlas, b.options, all, strokes);
         b.reached = newImage(R32F, W, H), b.reachedDepth = newImage(DEPTH_COMPONENT32F, W, H);
         clear(b.reached, &b.reachedDepth);
         if (isRead(s.map + 1, neutral))
@@ -588,7 +596,7 @@ private:
     }
 
     void drawBlur(const PlannedStage& s, bool neutral) {
-        const SurfaceMaps& t = in.traced();
+        const SurfaceMaps& t = traced();
         const float radius = BlurRadius(s.generator->radius, t.texel);
         const BlurSquares squares = SquaresOf(radius, t.texel, t.tile);
         const bool many = squares.side > 1;
