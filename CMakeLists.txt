@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Patina VERSION 0.5.0 LANGUAGES CXX)
+project(Patina VERSION 0.5.1 LANGUAGES CXX)
 
 # Patina: textures generated from geometry, the way a texturing tool bakes
 # them -- a part's faces unwrapped into an atlas, and per texel what the solid
