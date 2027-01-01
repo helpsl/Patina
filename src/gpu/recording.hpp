@@ -2,44 +2,23 @@
 
 // A bake written into command buffers, and how long its dispatches may be.
 
+#include "blocks.hpp"
 #include "device.hpp"
+#include "pace.hpp"
 #include "part_data.hpp"
 #include "shaders.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <map>
-#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace patina::gpu {
 
-constexpr double kFirstDispatchItems = 131072;   // of a stage not yet timed
-
-// How long each stage takes on this device, from the bakes before: what a dispatch of it may cover.
-class Pace {
-public:
-    std::atomic<uint32_t> fixedGroups = 0;     // for the tests: a dispatch's groups, whatever the pace (0: by the pace)
-    std::atomic<double> submissionNs = 0;      // the longest a submission may be (0: kFullSpeedSubmissionNs)
-
-    // `firstItems`: how many a dispatch of a stage not yet timed may have.
-    double nsPerItem(const std::string& stage, double firstItems);
-    bool knows(const std::string& stage);
-    void learn(const std::string& stage, double nsPerItem);
-    // How many groups (or rows of them) a dispatch gets.
-    uint32_t groups(double most, double least) const;
-
-private:
-    std::mutex m_mutex;
-    std::map<std::string, double> m_nsPerItem;
-};
-extern Pace s_pace;
-
 // One command buffer for each submission: as long as the host's pace has them, or, without one, long enough to lose nothing
 // between them and short enough that none is near the time a bake is given, or a driver gives. With no slot it is a dry run, which
-// only finds how much memory the bake takes: the same code runs twice.
+// only finds how much memory the bake takes: the same code runs twice. (So nothing it asks memory for may hang on the pace.)
 class Recording {
 public:
     Recording(Device& device, Slot* slot);
@@ -47,13 +26,15 @@ public:
     Recording(const Recording&) = delete;
 
     bool dry() const { return !m_slot; }
-    uint64_t deviceSize = 0, uploadSize = 0, readbackSize = 0;
+    uint64_t uploadSize = 0;
+    // What a dry run found: what there is to have room for (`uploadBytes`: how much it uploads, which it was not told at first).
+    Needs needs();
 
     // ---- Memory: each gives an address for the shaders.
     uint64_t memory(uint64_t bytes, uint64_t align = 16);
     // Memory taken after a mark is free again, for what is recorded later, once it is given back.
-    uint64_t mark() const { return m_top; }
-    void freeSince(uint64_t mark) { m_top = mark; }
+    uint64_t mark() { return m_memory.mark(); }
+    void freeSince(uint64_t mark) { m_memory.freeSince(mark); }
     // What the CPU writes, at `written` until the bake is submitted (null in a dry run).
     uint64_t upload(uint64_t bytes, void** written);
     template <class T>
@@ -67,12 +48,14 @@ public:
 
     // An image (or numbers) for the CPU: where the shaders write it, and where it is in the readback memory.
     struct Output {
-        uint64_t address = 0, offset = 0, size = 0;
+        uint64_t address = 0;
+        Place at;
+        uint64_t size = 0;
     };
     Output output(uint64_t bytes);
     // Of what the shaders go on using where it is.
     Output outputCopyOf(uint64_t address, uint64_t bytes);
-    const uint8_t* read(const Output& o) const { return m_slot->readback.mapped + o.offset; }
+    const uint8_t* read(const Output& o) const { return m_slot->readback[o.at.block].mapped + o.at.offset; }
 
     // ---- Commands.
     void begin(uint64_t uploadBytes);
@@ -88,9 +71,9 @@ public:
     void dispatch(const Spirv& shader, const Push& push, uint32_t x, uint32_t y = 1);
     // Over `count` items, `local` a group, in dispatches of what the stage's pace allows.
     void dispatchItems(const std::string& stage, const Spirv& shader, Push push, uint64_t count, uint32_t local = 64);
-    // Over w x h texels, in rows of 8 x 8 groups, or parts of a row.
+    // Over w x h texels, in rows of 8 x 8 groups, or parts of a row: of the rows of groups, `rows` from `firstRow` on.
     void dispatchTexels(const std::string& stage, const Spirv& shader, Push push, uint32_t w, uint32_t h, Condition when = Always,
-                        double firstItems = kFirstDispatchItems);
+                        double firstItems = kFirstDispatchItems, uint32_t firstRow = 0, uint32_t rows = ~0u);
     // Which texels of the atlas a chart may have: the others take next to no time, and are most of some rows.
     void setCharts(const Atlas& atlas);
     // A condition's indirect dispatches, kMostIndirect of them: for condition.comp.
@@ -105,10 +88,11 @@ public:
     void readTimes(const char* part, bool print);
 
 private:
-    // Dispatches of one stage, between a stamp and the next.
+    // Dispatches of one stage, between a stamp and the next: in so many waves (pace.hpp), the barriers between them.
     struct Stretch {
         std::string stage;
         double items;
+        uint32_t waves;
         uint32_t firstStamp;
     };
     struct Lap {
@@ -122,15 +106,22 @@ private:
         uint32_t count() const { return static_cast<uint32_t>(ticks.size()); }
     };
 
-    uint64_t reserveReadback(uint64_t bytes);
-    // Tells that what comes next takes about so long: it gets a submission of its own if this one would get longer than the pace
-    // allows. `items`: how many of the stage it is timed for (0: it isn't); `timed`: false where `ns` is only a guess.
-    void expect(const std::string& stage, double items, double ns, bool timed = true);
+    // What comes next: how many of the stage it is timed for (0: it isn't), about how long they take, and how long a wave is at most.
+    struct Expected {
+        double items = 0, ns = 0, startNs = 0, waveNs = 1e30;
+        bool timed = true;   // false: only a guess
+    };
+
+    Place reserveReadback(uint64_t bytes);
+    // It gets a submission of its own if this one would get longer than the pace allows.
+    void expect(const std::string& stage, const Expected& what);
     void openCommands();
     void closeCommands();
     void copy(VkBuffer from, uint64_t fromAt, VkBuffer to, uint64_t toAt, uint64_t bytes);
+    // The buffer a piece of the device's memory is in.
+    const Buffer& holds(uint64_t address) const;
     void bind(const Spirv& shader, const Push& push);
-    void dispatchIf(Condition when, const Spirv& shader, const Push& push, uint32_t x, uint32_t y, double ns, bool timed);
+    void dispatchIf(Condition when, const Spirv& shader, const Push& push, uint32_t x, uint32_t y, const Expected& what);
     void stamp();
     void learnPace(const Stamps& stamps) const;
     void printTimes(const char* part, const Stamps& stamps) const;
@@ -138,11 +129,13 @@ private:
     Device& m_device;
     Slot* m_slot;
     bool m_fullSpeed;
-    double m_mostSubmissionNs, m_mostDispatchNs;
-    uint64_t m_top = 0, m_uploadCopy = 0;
+    double m_mostSubmissionNs;
+    Blocks m_memory, m_readback;
+    uint64_t m_uploadCopy = 0;
     std::vector<Output> m_copies;   // from the device's memory, at the end
 
-    double m_submissionNs = 0;      // what the open submission takes so far
+    double m_submissionNs = 0;      // what the open submission takes so far, in so many waves
+    uint32_t m_submissionWaves = 0;
     VkPipeline m_bound = VK_NULL_HANDLE;
     std::map<const uint32_t*, VkPipeline> m_pipelines;
     std::vector<VkAccelerationStructureKHR> m_structures;
@@ -155,12 +148,13 @@ private:
     std::vector<uint32_t> m_coveredBefore;   // the texels a chart may have before each group of its row, and in all of it
 
     uint32_t m_stampCount = 0;
-    std::vector<uint32_t> m_submissionStamps;   // the first of each submission but the first
     std::vector<Lap> m_laps;
     std::map<size_t, uint32_t> m_lapDispatches;
     std::vector<Stretch> m_stretches;
     std::string m_stage;            // the open stretch's
-    double m_stretchNs = 0, m_stretchItems = 0;
+    double m_stretchNs = 0, m_stretchItems = 0;   // (m_stretchNs: without the waves' starts)
+    uint32_t m_stretchWaves = 0;
+    bool m_newWave = true, m_closeStretch = false;   // (what comes next starts a wave; and a stretch)
 };
 
 } // namespace patina::gpu

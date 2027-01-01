@@ -3,6 +3,7 @@
 // A Vulkan device of Patina's own, for compute alone, at a low priority: opened when first asked for (the loader too,
 // so nothing links to it). Every failure is a GpuError: the part is then baked on the CPU.
 
+#include "blocks.hpp"
 #include "gpu.hpp"
 
 #include <vulkan/vulkan_core.h>
@@ -10,6 +11,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <future>
 #include <map>
 #include <memory>
@@ -64,15 +66,24 @@ struct Buffer {
 
 constexpr size_t kSlots = 3;   // bakes in flight
 
+// What a bake asks for, in order; its uploads are one piece.
+struct Needs {
+    std::vector<Blocks::Asked> device, readback;
+    uint64_t upload = 0;
+};
+constexpr uint64_t kDeviceBlock = 32ull << 20, kReadbackBlock = 8ull << 20;   // (or one piece that is larger)
+
 enum class Memory { Device, Upload, Readback };
 
 // What a bake in flight works with: kept for the next one.
 struct Slot {
-    Buffer device, upload, readback;
+    std::vector<Buffer> device, readback;
+    Buffer upload;
     VkCommandPool pool = VK_NULL_HANDLE;
     std::vector<VkCommandBuffer> commands;   // one for each submission; the last bake had `used` of them
     uint32_t used = 0;
     VkQueryPool queries = VK_NULL_HANDLE;
+    std::vector<std::pair<uint32_t, uint32_t>> stamps;   // each submission's first and last of the queries
     VkFence fence = VK_NULL_HANDLE;
     bool busy = false;
     // Given up while a submission was still at work: everything it uses stays as it is until that is done. left: the bake is
@@ -101,6 +112,10 @@ public:
     // How long the card is left alone between two submissions, in ns, the bakes' beside each other included; less than 0: not at
     // all, and bakes don't take turns. Heeded from the next submission on.
     static void Idle(double ns);
+    // The memory the host allows, in bytes (0: as much as Patina takes by itself). At a pace, a part that needs more isn't baked here.
+    static void MostMemory(uint64_t bytes);
+    // The longest submission since it was last asked to `restart`, in ns, by the card's own clock.
+    static double LongestSubmission(bool restart);
     // For the tests: forgets the failures so far and the device (if `forget`), and has the next bake meet `what`.
     static void FailNext(Failure what, bool forget);
 
@@ -116,11 +131,11 @@ public:
     bool uploadIsLocal = false, readbackIsLocal = false;   // memory shared with the CPU is the device's own
     float nsPerTick = 1;
     uint32_t scratchAlignment = 256;
-    uint64_t largestBuffer = 0, budget = 0;
+    uint64_t largestBuffer = 0, largestPart = 0;
 
     void check(VkResult result, const char* what) const;
-    // A slot with at least so much of each memory; waits while others are at work and there is no room beside them.
-    Slot& take(uint64_t device, uint64_t upload, uint64_t readback);
+    // A slot with room for all that; waits while others are at work and there is no room beside them.
+    Slot& take(const Needs& needs);
     void give(Slot& slot);
     // The pipeline of a shader (by what it is: made once, by whoever asks first; only those who need that one wait for it).
     VkPipeline pipeline(const uint32_t* code, size_t words);
@@ -142,7 +157,10 @@ private:
     void destroy();
     void allocate(Buffer& b, uint64_t size, Memory kind);
     void release(Buffer& b);
-    void releaseIdle();
+    // What the slot holds given back, a block at a time, the card left alone between them at a pace; until `enough` says so.
+    void releaseMemory(Slot& slot, const std::function<bool()>& enough);
+    uint64_t budget() const;
+    void noteLength(const Slot& slot, uint32_t submission) const;
 
     void* m_loader = nullptr;
     VkInstance m_instance = VK_NULL_HANDLE;
@@ -150,6 +168,7 @@ private:
     VkPhysicalDeviceMemoryProperties m_memory{};
     VkQueue m_queue = VK_NULL_HANDLE;
     uint32_t m_family = 0;
+    uint64_t m_budget = 0;
     int m_memoryType[3] = {-1, -1, -1};
     bool m_coherent = true;   // the readback memory
     VkPipelineCache m_cache = VK_NULL_HANDLE;

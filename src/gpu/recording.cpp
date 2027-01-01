@@ -8,48 +8,27 @@ namespace patina::gpu {
 
 namespace {
 
-constexpr double kMostDispatchNs = 1.5e6;   // so a frame beside a bake never waits for long
-constexpr double kFullSpeedSubmissionNs = 100e6;
 constexpr double kUntimed = 32;             // a stage not yet timed may take so much longer than thought: fewer go in a submission
 constexpr double kCopyNsPerByte = 0.2;      // between two memories, at worst
 constexpr double kEmptyTexelNs = 0.15;      // a texel no chart has
 constexpr uint32_t kMostIndirectOfPass = 64;
-constexpr double kLeastItemsToLearn = 20000;
+constexpr double kLeastItemsToTry = 4000;   // of a stage not yet timed, for its first dispatch to be a short one
 constexpr uint64_t kDryAddress = 1ull << 20;   // (not 0, which means none)
 
-uint64_t RoundUp(uint64_t size, uint64_t align) { return (size + align - 1) / align * align; }
+std::vector<uint64_t> SizesOf(const std::vector<Buffer>& blocks) {
+    std::vector<uint64_t> out;
+    for (const Buffer& b : blocks)
+        out.push_back(b.size);
+    return out;
+}
 
 } // namespace
-
-Pace s_pace;
-
-double Pace::nsPerItem(const std::string& stage, double firstItems) {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    const auto at = m_nsPerItem.find(stage);
-    return at == m_nsPerItem.end() ? kMostDispatchNs / firstItems : at->second;
-}
-
-bool Pace::knows(const std::string& stage) {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    return m_nsPerItem.contains(stage);
-}
-
-void Pace::learn(const std::string& stage, double nsPerItem) {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    const double now = std::max(0.02, 1.25 * nsPerItem);   // (a little in hand)
-    const auto [at, added] = m_nsPerItem.try_emplace(stage, now);
-    if (!added)
-        at->second = std::min(now, 2 * at->second);   // (a time may hold a wait for a frame: longer, never shorter)
-}
-
-uint32_t Pace::groups(double most, double least) const {
-    return fixedGroups ? fixedGroups.load() : static_cast<uint32_t>(std::clamp(most, least, 65535.0));
-}
 
 Recording::Recording(Device& device, Slot* slot)
   : m_device(device), m_slot(slot), m_fullSpeed(!(s_pace.submissionNs > 0)),
     m_mostSubmissionNs(m_fullSpeed ? kFullSpeedSubmissionNs : s_pace.submissionNs.load()),
-    m_mostDispatchNs(std::min(m_mostSubmissionNs, kMostDispatchNs)) { }
+    m_memory(slot ? SizesOf(slot->device) : std::vector<uint64_t>{}, slot ? 0 : kDeviceBlock),
+    m_readback(slot ? SizesOf(slot->readback) : std::vector<uint64_t>{}, slot ? 0 : kReadbackBlock) { }
 
 Recording::~Recording() {
     if (m_slot && m_slot->abandoned) {   // (the device may still be reading them)
@@ -63,31 +42,37 @@ Recording::~Recording() {
 // ---- Memory
 
 uint64_t Recording::memory(uint64_t bytes, uint64_t align) {
-    m_top = RoundUp(m_top, align);
-    const uint64_t at = m_top;
-    m_top += bytes;
-    deviceSize = std::max(deviceSize, m_top);
-    return (dry() ? kDryAddress : m_slot->device.address) + at;
+    const Place at = m_memory.take(bytes, align);
+    return (dry() ? kDryAddress : m_slot->device[at.block].address) + at.offset;
+}
+
+const Buffer& Recording::holds(uint64_t address) const {
+    for (const Buffer& b : m_slot->device)
+        if (address >= b.address && address < b.address + b.size)
+            return b;
+    throw GpuError("memory that is nowhere");
+}
+
+Needs Recording::needs() {
+    Needs out{std::move(m_memory.asked()), std::move(m_readback.asked()), uploadSize};
+    if (!m_device.uploadIsLocal)
+        out.device.front().bytes = uploadSize;   // (begin()'s copy)
+    return out;
 }
 
 uint64_t Recording::upload(uint64_t bytes, void** written) {
-    uploadSize = RoundUp(uploadSize, 16);
+    uploadSize = (uploadSize + 15) / 16 * 16;
     const uint64_t at = uploadSize;
     uploadSize += bytes;
     *written = dry() ? nullptr : m_slot->upload.mapped + at;
     return (dry() ? kDryAddress : m_device.uploadIsLocal ? m_slot->upload.address : m_uploadCopy) + at;
 }
 
-uint64_t Recording::reserveReadback(uint64_t bytes) {
-    readbackSize = RoundUp(readbackSize, 64);
-    const uint64_t offset = readbackSize;
-    readbackSize += bytes;
-    return offset;
-}
+Place Recording::reserveReadback(uint64_t bytes) { return m_readback.take(bytes, 64); }
 
 Recording::Output Recording::output(uint64_t bytes) {
     Output out{0, reserveReadback(bytes), bytes};
-    out.address = m_device.readbackIsLocal ? (dry() ? kDryAddress : m_slot->readback.address) + out.offset : memory(bytes);
+    out.address = m_device.readbackIsLocal ? (dry() ? kDryAddress : m_slot->readback[out.at.block].address) + out.at.offset : memory(bytes);
     if (!m_device.readbackIsLocal)
         m_copies.push_back(out);
     return out;
@@ -113,11 +98,14 @@ void Recording::begin(uint64_t uploadBytes) {
     std::memset(written, 0, indirectBytes);
     m_device.check(m_device.vk.ResetCommandPool(m_device.handle, m_slot->pool, 0), "vkResetCommandPool");
     m_slot->used = 0;
+    m_slot->stamps.clear();
     openCommands();
     m_device.vk.CmdResetQueryPool(commands(), m_slot->queries, 0, kQueries);
     stamp();
-    if (!m_device.uploadIsLocal)
-        copy(m_slot->upload.buffer, 0, m_slot->device.buffer, m_uploadCopy - m_slot->device.address, uploadBytes);
+    if (!m_device.uploadIsLocal) {
+        const Buffer& to = holds(m_uploadCopy);
+        copy(m_slot->upload.buffer, 0, to.buffer, m_uploadCopy - to.address, uploadBytes);
+    }
     barrier();
     lap("upload");
 }
@@ -125,8 +113,11 @@ void Recording::begin(uint64_t uploadBytes) {
 void Recording::end() {
     if (dry())
         return;
-    for (const Output& o : m_copies)
-        copy(m_slot->device.buffer, o.address - m_slot->device.address, m_slot->readback.buffer, o.offset, o.size);
+    for (const Output& o : m_copies) {
+        const Buffer& from = holds(o.address);
+        copy(from.buffer, o.address - from.address, m_slot->readback[o.at.block].buffer, o.at.offset, o.size);
+    }
+    lap("read back");
     VkMemoryBarrier seen{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_HOST_READ_BIT};
     m_device.vk.CmdPipelineBarrier(commands(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &seen, 0, nullptr, 0, nullptr);
     closeCommands();
@@ -147,45 +138,54 @@ void Recording::openCommands() {
     info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     m_device.check(m_device.vk.BeginCommandBuffer(commands(), &info), "vkBeginCommandBuffer");
     m_bound = VK_NULL_HANDLE;
-    m_submissionNs = 0;
+    m_submissionNs = 0, m_submissionWaves = 0;
+    m_slot->stamps.push_back({m_stampCount, m_stampCount});
 }
 
-void Recording::closeCommands() { m_device.check(m_device.vk.EndCommandBuffer(commands()), "vkEndCommandBuffer"); }
+void Recording::closeCommands() {
+    m_device.check(m_device.vk.EndCommandBuffer(commands()), "vkEndCommandBuffer");
+    m_slot->stamps.back().second = m_stampCount - 1;
+}
 
-void Recording::expect(const std::string& stage, double items, double ns, bool timed) {
+void Recording::expect(const std::string& stage, const Expected& what) {
     if (dry())
         return;
-    const double atWorst = timed || !m_fullSpeed ? ns : ns * kUntimed;
-    const bool fits = m_submissionNs <= 0 || m_submissionNs + atWorst <= m_mostSubmissionNs;
-    if (fits) {
-        if (m_stretchNs > 0 && (stage != m_stage || m_stretchNs + ns > m_mostDispatchNs))
+    const double atWorst = what.timed || !m_fullSpeed ? what.ns : what.ns * kUntimed;
+    const bool newStretch = m_closeStretch || (m_stretchNs > 0 && (stage != m_stage || m_stretchNs + what.ns > what.waveNs));
+    bool wave = m_newWave || newStretch || stage != m_stage;
+    // (one wave by itself may be as long again as its start: CutOf)
+    const double most = std::max(m_mostSubmissionNs, !wave && m_submissionWaves == 1 && what.startNs > 0 ? what.startNs + what.waveNs : 0);
+    if (m_submissionNs <= 0 || m_submissionNs + atWorst + (wave ? what.startNs : 0) <= most) {
+        if (newStretch)
             stamp();
     } else {   // (what is recorded is done in the same order either way: a barrier holds for every submission before it)
         stamp();
         closeCommands();
         openCommands();
-        if (m_stampCount < kQueries)
-            m_submissionStamps.push_back(m_stampCount);
         stamp();
+        wave = true;
     }
-    m_submissionNs += atWorst, m_stretchNs += ns, m_stretchItems += items;
+    m_submissionNs += atWorst + (wave ? what.startNs : 0), m_submissionWaves += wave;
+    m_stretchNs += what.ns, m_stretchItems += what.items, m_stretchWaves += wave;
     m_stage = stage;
+    m_newWave = m_closeStretch = false;
 }
 
-void Recording::expectUnknown() { expect("", 0, std::max(m_mostSubmissionNs, kMostDispatchNs)); }
+void Recording::expectUnknown() { expect("", {.ns = std::max(m_mostSubmissionNs, kGuessedDispatchNs)}); }
 
 void Recording::barrier() {
     if (dry())
         return;
     VkMemoryBarrier all{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT};
     m_device.vk.CmdPipelineBarrier(commands(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &all, 0, nullptr, 0, nullptr);
+    m_newWave = true;
 }
 
 void Recording::copy(VkBuffer from, uint64_t fromAt, VkBuffer to, uint64_t toAt, uint64_t bytes) {
     const uint64_t atOnce = std::max<uint64_t>(1 << 16, static_cast<uint64_t>(m_mostSubmissionNs / kCopyNsPerByte) / 16 * 16);
     for (uint64_t at = 0; at < bytes; at += atOnce) {
         const VkBufferCopy piece{fromAt + at, toAt + at, std::min(atOnce, bytes - at)};
-        expect("", 0, double(piece.size) * kCopyNsPerByte);
+        expect("", {.ns = double(piece.size) * kCopyNsPerByte});
         m_device.vk.CmdCopyBuffer(commands(), from, to, 1, &piece);
     }
 }
@@ -209,17 +209,19 @@ void Recording::dispatch(const Spirv& shader, const Push& push, uint32_t x, uint
 void Recording::dispatchItems(const std::string& stage, const Spirv& shader, Push push, uint64_t count, uint32_t local) {
     if (dry() || !count)
         return;
-    const double each = s_pace.nsPerItem(stage, kFirstDispatchItems);
-    const bool timed = s_pace.knows(stage);
+    const Cost cost = s_pace.cost(stage, double(count), kFirstDispatchItems);
+    const Cut cut = CutOf(cost, m_fullSpeed ? 0 : m_mostSubmissionNs);
     const uint32_t groups = static_cast<uint32_t>((count + local - 1) / local);
-    const uint32_t atOnce = s_pace.groups(m_mostDispatchNs / each / local, 16);
-    for (uint32_t from = 0; from < groups; from += atOnce) {
+    // (waves of two lengths tell their start from their items' time)
+    bool shorter = !cost.known && double(count) >= kLeastItemsToTry;
+    for (uint32_t from = 0, x; from < groups; from += x) {
         push.firstGroup = from;
-        const uint32_t x = std::min(atOnce, groups - from);
-        expect(stage, double(local) * x, each * local * x, timed);
+        x = std::min(s_pace.groups(cut.dispatchNs / cost.itemNs / local / (shorter ? 8 : 1), cost.known ? 1 : 16), groups - from);
+        expect(stage, {double(local) * x, cost.itemNs * local * x, cost.startNs, cut.waveNs, cost.known});
+        m_closeStretch = shorter, shorter = false;
         dispatch(shader, push, x);
+        ++m_lapDispatches[m_laps.size()];
     }
-    m_lapDispatches[m_laps.size()] += (groups + atOnce - 1) / atOnce;
 }
 
 void Recording::setCharts(const Atlas& atlas) {
@@ -236,44 +238,49 @@ void Recording::setCharts(const Atlas& atlas) {
             m_coveredBefore[y * stride + x + 1] += m_coveredBefore[y * stride + x];
 }
 
-void Recording::dispatchTexels(const std::string& stage, const Spirv& shader, Push push, uint32_t w, uint32_t h, Condition when, double firstItems) {
+void Recording::dispatchTexels(const std::string& stage, const Spirv& shader, Push push, uint32_t w, uint32_t h, Condition when, double firstItems,
+                               uint32_t firstRow, uint32_t rowsOf) {
     if (dry() || !w || !h)
         return;
-    const uint32_t across = (w + 7) / 8, rows = (h + 7) / 8;
-    const double each = s_pace.nsPerItem(stage, firstItems);
-    const bool timed = s_pace.knows(stage);
+    const uint32_t across = (w + 7) / 8, rows = std::min((h + 7) / 8, firstRow + std::min(rowsOf, 65536u));
+    const Cost cost = s_pace.cost(stage, double(w) * h, firstItems);
+    const Cut cut = CutOf(cost, m_fullSpeed ? 0 : m_mostSubmissionNs);
     const bool ofAtlas = w == m_width && h == m_height;
     const auto covered = [&](uint32_t row, uint32_t x0, uint32_t x1) {
         const size_t start = size_t(row) * (m_groupsAcross + 1);
         return ofAtlas ? double(m_coveredBefore[start + x1] - m_coveredBefore[start + x0]) : 64.0 * (x1 - x0);
     };
-    const auto time = [&](double items, double groups) { return items * each + groups * 64 * kEmptyTexelNs; };
+    const auto time = [&](double items, double groups) { return items * cost.itemNs + groups * 64 * kEmptyTexelNs; };
 
     const uint32_t leastRows = when == Always ? 1 : (rows + kMostIndirectOfPass - 1) / kMostIndirectOfPass;
-    for (uint32_t from = 0; from < rows;) {
+    // (waves of two lengths tell their start from their items' time)
+    bool shorter = !cost.known && when == Always && double(rows - firstRow) * across * 64 >= kLeastItemsToTry;
+    for (uint32_t from = firstRow; from < rows;) {
+        const double most = shorter ? cut.dispatchNs / 8 : cut.dispatchNs;
         uint32_t y = 0;
         double items = 0;
         while (from + y < rows) {
             const double row = covered(from + y, 0, across);
-            const bool full = s_pace.fixedGroups ? y == s_pace.fixedGroups : y >= leastRows && time(items + row, double(across) * (y + 1)) > m_mostDispatchNs;
+            const bool full = s_pace.fixedGroups ? y == s_pace.fixedGroups : y >= leastRows && time(items + row, double(across) * (y + 1)) > most;
             if (full)
                 break;
             items += row, ++y;
         }
         if (when != Always) {
             push.firstGroup = from;
-            dispatchIf(when, shader, push, across, y, time(items, double(across) * y), timed);
+            dispatchIf(when, shader, push, across, y, {0, time(items, double(across) * y), cost.startNs, cut.waveNs, cost.known});
         } else
             for (uint32_t at = 0, x; at < across; at += x) {
                 x = across - at;
-                if (y == 1 && !s_pace.fixedGroups && time(items, across) > m_mostDispatchNs) {   // (a row that is too much by itself)
+                if (y == 1 && !s_pace.fixedGroups && time(items, across) > most) {   // (a row that is too much by itself)
                     x = 1;
-                    while (at + x < across && time(covered(from, at, at + x + 1), x + 1) <= m_mostDispatchNs)
+                    while (at + x < across && time(covered(from, at, at + x + 1), x + 1) <= most)
                         ++x;
                 }
                 const double part = x == across ? items : covered(from, at, at + x);
                 push.firstGroup = at << 16 | from;
-                expect(stage, part, time(part, double(x) * y), timed);
+                expect(stage, {part, time(part, double(x) * y), cost.startNs, cut.waveNs, cost.known});
+                m_closeStretch = shorter && part > 0, shorter = shorter && !(part > 0);
                 dispatch(shader, push, x, y);
                 ++m_lapDispatches[m_laps.size()];
             }
@@ -281,14 +288,14 @@ void Recording::dispatchTexels(const std::string& stage, const Spirv& shader, Pu
     }
 }
 
-void Recording::dispatchIf(Condition when, const Spirv& shader, const Push& push, uint32_t x, uint32_t y, double ns, bool timed) {
+void Recording::dispatchIf(Condition when, const Spirv& shader, const Push& push, uint32_t x, uint32_t y, const Expected& what) {
     if (m_indirectCount[when] == kMostIndirect)
         throw GpuError("too many dispatches");
-    expect("", 0, ns, timed);
+    expect("", what);
     const uint32_t at = when * kMostIndirect + m_indirectCount[when]++;
     m_indirectWritten[at] = {x, y, 1};
     bind(shader, push);
-    const Buffer& buffer = m_device.uploadIsLocal ? m_slot->upload : m_slot->device;
+    const Buffer& buffer = m_device.uploadIsLocal ? m_slot->upload : holds(m_indirect);
     m_device.vk.CmdDispatchIndirect(commands(), buffer.buffer, m_indirect - buffer.address + at * sizeof(VkDispatchIndirectCommand));
     ++m_lapDispatches[m_laps.size()];
 }
@@ -299,8 +306,9 @@ void Recording::clear(uint64_t part, uint64_t address, uint64_t words) {
 
 VkAccelerationStructureKHR Recording::structure(uint64_t address, uint64_t size, VkAccelerationStructureTypeKHR type, uint64_t* reference) {
     VkAccelerationStructureCreateInfoKHR info{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
-    info.buffer = m_slot->device.buffer;
-    info.offset = address - m_slot->device.address;
+    const Buffer& in = holds(address);
+    info.buffer = in.buffer;
+    info.offset = address - in.address;
     info.size = size;
     info.type = type;
     VkAccelerationStructureKHR out = VK_NULL_HANDLE;
@@ -319,8 +327,8 @@ void Recording::stamp() {
     if (!dry() && m_stampCount < kQueries)
         m_device.vk.CmdWriteTimestamp(commands(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_slot->queries, m_stampCount);
     if (m_stretchItems > 0)
-        m_stretches.push_back({m_stage, m_stretchItems, m_stampCount - 1});
-    m_stretchNs = m_stretchItems = 0;
+        m_stretches.push_back({m_stage, m_stretchItems, m_stretchWaves, m_stampCount - 1});
+    m_stretchNs = m_stretchItems = 0, m_stretchWaves = 0;
     ++m_stampCount;
 }
 
@@ -342,31 +350,25 @@ void Recording::readTimes(const char* part, bool print) {
         printTimes(part, stamps);
 }
 
-// A stage's items each took what they did in the middle one of its stretches: another program's turn on the card, which a
-// stretch's time holds too, is only in some of them.
 void Recording::learnPace(const Stamps& stamps) const {
-    std::map<std::string, std::vector<std::pair<double, double>>> stretches;   // ns an item, items
+    std::map<std::string, std::vector<Pace::Wave>> waves;
+    double all = 0;
     for (const Stretch& s : m_stretches)
-        if (s.firstStamp + 1 < stamps.count())
-            stretches[s.stage].push_back({stamps.ns(s.firstStamp, s.firstStamp + 1) / s.items, s.items});
-    for (auto& [stage, timed] : stretches) {
-        double all = 0, before = 0;
-        for (const auto& [nsPerItem, items] : timed)
-            all += items;
-        if (all <= kLeastItemsToLearn)
-            continue;
-        std::sort(timed.begin(), timed.end());
-        for (const auto& [nsPerItem, items] : timed)
-            if ((before += items) >= all / 2) {
-                s_pace.learn(stage, nsPerItem);
-                break;
-            }
-    }
+        if (s.firstStamp + 1 < stamps.count()) {
+            const double ns = stamps.ns(s.firstStamp, s.firstStamp + 1) + s.waves * s_pace.addedStartNs;
+            waves[s.stage].push_back({s.items / s.waves, ns / s.waves});
+            all += ns;
+        }
+    for (const auto& [stage, these] : waves)
+        s_pace.learn(stage, these);
+    s_pace.lastNs = all;
 }
 
 void Recording::printTimes(const char* part, const Stamps& stamps) const {
     const uint32_t count = stamps.count();
-    const std::set<uint32_t> opens(m_submissionStamps.begin(), m_submissionStamps.end());   // (between two submissions the card was somebody else's)
+    std::set<uint32_t> opens;   // (between two submissions the card was somebody else's)
+    for (size_t k = 1; k < m_slot->stamps.size(); ++k)
+        opens.insert(m_slot->stamps[k].first);
     std::vector<double> submissions;
     double all = 0;
     uint32_t from = 0;

@@ -307,6 +307,8 @@ const char* patina_baked_fallback_reason(const PatinaBaked* baked) { return bake
 uint32_t patina_bakes_at_once(void) { return gpu::BakesAtOnce(); }
 void patina_use_device(int use) { gpu::UseDevice(use != 0); }
 void patina_set_gpu_pace(double submissionMs, double idleMs) { gpu::SetPace(submissionMs * 1e6, idleMs * 1e6); }
+void patina_set_gpu_memory(uint32_t megabytes) { gpu::SetMostMemory(uint64_t(megabytes) << 20); }
+double patina_longest_gpu_submission(int restart) { return gpu::LongestSubmission(restart != 0) * 1e-6; }
 void patina_release_memory(void) { gpu::ReleaseMemory(); }
 void patina_shutdown(void) { gpu::Close(); }
 

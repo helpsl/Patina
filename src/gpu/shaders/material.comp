@@ -1,5 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#define PARAMETERS MaterialParameters
 #include "common.glsl"
 #include "read.glsl"
 #ifdef REPEAT
@@ -9,6 +10,7 @@
 #include "image.glsl"
 #include "nodes.glsl"
 #include "keep.glsl"
+#define SOME_POINTS
 #include "material.glsl"
 // The material, texel by texel: its lets, then its layers bottom to top (texel_shader.cpp's).
 TEXELS
@@ -18,12 +20,49 @@ void material_() { out3_(vec3(KeepNodes())); out1_(0, 1.0); }
 uint Srgb8(vec4 v) { return Byte(ToSrgb(v.x)) | Byte(ToSrgb(v.y)) << 8 | Byte(ToSrgb(v.z)) << 16 | Byte(v.w) << 24; }
 uint Linear8(vec4 v) { return Byte(v.x) | Byte(v.y) << 8 | Byte(v.z) << 16 | Byte(v.w) << 24; }
 
+// What a texel's points so far come to, between the dispatches.
+void Recall(const uint slot, const int passes) {
+    F4 kept = F4(push.by.looks);
+    for (int pass = 0; pass < passes; ++pass) {
+        const uint i = slot * push.by.stride + uint(pass) * 4u;
+        const vec4 last = kept.v[i + 3u];
+        cLooks[pass] = Look(kept.v[i], kept.v[i + 1u], kept.v[i + 2u], last.xyz, last.w);
+    }
+    cPlacement = F1(push.by.placements).v[slot];
+}
+void Keep(const uint slot, const int passes) {
+    F4 kept = F4(push.by.looks);
+    for (int pass = 0; pass < passes; ++pass) {
+        const uint i = slot * push.by.stride + uint(pass) * 4u;
+        kept.v[i] = cLooks[pass].albedo, kept.v[i + 1u] = cLooks[pass].rough, kept.v[i + 2u] = cLooks[pass].extra;
+        kept.v[i + 3u] = vec4(cLooks[pass].mask, cLooks[pass].height);
+    }
+    F1(push.by.placements).v[slot] = cPlacement;
+}
+// How many points the texel has in all.
+int PointsHere() {
+    int points = 0;
+    float done = 0.0;
+    for (int band = 0; band < BandCount(); ++band) {
+        const float end = BandEnd(band);
+        if (end <= done)
+            continue;
+        const int n = BandPoints(band, int(P.samples));
+        points += n * n + (P.maskOn != 0u && n > 1 ? 1 : 0);
+        done = end;
+    }
+    return points;
+}
+
 void main() {
     const uvec2 at = TexelHere();
     if (at.x >= P.width || at.y >= P.height2)
         return;
     const uint idx = at.y * P.width + at.x;
+    cFrom = int(push.by.from), cTo = int(push.by.to);
     if (ChartOf(idx) < 0) {
+        if (cFrom > 0)
+            return;
         U1(P.outMask).v[idx] = 0;
         if (P.placement != 0UL)
             F1(P.placement).v[idx] = 0;
@@ -34,12 +73,23 @@ void main() {
         }
         return;
     }
+    Here(idx);
+    cNeutral = false;
+    if (cFrom > 0 && cFrom >= PointsHere())   // (most are done after the first)
+        return;
     bool reached = false;
     for (uint i = 0; i < P.mapCount; ++i)
         reached = reached || ((P.placedMaps >> i & 1) != 0 && PlacementAt(i, idx));
     // The part's own look first (the placement neutral), then with its placement where that reaches.
     const int passes = P.split != 0 && reached ? 2 : 1;
+    const uint slot = idx - push.by.firstTexel;
+    if (cFrom > 0)
+        Recall(slot, passes);
     WorkOut(idx, at, 0, passes);
+    if (cTo < cPoints) {
+        Keep(slot, passes);
+        return;
+    }
     float placement = cPlacement;
     const uint albedo = Srgb8(cLooks[0].albedo), rough = Linear8(cLooks[0].rough);
     U1(P.outAlbedo).v[idx] = albedo;

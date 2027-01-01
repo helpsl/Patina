@@ -14,15 +14,10 @@ namespace {
 
 constexpr double kGiveUpSeconds = 20;   // (a bake takes some hundredths)
 
-struct MemorySizes {
-    uint64_t device, upload, readback;
-};
-MemorySizes DryRun(Device& device, const PartInput& in, const Prepared& prepared) {
+Needs DryRun(Device& device, const PartInput& in, const Prepared& prepared) {
     Recording dry(device, nullptr);
     Recorder(dry, device, in, prepared).record(0);
-    // (begin() was told of no uploads, so their copy in device memory, aligned, is still to be added)
-    const uint64_t uploadCopy = device.uploadIsLocal ? 0 : dry.uploadSize + 256;
-    return {dry.deviceSize + uploadCopy, dry.uploadSize, dry.readbackSize};
+    return dry.needs();
 }
 
 void MakePipelines(Device& device, const Prepared& prepared) {
@@ -83,18 +78,18 @@ Textures BakeOn(const std::shared_ptr<Device>& device, const PartInput& in) {
     if (!in.atlas.width || !in.atlas.height || in.mesh.indices.empty() || in.atlas.charts.empty())
         throw GpuError("nothing laid out");
     const Prepared prepared = Prepare(*device, in);
-    const MemorySizes sizes = DryRun(*device, in, prepared);
+    const Needs needs = DryRun(*device, in, prepared);
     MakePipelines(*device, prepared);   // (before a slot is taken: a new material's are made while other parts bake)
     timer.lap("gpu:prepare");
     struct HeldSlot {
         Device& device;
         Slot& slot;
         ~HeldSlot() { device.give(slot); }
-    } held{*device, device->take(sizes.device, sizes.upload, sizes.readback)};
+    } held{*device, device->take(needs)};
     timer.lap("gpu:memory");
     Recording recording(*device, &held.slot);
     recording.setCharts(in.atlas);
-    const Outputs out = Recorder(recording, *device, in, prepared).record(sizes.upload);
+    const Outputs out = Recorder(recording, *device, in, prepared).record(needs.upload);
     timer.lap("gpu:record");
     device->submit(held.slot, kGiveUpSeconds);
     timer.lap("gpu:run");

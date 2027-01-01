@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Patina VERSION 0.3.0 LANGUAGES CXX)
+project(Patina VERSION 0.4.0 LANGUAGES CXX)
 
 # Patina: textures generated from geometry, the way a texturing tool bakes
 # them -- a part's faces unwrapped into an atlas, and per texel what the solid
@@ -161,7 +161,7 @@ if(PATINA_VULKAN)
   add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/shaders/shaders.cpp ${CMAKE_CURRENT_BINARY_DIR}/shaders/shaders.hpp
     COMMAND ${CMAKE_COMMAND} "-DSPIRV=${spirv}" -DTO=${CMAKE_CURRENT_BINARY_DIR}/shaders -P ${embed}
     DEPENDS ${spirv} ${embed} VERBATIM)
-  set(vulkanSources src/gpu/device.cpp src/gpu/recording.cpp src/gpu/prepared.cpp src/gpu/recorder.cpp src/gpu/gpu_bake.cpp
+  set(vulkanSources src/gpu/device.cpp src/gpu/pace.cpp src/gpu/recording.cpp src/gpu/prepared.cpp src/gpu/recorder.cpp src/gpu/gpu_bake.cpp
       src/gpu/gpu_policy.cpp)
   target_sources(Patina PRIVATE ${vulkanSources}
     ${CMAKE_CURRENT_BINARY_DIR}/shaders/shaders.cpp ${CMAKE_CURRENT_BINARY_DIR}/shaders/shaders.hpp)
@@ -309,6 +309,11 @@ if(PATINA_BUILD_TESTS)
       set_tests_properties(patina_webgl2_tests_${part} patina_webgl2_tests_angle_${part} PROPERTIES SKIP_RETURN_CODE 77)
     endforeach()
   endif()
+  # How its work is cut, on cards made up: no device needed.
+  add_executable(patina_pace_tests tests/test_pace.cpp src/gpu/pace.cpp)
+  target_include_directories(patina_pace_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_compile_features(patina_pace_tests PRIVATE cxx_std_20)
+  add_test(NAME patina_pace_tests COMMAND patina_pace_tests)
   # The graphics card's bakes against the CPU's (skipped where there is none), with the device's own rays and without.
   add_executable(patina_gpu_tests tests/test_gpu.cpp)
   target_link_libraries(patina_gpu_tests PRIVATE Patina)

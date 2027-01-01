@@ -31,6 +31,10 @@ std::optional<Textures> Bake(const PartInput& part, std::string& why);   // (non
 void UseDevice(bool use);
 // How long a submission may be and how long the card is left alone after each, in ns (0, 0: as fast as it goes).
 void SetPace(double submission, double idle);
+// The memory the bakes may keep and use (0: as much as they take by themselves); and the longest submission so far, in ns, which
+// is then forgotten if `restart`. (Device's MostMemory, LongestSubmission.)
+void SetMostMemory(uint64_t bytes);
+double LongestSubmission(bool restart);
 // The memory kept between bakes given back.
 void ReleaseMemory();
 // The device closed (see patina_shutdown).
@@ -44,6 +48,10 @@ enum class Failure { None, NoDevice, Lost, LostTogether, Slow, Memory };
 void FailNext(Failure what, bool forget = true);
 // For the tests: every stage in dispatches of so many groups (or rows of them), whatever its pace (0: by its pace).
 void DispatchGroups(uint32_t groups);
+// For the tests: a card on which every wave of dispatches takes so much longer to start, in ns, as far as the pace is told; and how
+// long all the waves of the last bake took on it.
+void WaveStarts(double ns);
+double LastBake();
 // For the tests: how many bakes the device has done (their bytes don't tell: the CPU's are the same).
 uint64_t BakesDone();
 

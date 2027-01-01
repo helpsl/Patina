@@ -99,6 +99,7 @@ private:
 
     // ---- The look: the material, the fill and the 8 bits
     void shade(Outputs& out);
+    void material();
     void allocateLook(Outputs& out);
     void allocatePyramid();
     void halveRepeatedly(const Halved& from, bool markCovered, Condition when);
@@ -117,6 +118,7 @@ private:
     const uint32_t width, height;   // the atlas
     const uint64_t texels;
     const float texel;              // metres, at the finest charts
+    const std::string ofTexel;      // its size, about: in the name of a stage whose texels take as long as they are large
 
     PartData data{};
     uint64_t partAddress = 0;       // where shaders with no expression of their own find it

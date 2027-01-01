@@ -32,7 +32,7 @@
 extern "C" {
 #endif
 
-#define PATINA_C_API 17u  /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split; 7: bakes at once; 8: WebGL2; 9: stages; 10: the library, films, growths; 11: what baked a part; 12: the pace on the card; 13: heights, a film with runtime detail; 14: textures that repeat; 15: which way they face, images of the host's; 16: the light let through; 17: what a fine scratch does to it */
+#define PATINA_C_API 18u  /* 2: patina_part_key; 3: no neighbours; 4: mesh summaries; 5: intrinsic bakes; 6: the wear split; 7: bakes at once; 8: WebGL2; 9: stages; 10: the library, films, growths; 11: what baked a part; 12: the pace on the card; 13: heights, a film with runtime detail; 14: textures that repeat; 15: which way they face, images of the host's; 16: the light let through; 17: what a fine scratch does to it; 18: the card's memory, and the longest submission */
 
 /* How a part is baked (PatinaPartDesc.mode). */
 enum PatinaBakeMode {
@@ -173,9 +173,20 @@ void patina_use_device(int use);
  * submissionMs, and the card left alone for idleMs after each, whichever bake's it is. 0, 0, as at the start: as fast
  * as it goes, in submissions of about a tenth of a second. From any thread, at any time: a part begun before is still cut as it was begun, but
  * the idle time (and none, at 0, 0) goes from its next submission on. The images are the same at any pace. The lengths
- * are worked out from what each step took before, so the first parts may go over them; the driver's own building of what
- * rays are traced in can't be cut. */
+ * are worked out from what each step took before, so the first parts of a material may go over them; a step takes as long
+ * as its slowest texel, so a very short submissionMs isn't kept everywhere; and the driver's own building of what rays are
+ * traced in can't be cut. patina_longest_gpu_submission tells what came of it. */
 void patina_set_gpu_pace(double submissionMs, double idleMs);
+/* (C API 18) The longest submission of the bakes so far, in ms, by the card's own clock (0: none); with `restart` the next
+ * call tells of those after this one. Each counts as soon as it is done: a host can ask every frame, and stop baking on the
+ * card (patina_use_device) when they get too long for it. From any thread. */
+double patina_longest_gpu_submission(int restart);
+/* (C API 18) How much of the card's memory the bakes take together, in MB, and keep between them; 0, as at the start: 1536.
+ * (Never more than a quarter of the card's.) What is kept is added to where a part needs more, and nothing is freed for that
+ * until the limit: some drivers hold up every thread that calls them while they free much. At a pace (patina_set_gpu_pace) a
+ * part that needs more than a limit set here is baked on the CPU, and what is freed goes in pieces with idleMs between them.
+ * Heeded from the next part on. */
+void patina_set_gpu_memory(uint32_t megabytes);
 /* (C API 7) Gives back the graphics memory kept for the next bake: call it when no more parts are due soon. */
 void patina_release_memory(void);
 /* (C API 7) Closes the graphics device. Call it once the last patina_bake_part has returned, before main returns or

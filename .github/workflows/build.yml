@@ -24,7 +24,7 @@ defaults:
     shell: bash
 
 env:
-  PROCESSOR_TESTS: ^patina_(tests|stages_tests|library_tests|subflow_tests)$
+  PROCESSOR_TESTS: ^patina_(tests|pace_tests|stages_tests|library_tests|subflow_tests)$
 
 jobs:
   web:
