@@ -86,22 +86,41 @@ jobs:
               "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=undefined -g1"
     runs-on: ${{ matrix.os }}
     steps:
+      - name: Name the zip
+        run: echo "ZIP_VERSION=$([ "$GITHUB_EVENT_NAME" = release ] && echo "${GITHUB_REF_NAME#v}" || echo dev)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
       - if: matrix.apt
         run: sudo apt-get update && sudo apt-get install -y ${{ matrix.apt }}
       - if: matrix.vcpkg
         run: C:/vcpkg/vcpkg.exe install ${{ matrix.vcpkg }}
       - name: Build
-        run: cmake -S . -B .build/native -DCMAKE_BUILD_TYPE=Release ${{ matrix.configure }} && cmake --build .build/native --config Release --parallel 4
+        run: |
+          version=$([ "$GITHUB_EVENT_NAME" = release ] && echo "-DPATINA_VERSION=${GITHUB_REF_NAME#v}" || true)
+          cmake -S . -B .build/native -DCMAKE_BUILD_TYPE=Release ${{ matrix.configure }} $version
+          cmake --build .build/native --config Release --parallel 4
       - name: Test
         run: ctest --test-dir .build/native -C Release -R "$PROCESSOR_TESTS" -j 2 --output-on-failure --no-tests=error
-      - if: matrix.platform
-        run: cmake --install .build/native --config Release --prefix dist
+      # (packed here, not where it is released: an artifact's files lose their permissions on the way)
+      - name: Pack
+        if: matrix.platform
+        run: |
+          cmake --install .build/native --config Release --prefix dist
+          mkdir release
+          (cd dist && cmake -E tar cf "../release/patina-${{ matrix.platform }}-$ZIP_VERSION.zip" --format=zip *)
+      - name: Use the zip in a plugin
+        if: matrix.platform
+        run: |
+          mkdir unpacked
+          (cd unpacked && cmake -E tar xf ../release/*.zip)
+          [ "$RUNNER_OS" = Windows ] || test -x unpacked/bin/patina_bake
+          cmake -S tests/plugin -B .build/plugin -DCMAKE_BUILD_TYPE=Release "-DPatina_DIR=$PWD/unpacked/lib/cmake/Patina"
+          cmake --build .build/plugin --config Release
+          ctest --test-dir .build/plugin -C Release --output-on-failure --no-tests=error
       - if: matrix.platform
         uses: actions/upload-artifact@v7
         with:
           name: patina-${{ matrix.platform }}
-          path: dist
+          path: release
 
   android:
     name: Android (${{ matrix.abi }})
@@ -111,18 +130,34 @@ jobs:
       matrix:
         abi: [arm64-v8a, x86_64]
     steps:
+      - name: Name the zip
+        run: echo "ZIP_VERSION=$([ "$GITHUB_EVENT_NAME" = release ] && echo "${GITHUB_REF_NAME#v}" || echo dev)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
       - name: Build
         run: |
+          version=$([ "$GITHUB_EVENT_NAME" = release ] && echo "-DPATINA_VERSION=${GITHUB_REF_NAME#v}" || true)
           cmake -S . -B .build/android -DCMAKE_BUILD_TYPE=Release -DPATINA_BUILD_TESTS=OFF -DPATINA_BUILD_TOOLS=OFF \
             -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake \
-            -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-29
+            -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-29 $version
           cmake --build .build/android --parallel 4
+      - name: Pack
+        run: |
           cmake --install .build/android --prefix dist
+          mkdir release
+          (cd dist && cmake -E tar cf "../release/patina-android-${{ matrix.abi }}-$ZIP_VERSION.zip" --format=zip *)
+      # (linked, not loaded: that takes a device)
+      - name: Use the zip in a plugin
+        run: |
+          mkdir unpacked
+          (cd unpacked && cmake -E tar xf ../release/*.zip)
+          cmake -S tests/plugin -B .build/plugin -DCMAKE_BUILD_TYPE=Release "-DPatina_DIR=$PWD/unpacked/lib/cmake/Patina" \
+            -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-29
+          cmake --build .build/plugin
       - uses: actions/upload-artifact@v7
         with:
           name: patina-android-${{ matrix.abi }}
-          path: dist
+          path: release
 
   release:
     name: Release
@@ -146,9 +181,7 @@ jobs:
         run: |
           mkdir release
           (cd built/package && npm pack --pack-destination ../../release)
-          for dir in built/patina-*; do
-            (cd "$dir" && zip -qr "../../release/$(basename "$dir")-${TAG#v}.zip" .)
-          done
+          mv built/patina-*/*.zip release/
           ls -l release
       - name: Attach to the release
         env:

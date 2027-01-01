@@ -14,13 +14,32 @@ DrawnParts DrawnPartsOf(const Material::Impl& m, const Look& look, const BakeOpt
             .light = look.transmission};
 }
 
+std::vector<char> LetsRead(const Material::Impl& m, const std::vector<const Expr*>& exprs, const std::vector<int>& values) {
+    std::vector<char> wanted(m.letCount, 0), out(m.lets.size(), 0);
+    for (const int value : values)
+        if (value >= 0)
+            wanted[value] = 1;
+    for (size_t i = m.lets.size(); i-- > 0;) {   // (a let reads only earlier ones)
+        const Material::Impl::Let& let = m.lets[i];
+        out[i] = wanted[let.first] || (let.count == 2 && wanted[let.first + 1]);
+        if (!out[i])
+            continue;
+        std::vector<int> maps, lets;
+        exprs[i]->references(maps, lets);
+        for (const int value : lets)
+            wanted[value] = 1;
+    }
+    return out;
+}
+
 TexelShader::TexelShader(const Material::Impl& m, const std::vector<Val>& params, const SurfaceMaps& surface, const DrawnParts& parts)
-  : m_material(m), m_surface(surface), m_parts(parts), m_left(m.layers.size(), 0), m_onlyHeight(m.layers.size(), 0) {
+  : m_material(m), m_surface(surface), m_parts(parts), m_known(params), m_layers(m.layers), m_detailLayers(m.detailLayers),
+    m_fineAmount(m.fineDetail.amount), m_left(m.layers.size(), 0), m_onlyHeight(m.layers.size(), 0) {
     for (const Material::Impl::Let& let : m.lets)
-        m_letExprs.push_back(&let.expr);
+        m_letExprs.push_back(let.expr);
     if (parts.fine)
         for (const auto& [let, e] : m.fineDetail.bakedValues)
-            m_letExprs[let] = &e;
+            m_letExprs[let] = e;
     if (parts.detailed)
         for (const Material::Impl::DetailLayer& d : m.detailLayers)
             m_onlyHeight[d.layer] = 1;
@@ -28,6 +47,43 @@ TexelShader::TexelShader(const Material::Impl& m, const std::vector<Val>& params
         m_left[m.mask.layer] = 1;
     if (parts.extra)
         m_extraLeast = OfParams(m.extra.least, params), m_extraMost = OfParams(m.extra.most, params);
+
+    std::vector<int> knownLets(m.letCount, -1), maps;
+    for (size_t i = 0; i < m.lets.size(); ++i) {
+        m_letExprs[i] = m_letExprs[i].with(m_known, knownLets);
+        if (m.lets[i].count == 1)
+            knownLets[m.lets[i].first] = m_letExprs[i].asKnown();
+    }
+    // (the masks and the placement are read by their index)
+    std::vector<int> read(m.debug, m.debug + 3);
+    if (m.mask.on)
+        read.insert(read.end(), {m.mask.placement, m.mask.noise});
+    const auto drawn = [&](Expr& e) {
+        e = e.with(m_known, knownLets);
+        e.references(maps, read);
+    };
+    for (size_t i = 0; i < m_layers.size(); ++i) {
+        if (m_left[i])
+            continue;
+        std::erase_if(m_layers[i].ops, [&](const Material::Impl::Op& op) {
+            return (m_onlyHeight[i] && op.channel != Material::Impl::Height) || (!parts.light && Material::Impl::OfLight(op.channel));
+        });
+        for (Material::Impl::Op& op : m_layers[i].ops)
+            drawn(op.to), drawn(op.mask);
+        drawn(m_layers[i].over);
+    }
+    if (parts.detailed)
+        for (Material::Impl::DetailLayer& d : m_detailLayers)
+            drawn(d.field), drawn(d.bakedMask);
+    if (parts.fine)
+        drawn(m_fineAmount);
+    std::vector<const Expr*> exprs;
+    for (const Expr& e : m_letExprs)
+        exprs.push_back(&e);
+    const std::vector<char> needed = LetsRead(m, exprs, read);
+    for (size_t i = 0; i < needed.size(); ++i)
+        if (needed[i])
+            m_letsRead.push_back(i);
 }
 
 TexelShader::Step TexelShader::across(size_t idx, size_t step, bool hasBefore, bool hasAfter) const {
@@ -51,9 +107,9 @@ TexelShader::Steps TexelShader::stepsAt(uint32_t x, uint32_t y) const {
 void TexelShader::evalLets(const ExprContext& c, Val* lets) const {
     ExprContext cc = c;
     cc.lets = lets;
-    for (size_t li = 0; li < m_material.lets.size(); ++li) {
+    for (const size_t li : m_letsRead) {
         const Material::Impl::Let& let = m_material.lets[li];
-        const Val v = m_letExprs[li]->eval(cc);
+        const Val v = m_letExprs[li].eval(cc);
         if (let.count == 2) {
             lets[let.first] = Val{{v.v[0], 0, 0}, 1};
             lets[let.first + 1] = Val{{v.v[1], 0, 0}, 1};
@@ -85,18 +141,16 @@ TexelLook TexelShader::atPoint(ExprContext& c, const Val* lets) const {
     Val nothing[Material::Impl::kChannels];
     std::copy(channel, channel + Material::Impl::kChannels, nothing);
     c.under = under;
-    for (size_t li = 0; li < m_material.layers.size(); ++li) {
+    for (size_t li = 0; li < m_layers.size(); ++li) {
         if (m_left[li])
             continue;
-        if (m_material.layers[li].fresh) {
+        if (m_layers[li].fresh) {
             std::copy(channel, channel + Material::Impl::kChannels, there[looks++]);
             std::copy(nothing, nothing + Material::Impl::kChannels, channel);
         }
         if (m_material.readsUnder)
             std::copy(channel, channel + 4, under);
-        for (const Material::Impl::Op& op : m_material.layers[li].ops) {
-            if ((m_onlyHeight[li] && op.channel != Material::Impl::Height) || (!m_parts.light && Material::Impl::OfLight(op.channel)))
-                continue;
+        for (const Material::Impl::Op& op : m_layers[li].ops) {
             Val& below = channel[op.channel];
             c.below = below;
             const Val to = op.to.eval(c);
@@ -106,8 +160,8 @@ TexelLook TexelShader::atPoint(ExprContext& c, const Val* lets) const {
                 below.v[k] = op.blend ? shared::Mix(below.v[k], v, t) : v;
             }
         }
-        if (m_material.layers[li].puts)
-            putOver(there[--looks], shared::Clamp01(m_material.layers[li].over.eval(c).v[0]), channel);
+        if (m_layers[li].puts)
+            putOver(there[--looks], shared::Clamp01(m_layers[li].over.eval(c).v[0]), channel);
     }
     c.under = nullptr;
     for (int k = 0; k < 3; ++k)
@@ -118,13 +172,13 @@ TexelLook TexelShader::atPoint(ExprContext& c, const Val* lets) const {
     t.albedo = {a.v[0], a.v[1], a.v[2], alpha};
     t.pbr = {1, channel[Material::Impl::Roughness].v[0], channel[Material::Impl::Metalness].v[0], 1};
     if (m_parts.detailed)
-        for (size_t k = 0; k < m_material.detailLayers.size(); ++k) {
-            const Material::Impl::DetailLayer& d = m_material.detailLayers[k];
+        for (size_t k = 0; k < m_detailLayers.size(); ++k) {
+            const Material::Impl::DetailLayer& d = m_detailLayers[k];
             const float f = shared::Clamp01(0.5f + d.field.eval(c).v[0] - static_cast<float>(d.at));
             t.pbr[k == 0 ? 0 : 3] = std::max(f, shared::Clamp01(d.bakedMask.eval(c).v[0]));
         }
     if (m_parts.fine)
-        t.pbr[0] = shared::Clamp01(m_material.fineDetail.amount.eval(c).v[0]);
+        t.pbr[0] = shared::Clamp01(m_fineAmount.eval(c).v[0]);
     t.extra = {0, 0, 0, 1};
     if (m_parts.light) {
         const float through = shared::Clamp01(channel[Material::Impl::Transmission].v[0]), haze = shared::Clamp01(channel[Material::Impl::Haze].v[0]);
@@ -142,6 +196,7 @@ TexelLook TexelShader::atPoint(ExprContext& c, const Val* lets) const {
 TexelLook TexelShader::shade(ExprContext& c, Val* lets, const Steps& along, float* placement) const {
     const Step& centre = m_surface.position[c.index];
     TexelLook sum{};
+    c.params = m_known.data();
     if (placement)
         *placement = 0;
     EachBand(c, [&](float part) {

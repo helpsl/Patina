@@ -80,9 +80,18 @@ ninja -C build-wasm && ctest --test-dir build-wasm    # build-wasm/package; the 
 cmake -S . -B build -G Ninja && ninja -C build && ctest --test-dir build
 ```
 
-Each [release](https://github.com/helpsl/Patina/releases) has the JavaScript package (`helpsl-patina-1.2.3.tgz`) and a zip for each platform: the static library, its headers and the `patina_bake` tool. Those for macOS and Android bake on the processor. Publishing a release with a tag `v1.2.3` builds and attaches them (`.github/workflows/build.yml`), and changes reach `main` by pull request, built and tested on every platform first.
+Each [release](https://github.com/helpsl/Patina/releases) has the JavaScript package (`helpsl-patina-1.2.3.tgz`) and a zip for each platform: the static library, its headers, its CMake package and the `patina_bake` tool. Those for macOS and Android bake on the processor. Publishing a release with a tag `v1.2.3` builds and attaches them (`.github/workflows/build.yml`), and changes reach `main` by pull request, built and tested on every platform first.
 
 Embedded with FetchContent, only the `Patina` library builds. The tools and tests build only when Patina is the top-level project.
+
+Or from a release's zip, unpacked, with nothing of Patina's to build:
+
+```cmake
+find_package(Patina REQUIRED)   # -DPatina_DIR=<the zip's folder>/lib/cmake/Patina
+target_link_libraries(engine PRIVATE Patina::Patina)
+```
+
+The library can go into a shared library that a host loads, such as a plugin (`tests/plugin` is one, built from each zip before it is released).
 
 ## Smart materials
 
