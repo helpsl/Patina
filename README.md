@@ -83,7 +83,7 @@ ninja -C build-wasm && ctest --test-dir build-wasm    # build-wasm/package; the 
 cmake -S . -B build -G Ninja && ninja -C build && ctest --test-dir build
 ```
 
-Each [release](https://github.com/helpsl/Patina/releases) has the JavaScript package (`helpsl-patina-1.2.3.tgz`) and a zip for each platform: the static library, its headers, its CMake package and the tools `patina_bake` and `patina_bench`. Those for macOS and Android bake on the processor. Publishing a release with a tag `v1.2.3` builds and attaches them (`.github/workflows/build.yml`), and changes reach `main` by pull request, built and tested on every platform first.
+Each [release](https://github.com/helpsl/Patina/releases) has the JavaScript package (`helpsl-patina-1.2.3.tgz`) and a zip for each platform: the static library, its headers, its CMake package and the tools `patina_bake` and `patina_bench`. Those for macOS and Android bake on the processor; the Linux tools start from Ubuntu 24.04 (glibc 2.39) on. Publishing a release with a tag `v1.2.3` builds and attaches them (`.github/workflows/build.yml`), and changes reach `main` by pull request, built and tested on every platform first.
 
 Embedded with FetchContent, only the `Patina` library builds. The tools and tests build only when Patina is the top-level project.
 
