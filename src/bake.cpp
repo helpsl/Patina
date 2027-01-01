@@ -108,13 +108,10 @@ class PartMaps {
 public:
     PartMaps(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Material::Impl& material, const std::vector<Val>& params,
              const PointCloud& scene, const std::vector<Contact>& contacts, const BakeOptions& options, std::vector<uint32_t> images, uint64_t seed, StageTimer& timer)
-      : surface(TraceSurface(mesh, atlas, pose)), plan(PlanOf(material, options, !contacts.empty(), surface.texel)), m_atlas(atlas), m_scene(scene),
+      : surface(SurfaceOf(atlas, pose)), plan(PlanOf(material, options, !contacts.empty(), surface.texel)), m_mesh(mesh), m_atlas(atlas), m_pose(pose), m_scene(scene),
         m_contacts(contacts), m_options(options), m_timer(timer) {
         surface.tile = options.tile;
         surface.images = std::move(images);
-        timer.lap(std::format("trace {}x{}", atlas.width, atlas.height));
-        for (size_t i = surface.maps.size(); i < plan.maps.size(); ++i)
-            surface.add(plan.maps[i]);
         points.emplace(PointsOf(mesh, pose, surface.texel, options.clip, seed));
         timer.lap(std::format("points {}+{}", points->fine.size(), points->broad.size()));
 
@@ -126,22 +123,34 @@ public:
             m_placed.stock = &*stock;
         }
         neutralValues.resize(plan.maps.size());
-        for (size_t i = 0; i < plan.maps.size(); ++i) {
-            const bool changes = plan.neutral[i] != PlannedStage::Same;
-            if (changes)
-                neutralValues[i].assign(size_t(atlas.width) * atlas.height, 0.0f), m_changing.push_back(i);
-            m_neutralMaps.push_back(changes ? &neutralValues[i] : &surface.maps[i].values);
-        }
         m_neutral = m_placed;
-        m_neutral.mapValues = m_neutralMaps.data();
         m_drawn.assign(plan.stages.size(), 0);
     }
     PartMaps(const PartMaps&) = delete;   // (the contexts point into it)
+
+    // Where its texels are on the solid, and room for its maps: what is done on the CPU needs them.
+    const SurfaceMaps& traced() {
+        if (!surface.chart.empty())
+            return surface;
+        TraceTexels(surface, m_mesh, m_atlas, m_pose);
+        for (size_t i = surface.maps.size(); i < plan.maps.size(); ++i)
+            surface.add(plan.maps[i]);
+        for (size_t i = 0; i < plan.maps.size(); ++i) {
+            const bool changes = plan.neutral[i] != PlannedStage::Same;
+            if (changes)
+                neutralValues[i].assign(surface.chart.size(), 0.0f), m_changing.push_back(i);
+            m_neutralMaps.push_back(changes ? &neutralValues[i] : &surface.maps[i].values);
+        }
+        m_neutral.mapValues = m_neutralMaps.data();
+        m_timer.lap(std::format("trace {}x{}", surface.width, surface.height));
+        return surface;
+    }
 
     // Those stages, but for what is drawn already.
     void draw(const std::vector<char>& which) {
         for (size_t i = 0; i < plan.stages.size(); ++i)
             if (!m_drawn[i] && which[i]) {
+                traced();
                 draw(plan.stages[i]);
                 m_drawn[i] = 1;
                 m_timer.lap(plan.stages[i].name);
@@ -166,7 +175,9 @@ public:
     std::vector<std::vector<float>> neutralValues;   // (empty for a map that is the same)
 
 private:
+    const Mesh& m_mesh;
     const Atlas& m_atlas;
+    const Pose m_pose;
     const PointCloud& m_scene;
     const std::vector<Contact>& m_contacts;
     const BakeOptions& m_options;
@@ -330,7 +341,7 @@ Textures ToTextures(TexelImages& images, const Material::Impl& m, const SurfaceM
     if (parts.light)
         SeparateTransmission(out, parts.extra);
     if (options.split && m.mask.on)
-        out.placementMask = HalfMask(surface, images.placement);
+        out.placementMask = HalfMask(W, H, surface.chart, surface.dist, images.placement);
     if (parts.height && options.height)
         KeepHeights(out, images.height, out.variantAlbedo.rgba.empty() ? std::vector<float>{} : images.variantHeight, images.covered, W, H);
     return out;
@@ -338,11 +349,12 @@ Textures ToTextures(TexelImages& images, const Material::Impl& m, const SurfaceM
 
 #ifdef PATINA_WEBGL2
 // On the host's WebGL2 context: from the first stage it can do to the last 8 bits, read back once. None: it failed, and why.
-std::optional<Textures> BakeInWebGL2(PartMaps& maps, const Material::Impl& m, const std::vector<Val>& params, const Atlas& atlas, const PointCloud& scene,
+std::optional<Textures> BakeInWebGL2(PartMaps& maps, const Material::Impl& m, const std::vector<Val>& params, const Mesh& mesh, const Atlas& atlas, const Pose& pose, const PointCloud& scene,
                                      const std::vector<Contact>& contacts, const DrawnParts& parts, const BakeOptions& options, uint64_t seed, std::string& why) {
     const std::vector<char> here = maps.plan.here(gl::Can);
     maps.draw(here);
-    std::optional<gl::Baked> baked = gl::Bake({.m = m, .params = params, .surface = maps.surface, .atlas = atlas, .plan = maps.plan,
+    std::optional<gl::Baked> baked = gl::Bake({.m = m, .params = params, .surface = maps.surface, .traced = [&]() -> const SurfaceMaps& { return maps.traced(); },
+                                               .mesh = mesh, .atlas = atlas, .pose = pose, .plan = maps.plan,
                                                .here = here, .neutralValues = maps.neutralValues, .points = *maps.points, .scene = scene,
                                                .contacts = contacts, .options = options, .stock = maps.stock ? &*maps.stock : nullptr,
                                                .seed = seed, .detailed = parts.detailed, .fine = parts.fine, .masked = parts.masked, .height = parts.height, .light = parts.light}, why);
@@ -360,11 +372,11 @@ std::optional<Textures> BakeInWebGL2(PartMaps& maps, const Material::Impl& m, co
     if (parts.light)
         SeparateTransmission(out, parts.extra);
     if (options.split && m.mask.on)
-        out.placementMask = HalfMask(maps.surface, baked->placement);
+        out.placementMask = HalfMask(atlas.width, atlas.height, baked->charts, baked->dist, baked->placement);
     if (!baked->height.empty()) {
         std::vector<uint8_t> covered;
-        for (const int32_t chart : maps.surface.chart)
-            covered.push_back(chart >= 0);
+        for (size_t i = 3; i < out.masks.rgba.size(); i += 4)
+            covered.push_back(out.masks.rgba[i] != 0);
         KeepHeights(out, baked->height, out.variantAlbedo.rgba.empty() ? std::vector<float>{} : baked->variantHeight, covered, atlas.width, atlas.height);
     }
     return out;
@@ -399,12 +411,12 @@ Textures Bake(const Mesh& mesh, const Atlas& atlas, const Pose& pose, const Look
     std::string why;
 #ifdef PATINA_WEBGL2
     if (gl::Ready() && atlas.width && atlas.height && !options.masksAsAlbedo)
-        if (std::optional<Textures> out = BakeInWebGL2(maps, m, params, atlas, scene, contacts, parts, options, seed, why)) {
+        if (std::optional<Textures> out = BakeInWebGL2(maps, m, params, mesh, atlas, pose, scene, contacts, parts, options, seed, why)) {
             timer.lap("webgl2");
             return std::move(*out);
         }
 #endif
-    const TexelShader shader(m, params, maps.surface, parts);
+    const TexelShader shader(m, params, maps.traced(), parts);
     maps.draw(maps.plan.read(shader.mapsRead()));
     TexelImages images = ShadeTexels(m, shader, maps, parts, options.split);
     timer.lap("material");

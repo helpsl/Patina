@@ -5,10 +5,9 @@
 
 namespace patina::detail {
 
-SurfaceMaps TraceSurface(const Mesh& mesh, const Atlas& atlas, const Pose& pose) {
+SurfaceMaps SurfaceOf(const Atlas& atlas, const Pose& pose) {
     SurfaceMaps out;
     const uint32_t W = atlas.width, H = atlas.height;
-    const size_t N = size_t(W) * H;
     const float texel = 1 / atlas.texelsPerUnit * pose.scale; // metres per texel
     out.width = W;
     out.height = H;
@@ -16,7 +15,12 @@ SurfaceMaps TraceSurface(const Mesh& mesh, const Atlas& atlas, const Pose& pose)
     out.wide[0] = EdgeReach(texel).share, out.wide[1] = BroadReach(texel).share, out.wide[2] = EnclosureReach(texel).share;
     for (const Atlas::Chart& ch : atlas.charts)
         out.chartTexel.push_back(texel / ch.scale);
+    return out;
+}
 
+void TraceTexels(SurfaceMaps& out, const Mesh& mesh, const Atlas& atlas, const Pose& pose) {
+    const uint32_t W = out.width, H = out.height;
+    const size_t N = size_t(W) * H;
     // Where each texel is on the solid: position and normal (scene space),
     // the face it belongs to, and how far outside that face it lies (gutter).
     auto& pos = out.position;
@@ -94,7 +98,6 @@ SurfaceMaps TraceSurface(const Mesh& mesh, const Atlas& atlas, const Pose& pose)
 
     for (const char* map : kSurfaceMaps)
         out.add(map);
-    return out;
 }
 
 namespace {

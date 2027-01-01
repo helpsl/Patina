@@ -24,6 +24,6 @@ Image ToSrgbBytes(const FloatImage& image, uint32_t width, uint32_t height);
 // The placement mask's placement at half the texels, chart by chart: a half texel is its 2 x 2 texels' chart (most of them),
 // the mean over those inside it; one with none takes its same-chart neighbours' (so filtering inside a chart reads only that
 // chart), the rest filled. Empty if it is 0 everywhere.
-Image HalfMask(const SurfaceMaps& surface, const std::vector<float>& placement);
+Image HalfMask(uint32_t W, uint32_t H, const std::vector<int32_t>& chart, const std::vector<float>& dist, const std::vector<float>& placement);
 
 } // namespace patina::detail

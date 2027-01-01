@@ -51,7 +51,9 @@ struct SurfaceMaps {
 constexpr const char* kSurfaceMaps[] = {"convex", "crease", "broadConvex", "occlusion", "contact"};
 
 // Where each texel is on the solid, and those maps, 0 yet. The mesh's UVs must be the atlas's.
-SurfaceMaps TraceSurface(const Mesh& mesh, const Atlas& atlas, const Pose& pose);
+// Its sizes alone; then its texels, and the maps every surface has.
+SurfaceMaps SurfaceOf(const Atlas& atlas, const Pose& pose);
+void TraceTexels(SurfaceMaps& surface, const Mesh& mesh, const Atlas& atlas, const Pose& pose);
 
 // The part's own surface as points, finely: how convex (edges) or concave (creases) it is within a few millimetres of each
 // texel. The same again at a broader scale finds the rounded edges, the bar's and the boxes' corners, that read as flat at

@@ -26,46 +26,52 @@ std::atomic<uint64_t> s_bakes{0}, s_reads{0};
 // Points by the cell they lie in, as cells.glsl looks them up.
 struct Buckets {
     std::vector<uint32_t> ends;
-    std::vector<Four> points;     // and its number
+    std::vector<Four> points;     // and its number; these and the normals: whole rows of a list, those past the last any
     std::vector<Vec3> normals;
     float perCell = 0;
+    size_t buckets = 0;
+    std::vector<uint32_t> of, next, order;
 };
+// Of the thread that has the context, kept for the next: fresh memory for so many takes longer than what is done with it.
+thread_local Buckets s_buckets;
 
 // n of them: at(i) gives a point's place, its number and its normal, or false.
 template <class F>
-Buckets BucketsOf(size_t n, float radius, F&& at) {
-    Buckets out;
+Buckets& BucketsOf(size_t n, float radius, F&& at) {
+    Buckets& out = s_buckets;
     out.perCell = shared::PerCell(radius);
     size_t buckets = 16;
     while (buckets < n)
         buckets *= 2;
-    std::vector<uint32_t> of(n, 0xffffffffu);
+    out.of.resize(n);
     ParallelBlocks(n, 32768, [&](size_t from, size_t to) {
         for (size_t i = from; i < to; ++i) {
             Four p, nrm;
+            out.of[i] = 0xffffffffu;
             if (at(i, p, nrm)) {
                 const Vec3 c = shared::floor(Vec3(p[0], p[1], p[2]) * out.perCell);
-                of[i] = shared::BucketOf(int(c.x), int(c.y), int(c.z), static_cast<uint32_t>(buckets - 1));
+                out.of[i] = shared::BucketOf(int(c.x), int(c.y), int(c.z), static_cast<uint32_t>(buckets - 1));
             }
         }
     });
-    out.ends.assign(buckets, 0);
-    for (const uint32_t b : of)
-        if (b != 0xffffffffu)
-            ++out.ends[b];
-    uint32_t total = 0;
-    std::vector<uint32_t> next(buckets);
-    for (size_t b = 0; b < buckets; ++b)
-        next[b] = total, out.ends[b] = total += out.ends[b];
-    std::vector<uint32_t> order(total);
+    out.buckets = buckets;
+    out.ends.assign(WholeRows(buckets), 0);
     for (size_t i = 0; i < n; ++i)
-        if (of[i] != 0xffffffffu)
-            order[next[of[i]]++] = static_cast<uint32_t>(i);
-    out.points.resize(total), out.normals.resize(total);
+        if (out.of[i] != 0xffffffffu)
+            ++out.ends[out.of[i]];
+    uint32_t total = 0;
+    out.next.resize(buckets);
+    for (size_t b = 0; b < buckets; ++b)
+        out.next[b] = total, out.ends[b] = total += out.ends[b];
+    out.order.resize(total);
+    for (size_t i = 0; i < n; ++i)
+        if (out.of[i] != 0xffffffffu)
+            out.order[out.next[out.of[i]]++] = static_cast<uint32_t>(i);
+    out.points.resize(WholeRows(total)), out.normals.resize(WholeRows(total));
     ParallelBlocks(total, 32768, [&](size_t from, size_t to) {
         for (size_t k = from; k < to; ++k) {
             Four normal{};
-            at(order[k], out.points[k], normal), out.normals[k] = {normal[0], normal[1], normal[2]};
+            at(out.order[k], out.points[k], normal), out.normals[k] = {normal[0], normal[1], normal[2]};
         }
     });
     return out;
@@ -83,8 +89,10 @@ public:
         const gpu::ShaderText look = gpu::WriteMaterialText(
             in.m, {.detailed = in.detailed, .fine = in.fine, .masked = in.masked, .height = in.height, .light = in.light}, in.params);
         placeMaps(look.maps);
-        uploadTexels();
+        uploadLists();
         lap("upload");
+        drawTexels();
+        lap("texels");
         for (size_t i = 0; i < in.plan.stages.size(); ++i)
             if (m_drawn[i]) {
                 draw(in.plan.stages[i]);
@@ -195,26 +203,44 @@ private:
         g.CopyTexSubImage3D(TEXTURE_2D_ARRAY, 0, 0, 0, layer, 0, 0, W, H);
     }
 
-    void uploadTexels() {
-        const SurfaceMaps& s = in.surface;
-        const size_t N = size_t(W) * H;
-        const auto fill = [&]<class T>(unsigned format, T, auto&& of) {
-            std::vector<T> texels(N);
-            ParallelBlocks(N, 65536, [&](size_t from, size_t to) {
-                for (size_t i = from; i < to; ++i)
-                    texels[i] = of(i);
-            });
-            return newImage(format, W, H, texels.data());
-        };
-        m_position = fill(RGBA32F, Four{}, [&](size_t i) { return Four{s.position[i][0], s.position[i][1], s.position[i][2], float(s.chart[i])}; });
-        m_normal = fill(RGBA32F, Four{}, [&](size_t i) { return Four{s.normal[i][0], s.normal[i][1], s.normal[i][2], s.chart[i] < 0 ? 0.0f : s.chartTexel[s.chart[i]]}; });
-        m_uv = fill(RGB32F, Vec3{}, [&](size_t i) { return Vec3{s.uv[i][0], s.uv[i][1], std::min(s.dist[i], 1e9f)}; });
+    void uploadLists() {
         std::vector<std::array<float, 2>> charts;
         for (const Atlas::Chart& c : in.atlas.charts)
             charts.push_back({c.scale, c.angle});
         m_charts = newList(RG32F, std::move(charts));
-        if (!s.images.empty())
-            m_images = newList(R32UI, s.images);
+        if (!in.surface.images.empty())
+            m_images = newList(R32UI, in.surface.images);
+    }
+
+    // Where each texel is on the solid: the nearest triangle's point, normal and face UV (as surface.cpp's). Each triangle is
+    // drawn over all it may reach, the charts' in their order, and how far it is from a texel is its depth there.
+    void drawTexels() {
+        std::vector<Four> corners;   // three numbers of each, and one more (gl/texels.vert)
+        for (size_t f = 0; f < in.atlas.charts.size(); ++f)
+            for (const uint32_t i : in.atlas.charts[f].triangles)
+                for (uint32_t k = i; k < i + 3; ++k) {
+                    const Vertex& v = in.mesh.vertices[in.mesh.indices[k]];
+                    const Vec3 p = in.pose.point(v.position), n = in.pose.direction(v.normal);
+                    const auto& uv = in.atlas.faceUV[in.mesh.indices[k]];
+                    corners.insert(corners.end(), {{p.x, p.y, p.z, uv[0]}, {n.x, n.y, n.z, uv[1]},
+                                                   {v.uv[0] * float(W), v.uv[1] * float(H), float(f), in.surface.chartTexel[f]}});
+                }
+        const int vertices = static_cast<int>(corners.size() / 9 * 6);
+        Texture list = newList(RGBA32F, std::move(corners)), depth = newImage(DEPTH_COMPONENT32F, W, H);
+        Texture position = newImage(RGBA32F, W, H), normal = newImage(RGBA32F, W, H), uv = newImage(RGBA32F, W, H);
+        use(g.program("", withCommonTexts({{"gl/texels.vert"}}), withCommonTexts({{"gl/texels.frag"}})));
+        set("tCorners", list), set("uPoseScale", in.pose.scale);
+        drawInto({position, normal, uv}, &depth);
+        const float none[3][4] = {{0, 0, 0, -1}, {0, 0, 0, 0}, {0, 0, 1e9f, 0}}, far = 1;
+        g.DepthMask(1);
+        for (int k = 0; k < 3; ++k)
+            g.ClearBufferfv(COLOR, k, none[k]);
+        g.ClearBufferfv(DEPTH, 0, &far);
+        g.Enable(DEPTH_TEST), g.DepthFunc(LESS);
+        g.DrawArrays(TRIANGLES, 0, vertices);
+        g.Disable(DEPTH_TEST);
+        drop(list), drop(depth);
+        m_position = position, m_normal = normal, m_uv = uv;
     }
 
     // ---- the stages
@@ -264,9 +290,9 @@ private:
         float perCell, radius;
         uint32_t mask;
     };
-    Cells upload(Buckets&& b, float radius) {
-        const uint32_t mask = static_cast<uint32_t>(b.ends.size() - 1);
-        return {newList(R32UI, std::move(b.ends)), newList(RGBA32F, std::move(b.points)), newList(RGB32F, std::move(b.normals)), b.perCell, radius, mask};
+    Cells upload(const Buckets& b, float radius) {
+        const uint32_t mask = static_cast<uint32_t>(b.buckets - 1);
+        return {newRows(R32UI, b.ends), newRows(RGBA32F, b.points), newRows(RGB32F, b.normals), b.perCell, radius, mask};
     }
     void setCells(const Cells& c) {
         set("tEnds", c.ends), set("tPoints", c.points), set("tPointNormals", c.normals);
@@ -416,7 +442,7 @@ private:
         if (uint64_t(all.trees) * all.strokes > 1u << 24)
             throw Failed(std::format("{} trees of {} branches", all.trees, all.strokes));
         std::vector<std::array<uint32_t, 3>> strokes;
-        const std::vector<BranchRun> runs = BranchList(in.surface, in.atlas, b.options, all, strokes);
+        const std::vector<BranchRun> runs = BranchList(in.traced(), in.atlas, b.options, all, strokes);
         b.reached = newImage(R32F, W, H), b.reachedDepth = newImage(DEPTH_COMPONENT32F, W, H);
         clear(b.reached, &b.reachedDepth);
         if (isRead(s.map + 1, neutral))
@@ -562,7 +588,7 @@ private:
     }
 
     void drawBlur(const PlannedStage& s, bool neutral) {
-        const SurfaceMaps& t = in.surface;
+        const SurfaceMaps& t = in.traced();
         const float radius = BlurRadius(s.generator->radius, t.texel);
         const BlurSquares squares = SquaresOf(radius, t.texel, t.tile);
         const bool many = squares.side > 1;
@@ -619,7 +645,7 @@ private:
 
     // Which of the images read back each is.
     struct Places {
-        size_t albedo, pbr, normal, extra, height, masksOrPlacement;   // (the masks, or for the variant the placement)
+        size_t albedo, pbr, normal, extra, height, masksOrPlacement, charts;   // (the masks, or for the variant the placement and the charts)
     };
     // Where that image is in m_out.
     struct Slot {
@@ -682,7 +708,7 @@ private:
         const auto place = [&](bool wanted) { return wanted ? images++ : 0; };
         for (int pass = 0; pass < passes(); ++pass)
             m_places[pass] = {.albedo = place(true), .pbr = place(true), .normal = place(in.height), .extra = place(hasSecondLook()),
-                              .height = place(givesHeights()), .masksOrPlacement = place(!pass || givesPlacement())};
+                              .height = place(givesHeights()), .masksOrPlacement = place(!pass || givesPlacement()), .charts = place(pass && givesPlacement())};
         m_across = std::min<size_t>(images, size_t(g.maxSize) / W);
         const size_t down = (images + m_across - 1) / m_across;
         if (down * H > size_t(g.maxSize))
@@ -776,7 +802,7 @@ private:
         if (!pass)
             write(l.maskAndHeight, to.masksOrPlacement, "#define OPAQUE\n", "gl/bytes.frag");
         else if (givesPlacement())
-            write(l.placementAndExtra, to.masksOrPlacement, "", "gl/float_bytes.frag");
+            write(l.placementAndExtra, to.masksOrPlacement, "", "gl/float_bytes.frag"), write(l.placementAndExtra, to.charts, "#define CHART\n", "gl/float_bytes.frag");
     }
     void drawNormals(const LookImages& l, size_t image) {
         use("#define HALVES\n", {{"gl/normal.frag"}});
@@ -811,8 +837,8 @@ private:
             copy(image, out.rgba.data());
             return out;
         };
-        const auto numbers = [&](size_t image) {
-            std::vector<float> out(N);
+        const auto numbers = [&]<class T>(size_t image, T) {
+            std::vector<T> out(N);
             copy(image, reinterpret_cast<uint8_t*>(out.data()));
             return out;
         };
@@ -825,11 +851,15 @@ private:
             if (hasSecondLook())
                 (pass ? out.variantFilmOrGrowth : out.filmOrGrowth) = colours(from.extra);
             if (givesHeights())
-                (pass ? out.variantHeight : out.height) = numbers(from.height);
+                (pass ? out.variantHeight : out.height) = numbers(from.height, 0.0f);
         }
         out.masks = colours(m_places[0].masksOrPlacement);
-        if (givesPlacement())
-            out.placement = numbers(m_places[1].masksOrPlacement);
+        if (!givesPlacement())
+            return out;
+        out.placement = numbers(m_places[1].masksOrPlacement, 0.0f), out.charts = numbers(m_places[1].charts, int32_t(0));
+        out.dist.resize(out.charts.size());
+        for (size_t i = 0; i < out.charts.size(); ++i)   // (float_bytes.frag)
+            out.dist[i] = out.charts[i] & 1 ? 0 : kInside, out.charts[i] >>= 1;
         return out;
     }
 
@@ -876,7 +906,7 @@ std::optional<Baked> Bake(const Input& in, std::string& why) {
 
 void ReleaseMemory() {
     if (const Lease context; context)
-        (*context).trimImages(0);
+        (*context).trimImages(0), s_buckets = {};
 }
 
 uint64_t Bakes() { return s_bakes; }

@@ -5,6 +5,7 @@
 #include "context.hpp"
 #include "../shared_shaders.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <format>
 #include <map>
@@ -15,6 +16,7 @@
 namespace patina::gl {
 
 constexpr int kListWidth = 2048;   // read.glsl's
+constexpr size_t WholeRows(size_t n) { return std::max<size_t>(1, (n + kListWidth - 1) / kListWidth) * kListWidth; }
 
 struct Texture {
     unsigned id = 0, target = TEXTURE_2D;
@@ -37,11 +39,14 @@ protected:
     Texture newImage(unsigned internal, int w, int h, const void* data = nullptr);
     template <class T>
     Texture newList(unsigned internal, std::vector<T> values) {
-        const size_t rows = std::max<size_t>(1, (values.size() + kListWidth - 1) / kListWidth);
-        if (rows > size_t(g.maxSize))
+        values.resize(WholeRows(values.size()));
+        return newRows(internal, values);
+    }
+    template <class T>
+    Texture newRows(unsigned internal, const std::vector<T>& values) {   // (WholeRows of them)
+        if (values.size() / kListWidth > size_t(g.maxSize))
             throw Failed(std::format("a list of {}", values.size()));
-        values.resize(rows * kListWidth);
-        return newImage(internal, kListWidth, static_cast<int>(rows), values.data());
+        return newImage(internal, kListWidth, static_cast<int>(values.size() / kListWidth), values.data());
     }
     void drop(Texture& t);
     bool exists(const Texture& t) const { return t.id && m_textures.contains(t.id); }

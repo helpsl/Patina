@@ -63,10 +63,9 @@ Image ToSrgbBytes(const FloatImage& image, uint32_t width, uint32_t height) {
     return out;
 }
 
-Image HalfMask(const SurfaceMaps& surface, const std::vector<float>& placement) {
+Image HalfMask(uint32_t W, uint32_t H, const std::vector<int32_t>& chart, const std::vector<float>& dist, const std::vector<float>& placement) {
     if (std::none_of(placement.begin(), placement.end(), [](float v) { return v * 255 >= 0.5f; }))
         return {};
-    const uint32_t W = surface.width, H = surface.height;
     const uint32_t W2 = std::max(1u, W / 2), H2 = std::max(1u, H / 2);
     const size_t N2 = size_t(W2) * H2;
     std::vector<float> half(N2, 0.0f);
@@ -79,8 +78,8 @@ Image HalfMask(const SurfaceMaps& surface, const std::vector<float>& placement) 
             for (uint32_t dy = 0; dy < 2; ++dy)
                 for (uint32_t dx = 0; dx < 2; ++dx) {
                     const uint32_t sx = x * 2 + dx, sy = y * 2 + dy;
-                    if (sx < W && sy < H && surface.chart[size_t(sy) * W + sx] >= 0)
-                        ids[n++] = surface.chart[size_t(sy) * W + sx];
+                    if (sx < W && sy < H && chart[size_t(sy) * W + sx] >= 0)
+                        ids[n++] = chart[size_t(sy) * W + sx];
                 }
             if (!n)
                 continue;
@@ -99,7 +98,7 @@ Image HalfMask(const SurfaceMaps& surface, const std::vector<float>& placement) 
                 for (uint32_t dx = 0; dx < 2; ++dx) {
                     const uint32_t sx = x * 2 + dx, sy = y * 2 + dy;
                     const size_t j = size_t(sy) * W + sx;
-                    if (sx < W && sy < H && surface.chart[j] == best && surface.dist[j] < shared::kInside)
+                    if (sx < W && sy < H && chart[j] == best && dist[j] < shared::kInside)
                         sum += placement[j], ++inside;
                 }
             if (inside) {

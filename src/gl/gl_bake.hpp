@@ -8,6 +8,7 @@
 #include "../surface.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -27,8 +28,11 @@ bool Can(const detail::PlannedStage& stage);
 struct Input {
     const Material::Impl& m;
     const std::vector<detail::Val>& params;
-    const detail::SurfaceMaps& surface;     // with the maps of the stages drawn `here`, on the CPU
+    const detail::SurfaceMaps& surface;     // its sizes; with its texels and its maps where there are stages drawn `here`, on the CPU
+    std::function<const detail::SurfaceMaps&()> traced;   // with its texels, for what the CPU works out of them
+    const Mesh& mesh;
     const Atlas& atlas;
+    const Pose& pose;
     const detail::BakePlan& plan;
     const std::vector<char>& here;
     const std::vector<std::vector<float>>& neutralValues;   // of those maps that have some of their own
@@ -43,6 +47,8 @@ struct Input {
 struct Baked {
     Image albedo, pbr, masks, normal, filmOrGrowth, variantAlbedo, variantPbr, variantNormal, variantFilmOrGrowth;   // (the variant's: with a split)
     std::vector<float> placement;                                                 // the mask's, texel by texel
+    std::vector<int32_t> charts;                                                  // with it: which each texel is of, or -1, and how far outside its face it is (0: inside)
+    std::vector<float> dist;
     std::vector<float> height, variantHeight;                                     // likewise, if they are wanted
 };
 // Nothing if there is no context for this thread, or it can't (said on stderr): the CPU is to do it.
