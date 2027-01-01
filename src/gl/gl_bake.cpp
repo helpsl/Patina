@@ -92,7 +92,6 @@ public:
             }
         placeImages();
         drawLook(look);
-        lap("material");
         Baked out = readBack();
         lap("read back");
         return out;
@@ -109,7 +108,7 @@ private:
     }
 
     // A program to draw with, with what they all read.
-    void use(unsigned program) {
+    void use(Context::Program& program) {
         start(program);
         set("tPosition", m_position), set("tNormal", m_normal), set("tUv", m_uv), set("tMaps", m_maps), set("tCharts", m_charts);
         if (m_images.id)
@@ -729,15 +728,19 @@ private:
                 else
                     drawInto({l.albedo, l.pbr, l.maskAndHeight, l.placementAndExtra});
                 drawInRows(0, 0, W, rows, rows);
+                lap("material");
                 storeBand(l, y, rows);
                 writeBand(l, pass, y, rows);
             }
+            lap("bytes");
             fillUncovered(l.allAlbedo, to.albedo, true);
             fillUncovered(l.allPbr, to.pbr, false);
             if (hasSecondLook())
                 fillUncovered(l.allExtra, to.extra, false);
+            lap("fill");
             if (in.height)
                 drawNormals(l, to.normal);
+            lap("normals");
         }
     }
     void storeBand(const LookImages& l, int y, int rows) {
@@ -869,6 +872,11 @@ std::optional<Baked> Bake(const Input& in, std::string& why) {
             std::fprintf(stderr, "patina: %s baked on the CPU: %s\n", in.m.name.c_str(), e.what());
         return std::nullopt;
     }
+}
+
+void ReleaseMemory() {
+    if (const Lease context; context)
+        (*context).trimImages(0);
 }
 
 uint64_t Bakes() { return s_bakes; }

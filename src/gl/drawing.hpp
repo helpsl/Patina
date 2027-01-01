@@ -7,8 +7,9 @@
 
 #include <cstdint>
 #include <format>
-#include <set>
+#include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace patina::gl {
@@ -31,6 +32,7 @@ protected:
     // As many channels as there are numbers, and as many bits as what is done with them asks: 32 where they are added or
     // compared as the processor's are, 16 for the colours that are only averaged, 8 for flags, rings and what is read back.
     // (Four where three would do only for what is drawn to: WebGL2 draws to no three of 16 or 32 bits.)
+    // Without `data` it is to be drawn all over, or cleared: it may be one from before, with what was in it.
     unsigned newTexture(unsigned target);
     Texture newImage(unsigned internal, int w, int h, const void* data = nullptr);
     template <class T>
@@ -42,17 +44,18 @@ protected:
         return newImage(internal, kListWidth, static_cast<int>(rows), values.data());
     }
     void drop(Texture& t);
-    bool exists(const Texture& t) const { return m_textures.contains(t.id); }
+    bool exists(const Texture& t) const { return t.id && m_textures.contains(t.id); }
 
     // The texts every stage starts with, then its own.
     static std::vector<Part> withCommonTexts(std::vector<Part> own);
-    void start(unsigned program);
+    void start(Context::Program& program);
 
-    int uniform(const char* name) const { return g.GetUniformLocation(m_program, name); }
-    void set(const char* name, float v) { g.Uniform1fv(uniform(name), 1, &v); }
-    void set(const char* name, int v) { g.Uniform1i(uniform(name), v); }
-    void set(const char* name, bool v) { g.Uniform1i(uniform(name), v); }
-    void set(const char* name, uint32_t v) { g.Uniform1ui(uniform(name), v); }
+    int uniform(std::string_view name);   // -1: the program reads none such
+    // (what it doesn't read isn't set)
+    void set(const char* name, float v) { if (const int at = uniform(name); at >= 0) g.Uniform1fv(at, 1, &v); }
+    void set(const char* name, int v) { if (const int at = uniform(name); at >= 0) g.Uniform1i(at, v); }
+    void set(const char* name, bool v) { set(name, int(v)); }
+    void set(const char* name, uint32_t v) { if (const int at = uniform(name); at >= 0) g.Uniform1ui(at, v); }
     void set(const char* name, uint64_t v);
     void set(const char* name, int x, int y);
     void set(const char* name, const Vec3& v);
@@ -71,9 +74,10 @@ protected:
     Context& g;
 
 private:
-    unsigned m_framebuffer = 0, m_attached = 0, m_program = 0;
+    void release(unsigned id, const Context::Image& image);
+    Context::Program* m_program = nullptr;
     int m_nextUnit = 0;
-    std::set<unsigned> m_textures;
+    std::map<unsigned, Context::Image> m_textures;   // (an image to keep for later, or none)
 };
 
 } // namespace patina::gl

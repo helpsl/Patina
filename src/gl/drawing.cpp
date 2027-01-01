@@ -36,14 +36,13 @@ Drawing::Drawing(Context& context) : g(context) {
         g.Disable(what);
     g.PixelStorei(UNPACK_ALIGNMENT, 4), g.PixelStorei(PACK_ALIGNMENT, 4);
     g.BindVertexArray(g.vertexArray);
-    g.GenFramebuffers(1, &m_framebuffer);
 }
 
 Drawing::~Drawing() {
     g.BindFramebuffer(FRAMEBUFFER, 0);
-    g.DeleteFramebuffers(1, &m_framebuffer);
-    for (const unsigned t : m_textures)
-        g.DeleteTextures(1, &t);
+    for (const auto& [id, image] : m_textures)
+        release(id, image);
+    g.trimImages();
     g.Disable(SCISSOR_TEST), g.Disable(DEPTH_TEST), g.Disable(BLEND);
     g.UseProgram(0), g.BindVertexArray(0);
 }
@@ -51,7 +50,7 @@ Drawing::~Drawing() {
 unsigned Drawing::newTexture(unsigned target) {
     unsigned t = 0;
     g.GenTextures(1, &t);
-    m_textures.insert(t);
+    m_textures[t] = {};
     g.ActiveTexture(TEXTURE0 + kSpareUnit);
     g.BindTexture(target, t);
     for (const auto& [what, value] : {std::pair{TEXTURE_MIN_FILTER, NEAREST}, {TEXTURE_MAG_FILTER, NEAREST},
@@ -61,7 +60,14 @@ unsigned Drawing::newTexture(unsigned target) {
 }
 
 Texture Drawing::newImage(unsigned internal, int w, int h, const void* data) {
+    if (!data)
+        if (const unsigned kept = g.takeImage(internal, w, h)) {
+            m_textures[kept] = {kept, internal, w, h};
+            return {kept, TEXTURE_2D, w, h};
+        }
     const Texture t{newTexture(TEXTURE_2D), TEXTURE_2D, w, h};
+    if (!data)
+        m_textures[t.id] = {t.id, internal, w, h};
     const auto [format, type] = FormatOf(internal);
     g.TexImage2D(TEXTURE_2D, 0, static_cast<int>(internal), w, h, 0, format, type, data);
     g.BindTexture(TEXTURE_2D, 0);
@@ -70,10 +76,25 @@ Texture Drawing::newImage(unsigned internal, int w, int h, const void* data) {
 
 void Drawing::drop(Texture& t) {
     if (t.id) {
-        g.DeleteTextures(1, &t.id);
+        release(t.id, m_textures[t.id]);
         m_textures.erase(t.id);
     }
     t = {};
+}
+
+void Drawing::release(unsigned id, const Context::Image& image) {
+    if (image.id)
+        g.keepImage(image);
+    else
+        g.deleteTexture(id);
+}
+
+int Drawing::uniform(std::string_view name) {
+    auto& known = m_program->uniforms;
+    if (const auto it = known.find(name); it != known.end())
+        return it->second;
+    const std::string text(name);
+    return known[text] = g.GetUniformLocation(m_program->id, text.c_str());
 }
 
 std::vector<Drawing::Part> Drawing::withCommonTexts(std::vector<Part> own) {
@@ -82,49 +103,45 @@ std::vector<Drawing::Part> Drawing::withCommonTexts(std::vector<Part> own) {
     return all;
 }
 
-void Drawing::start(unsigned program) {
-    m_program = program;
-    g.UseProgram(program);
+void Drawing::start(Context::Program& program) {
+    m_program = &program;
+    g.UseProgram(program.id);
     m_nextUnit = 0;
 }
 
 void Drawing::set(const char* name, uint64_t v) {
     const unsigned w[2] = {static_cast<unsigned>(v), static_cast<unsigned>(v >> 32)};
-    g.Uniform2uiv(uniform(name), 1, w);
+    if (const int at = uniform(name); at >= 0)
+        g.Uniform2uiv(at, 1, w);
 }
 
 void Drawing::set(const char* name, int x, int y) {
     const int v[2] = {x, y};
-    g.Uniform2iv(uniform(name), 1, v);
+    if (const int at = uniform(name); at >= 0)
+        g.Uniform2iv(at, 1, v);
 }
 
 void Drawing::set(const char* name, const Vec3& v) {
     const float xyz[3] = {v.x, v.y, v.z};
-    g.Uniform3fv(uniform(name), 1, xyz);
+    if (const int at = uniform(name); at >= 0)
+        g.Uniform3fv(at, 1, xyz);
 }
 
 void Drawing::set(const char* name, const Texture& t) {
+    const int at = uniform(name);
+    if (at < 0)
+        return;
     const int unit = m_nextUnit++;
     g.ActiveTexture(TEXTURE0 + unit);
     g.BindTexture(t.target, t.id);
-    g.Uniform1i(uniform(name), unit);
+    g.Uniform1i(at, unit);
 }
 
 void Drawing::drawInto(const std::vector<Texture>& targets, const Texture* depth) {
-    g.BindFramebuffer(FRAMEBUFFER, m_framebuffer);
-    std::vector<unsigned> buffers;
-    for (unsigned k = 0; k < std::max<size_t>(targets.size(), m_attached); ++k) {
-        const bool used = k < targets.size();
-        if (used || k < m_attached)
-            g.FramebufferTexture2D(FRAMEBUFFER, COLOR_ATTACHMENT0 + k, TEXTURE_2D, used ? targets[k].id : 0, 0);
-        if (used)
-            buffers.push_back(COLOR_ATTACHMENT0 + k);
-    }
-    m_attached = static_cast<unsigned>(targets.size());
-    g.FramebufferTexture2D(FRAMEBUFFER, DEPTH_ATTACHMENT, TEXTURE_2D, depth ? depth->id : 0, 0);
-    g.DrawBuffers(static_cast<int>(buffers.size()), buffers.data());
-    if (g.CheckFramebufferStatus(FRAMEBUFFER) != FRAMEBUFFER_COMPLETE)
-        throw Failed("no such images to draw to");
+    std::vector<unsigned> colours;
+    for (const Texture& t : targets)
+        colours.push_back(t.id);
+    g.bindTargets(colours, depth ? depth->id : 0);
     g.Viewport(0, 0, targets[0].w, targets[0].h);
 }
 

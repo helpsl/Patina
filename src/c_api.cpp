@@ -309,7 +309,12 @@ void patina_use_device(int use) { gpu::UseDevice(use != 0); }
 void patina_set_gpu_pace(double submissionMs, double idleMs) { gpu::SetPace(submissionMs * 1e6, idleMs * 1e6); }
 void patina_set_gpu_memory(uint32_t megabytes) { gpu::SetMostMemory(uint64_t(megabytes) << 20); }
 double patina_longest_gpu_submission(int restart) { return gpu::LongestSubmission(restart != 0) * 1e-6; }
-void patina_release_memory(void) { gpu::ReleaseMemory(); }
+void patina_release_memory(void) {
+    gpu::ReleaseMemory();
+#ifdef PATINA_WEBGL2
+    gl::ReleaseMemory();
+#endif
+}
 void patina_shutdown(void) { gpu::Close(); }
 
 int patina_use_webgl2(PatinaGlProc proc, char* error, uint32_t errorSize) {

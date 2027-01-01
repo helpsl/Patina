@@ -116,7 +116,10 @@ std::vector<std::pair<double, std::string>> StagesOf(Backend& backend, const std
             continue;
         const std::string stage = line.substr(start.size(), last - start.size());
         if (stage != "webgl2" && stage != "gpu:run")   // (all of the card's stages together)
-            out.push_back({std::atof(line.c_str() + last), stage});
+            if (const auto same = std::find_if(out.begin(), out.end(), [&](const auto& o) { return o.second == stage; }); same != out.end())
+                same->first += std::atof(line.c_str() + last);
+            else
+                out.push_back({std::atof(line.c_str() + last), stage});
     }
     in.close();
     std::error_code ignored;

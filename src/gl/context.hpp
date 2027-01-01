@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -81,11 +82,32 @@ struct Context {
         const char* text;
         std::string body = {};
     };
-    unsigned program(const std::string& defines, const std::vector<Part>& vertex, const std::vector<Part>& fragment);
+    struct Program {
+        unsigned id = 0;
+        std::map<std::string, int, std::less<>> uniforms = {};   // (a driver may take long to look one up)
+    };
+    Program& program(const std::string& defines, const std::vector<Part>& vertex, const std::vector<Part>& fragment);
+
+    // Images to draw to that earlier draws are done with, of any bake: a driver takes long to make one. What is in them is
+    // what was drawn there last.
+    struct Image {
+        unsigned id = 0, internal = 0;
+        int w = 0, h = 0;
+    };
+    unsigned takeImage(unsigned internal, int w, int h);   // 0: none such
+    void keepImage(const Image& image);
+    void trimImages(uint64_t most = kMostKept);            // those not used for longest go
+    void deleteTexture(unsigned id);
+    // A framebuffer of these to draw to, bound; kept as long as they are.
+    void bindTargets(const std::vector<unsigned>& colours, unsigned depth);
 
 private:
+    static constexpr uint64_t kMostKept = 256 << 20;
+    static constexpr size_t kMostImages = 1024;
     unsigned compile(unsigned kind, const std::string& text);
-    std::map<std::pair<std::string, std::string>, unsigned> m_programs;
+    std::map<std::string, Program> m_programs;
+    std::vector<Image> m_images;                              // the longest unused first
+    std::map<std::vector<unsigned>, unsigned> m_targets;      // by the depth's texture and the colours'
 };
 
 // The context given (patina_use_webgl2), if it is this thread's; held while it is used.
