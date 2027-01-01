@@ -88,9 +88,11 @@ public:
     Baked bake() {
         const gpu::ShaderText look = gpu::WriteMaterialText(
             in.m, {.detailed = in.detailed, .fine = in.fine, .masked = in.masked, .height = in.height, .light = in.light}, in.params);
+        lap("before");   // (the card's, with what it was still at)
         placeMaps(look.maps);
+        lap("maps");
         uploadLists();
-        lap("upload");
+        lap("lists");
         drawTexels();
         lap("texels");
         for (size_t i = 0; i < in.plan.stages.size(); ++i)
@@ -311,10 +313,13 @@ private:
     // What is measured of the solid round each texel, by the points near it.
     void drawRound(const PlannedStage& s, const PointCloud& cloud, const Reach& reach, const char* defines = "") {
         const auto &p = cloud.positions(), &n = cloud.normals();
-        Cells c = upload(BucketsOf(p.size(), reach.radius, [&](size_t i, Four& at, Four& normal) {
+        const Buckets& sorted = BucketsOf(p.size(), reach.radius, [&](size_t i, Four& at, Four& normal) {
             at = {p[i][0], p[i][1], p[i][2], 0}, normal = {n[i][0], n[i][1], n[i][2], 0};
             return true;
-        }), reach.radius);
+        });
+        lap(s.name + " sort");
+        Cells c = upload(sorted, reach.radius);
+        lap(s.name + " upload");
         Texture a = newImage(R32F, W, H), b = newImage(R32F, W, H);
         use(defines, {{"gl/buckets.glsl"}, {"neighbours.glsl"}, {"gl/round.frag"}});
         setCells(c);
