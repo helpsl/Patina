@@ -80,6 +80,23 @@ int main(int argc, char** argv) {
         }
     }
 
+    // Texels so coarse that they are judged in bands (bands.glsl): what is measured round them counts, whether the material
+    // reads it (worn_paint does) or not.
+    if (argc < 4 || std::string(argv[2]) == "0")
+        for (const char* material : {"gneiss", "casting", "film_chips", "fabric", "worn_paint"})
+            for (const char* texel : {"0.004", "0.008"}) {
+                const Case c{material == std::string("film_chips") ? kFilmChips : material, "", std::string(", \"texel\": ") + texel};
+                patina_use_webgl2(nullptr, nullptr, 0);
+                const Baked cpu = Bake(c.smart(), "", PATINA_SPLIT);
+                if (!cpu.baked)
+                    continue;   // (built without the library)
+                CHECK(patina_use_webgl2(Proc, error, sizeof error));
+                const uint64_t before = patina::gl::Bakes();
+                const Baked gl = Bake(c.smart(), "", PATINA_SPLIT);
+                CHECK(gl.baked && patina::gl::Bakes() == before + 1);
+                Compare(c.what(), cpu, gl, 400, 40, 400);
+            }
+
     // Another thread's bakes are the CPU's: the context is this one's.
     const uint64_t before = patina::gl::Bakes();
     std::thread([] { CHECK(Bake("{\"material\": \"worn_paint\"}", "", PATINA_SPLIT).baked); }).join();
