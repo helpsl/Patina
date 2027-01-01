@@ -82,8 +82,10 @@ private:
     void draw(const Generator& gen, const Prepared::Generator& stage);
     void prepareRays();
     void buildStructure(const VkAccelerationStructureGeometryKHR& geometry, uint32_t count, VkAccelerationStructureTypeKHR type, uint64_t* reference);
-    // The texels inside their faces in cells of `radius`, with a value each (0: their numbers).
-    Cloud texelGrid(float radius, uint64_t values, bool withNormals);
+    // The texels inside their faces in cells of `radius`, with a value each (0: their numbers); or what is in their places,
+    // `each` texels to one.
+    Cloud texelGrid(float radius, uint64_t values, bool withNormals) { return gridOf(data.position, data.normal, 1, radius, values, withNormals); }
+    Cloud gridOf(uint64_t points, uint64_t normals, float each, float radius, uint64_t values, bool withNormals);
     // What pieces cover of each texel, added up at `covers`, becomes a map in its place: to `most` 1024ths.
     void keepCover(const char* stage, uint64_t covers, uint32_t most);
     // `neutral`: over the maps with the placement neutral.

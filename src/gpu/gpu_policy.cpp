@@ -155,7 +155,7 @@ std::optional<Textures> Bake(const PartInput& in, std::string& why) {
             s_failures.forget(key);
             return t;
         } catch (const DeviceFailed& e) {
-            Device::Failed(device);
+            Device::Failed(device, e.gaveUp);
             if (!alone && !e.alone) {
                 std::fprintf(stderr, "patina: %s: %s with other bakes at work: again alone\n", name, e.what());
                 continue;
@@ -164,7 +164,7 @@ std::optional<Textures> Bake(const PartInput& in, std::string& why) {
             const bool last = s_failures.add(key, why);
             if (only)
                 throw;
-            std::fprintf(stderr, "patina: %s baked on the CPU, now and %s: %s with no other bake at work\n", name, last ? "later" : "for a while", e.what());
+            std::fprintf(stderr, "patina: %s baked on the CPU, now and %s: %s%s\n", name, last ? "later" : "for a while", e.what(), e.gaveUp ? "" : " with no other bake at work");
             return std::nullopt;
         } catch (const GpuError& e) {   // (this part's alone: each is named)
             why = e.what();

@@ -25,7 +25,7 @@ struct FlowOptions {
 // How far a drop's trail and its last pool reach (metres), on texels of so many.
 struct FlowReach {
     float trail, pool;
-    float most;   // (and the least a search for the nearest texel needs)
+    float near;   // the trail's, or what a search for the nearest texel needs: every step looks so far, only the last as far as the pool
 };
 FlowReach ReachOf(const FlowOptions& o, float texel);
 

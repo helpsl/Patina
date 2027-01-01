@@ -128,7 +128,14 @@ struct BlurParameters {
     uint64_t ends, points, normals;      // TexelPoint, vec3
     uint64_t values, blurred;            // float a texel
     float perCell, radius;
-    uint mask;
+    uint mask, many;          // many: each point is for a square of texels
+};
+struct BlurPointsParameters {
+    uint64_t source;          // float a texel
+    uint64_t points, normals; // vec3 a texel: a square's in the place of its first (1e30: none)
+    uint64_t values;          // float
+    int side, shift;          // BlurSquares
+    float reach;
 };
 struct GutterParameters {
     uint64_t rings;           // uint a texel: the ring that set it and 1 (0: not yet)
@@ -142,15 +149,28 @@ struct ScratchParameters {
     uint count, neutral;
 };
 struct FleckParameters { uint64_t covers, kind; uint neutral; };                            // covers: uint a texel, cleared, in 1024ths; FleckKind
-struct FlowParameters {
-    uint64_t kind;            // FlowKind
+// The flow's texels by cell: one hash for the nearest and for trails, one for pools (each for up to `radius`).
+struct TexelHash {
     uint64_t ends, points;    // TexelPoint, with their numbers
+    float perCell, radius;
+    uint mask, unused;
+};
+struct FlowStartParameters {
+    uint64_t kind;            // FlowKind
+    uint64_t starts;          // uint a texel: how many drops start on it; then how many before it, and all of them after the last
+    uint neutral;
+};
+struct FlowStepParameters {
+    uint64_t kind, starts;    // FlowStartParameters'
+    uint64_t grids;           // TexelHash, twice
     uint64_t water;           // uint64_t a texel, twice: what passed and what it left, in 2^-20 (added up by many at once)
     uint64_t scene, triangles;           // as ExposureParameters'
-    float perCell;
-    uint mask, neutral;
+    uint64_t drops;           // Drop a slot
+    uint slots;               // drops at a time, a slot each
+    uint first;               // the first slot's drop, of all
+    uint from, to;            // which of their steps (to 0: all of them, and of every slots'th drop after it too)
 };
-struct DriedParameters { uint64_t water, passed, left; };       // FlowParameters' water; float a texel each
+struct DriedParameters { uint64_t water, passed, left; };       // FlowStepParameters' water; float a texel each
 struct NormalParameters {
     uint64_t heights;         // float a texel
     uint64_t bytes, halves;   // the normals: 8 bits, and four halves for the fill

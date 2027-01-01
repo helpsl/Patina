@@ -1,6 +1,7 @@
 #include "part_key.hpp"
 
 #include "bake_inputs.hpp"
+#include "generators.hpp"
 #include "material_impl.hpp"
 #include "sha256.hpp"
 
@@ -61,6 +62,16 @@ void AddLook(Sha256& sha, const SmartBlock& smart) {
         sha.add(std::string("height"));
     if (smart.look.transmission)
         sha.add(std::string("transmission"));
+}
+
+// A blur's own version, where it is wider than 12 texels (the others give what they always did).
+// 2: from a point for each square of texels (blur_points.glsl).
+void AddWideBlurs(Sha256& sha, const Material& material, float texel, const BakeOptions::Tile& tile) {
+    for (const auto& g : material.impl().generators)
+        if (g.type == GeneratorType::Blur && SquaresOf(BlurRadius(g.radius, texel), texel, tile).side > 1) {
+            sha.add(std::string("wide blur 2"));
+            return;
+        }
 }
 
 // What a material's generators read of where the part is.
@@ -139,6 +150,7 @@ std::string PartKeyWith(const PatinaPartDesc& part, const std::string& meshKey, 
     Sha256 sha;
     sha.add(std::string("patina part 4"));
     AddLook(sha, smart);
+    AddWideBlurs(sha, *smart.look.material, float(smart.texel), {});
     sha.add(smart.texel);
     sha.add(smart.focus);
     sha.add(part.normals || smart.normals);
@@ -169,6 +181,7 @@ std::string RepeatingKey(const SmartBlock& smart, const PatinaTileDesc& tile, co
     Sha256 sha;
     sha.add(std::string("patina tile 1"));
     AddLook(sha, smart);
+    AddWideBlurs(sha, *smart.look.material, float(tile.metres / tile.pixels), {.metres = float(tile.metres), .pixels = tile.pixels});
     sha.add(smart.normals);
     sha.add(tile.metres);
     sha.add(double(tile.pixels));

@@ -17,6 +17,23 @@ namespace patina::detail {
 inline float RayLift(float texel) { return std::max(0.0003f, texel * 0.5f); }
 // A blur no narrower than the texels can show.
 inline float BlurRadius(float radius, float texel) { return std::max(radius, texel * 0.75f); }
+// The squares of texels a blur takes as a point each (gpu/shaders/blur_points.glsl): so many across that the radius is still
+// 6 of them or more; 1 where it is under 12 texels.
+struct BlurSquares {
+    int side = 1;
+    int shift = 0;     // how many texels before the atlas they start
+    float reach = 0;   // metres between two texels of one, along an axis, at most
+};
+BlurSquares SquaresOf(float radius, float texel, const BakeOptions::Tile& tile);
+// The points: the texel each is the first of, where it is and its normal (as long as it has texels); and for every texel the
+// side of the square it is the first of (0: of none).
+struct BlurPoints {
+    std::vector<uint8_t> side;
+    std::vector<uint32_t> first;
+    std::vector<std::array<float, 3>> position, normal;
+    std::vector<float> value;   // (of `source`, if it is given)
+};
+BlurPoints PointsOf(const SurfaceMaps& surface, const BlurSquares& squares, const std::vector<float>* source);
 
 // Which way most scratches go, and how many there are to draw, for a part of so many texels of so many metres (or a tile).
 struct ScratchSet {

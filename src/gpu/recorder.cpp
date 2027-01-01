@@ -16,6 +16,8 @@ using namespace detail;
 
 namespace {
 
+constexpr uint32_t kMostDrops = 1 << 19;   // of a flow at once
+
 Spirv SpirvOf(const Shader& s) { return {s.code.data(), s.code.size()}; }
 
 } // namespace
@@ -395,9 +397,9 @@ void Recorder::buildStructure(const VkAccelerationStructureGeometryKHR& geometry
     recording.freeSince(mark);
 }
 
-Recorder::Cloud Recorder::texelGrid(float radius, uint64_t values, bool withNormals) {
-    const float each = std::max(1.0f, (radius / texel) * (radius / texel) / 4);
-    const uint32_t count = static_cast<uint32_t>(texels), buckets = std::bit_ceil(std::max(16u, static_cast<uint32_t>(count / each)));
+Recorder::Cloud Recorder::gridOf(uint64_t points, uint64_t normals, float each, float radius, uint64_t values, bool withNormals) {
+    const float ofCell = std::max(each, (radius / texel) * (radius / texel) / 4);
+    const uint32_t count = static_cast<uint32_t>(texels), buckets = std::bit_ceil(std::max(16u, static_cast<uint32_t>(count / ofCell)));
     Cloud out;
     out.mask = buckets - 1;
     out.perCell = shared::PerCell(radius);
@@ -407,7 +409,7 @@ Recorder::Cloud Recorder::texelGrid(float radius, uint64_t values, bool withNorm
     clear(out.ends, buckets);
     recording.barrier();
     sortByCell("grid", "grid sum", kHash_COUNT_TEXELS, kHash_TEXELS_IN,
-               {out.ends, data.position, data.normal, out.points, out.normals, values, out.perCell, count, out.mask});
+               {out.ends, points, normals, out.points, out.normals, values, out.perCell, count, out.mask});
     return out;
 }
 
@@ -441,9 +443,19 @@ void Recorder::blur(const Generator& gen, const Prepared::Generator& stage, uint
     everyTexel("blur source " + prepared.material.name, SpirvOf(stage.shader), with(stage.shader, SourceParameters{values, neutral}));
     recording.barrier();
     const float radius = BlurRadius(gen.radius, texel);
-    const Cloud grid = texelGrid(radius, values, true);
+    const BlurSquares squares = SquaresOf(radius, texel, in.options.tile);
+    const bool many = squares.side > 1;
+    Cloud grid;
+    if (many) {
+        const uint64_t points = recording.memory(texels * 12), normals = recording.memory(texels * 12), means = recording.memory(texels * 4);
+        everyTexel("blur points", kBlur_points, with(BlurPointsParameters{values, points, normals, means, squares.side, squares.shift, squares.reach}));
+        recording.barrier();
+        grid = gridOf(points, normals, float(squares.side * squares.side), radius, means, true);
+    } else
+        grid = texelGrid(radius, values, true);
     recording.lap("blur grid");
-    everyTexel(std::format("blur {:.4f}", radius / texel), kBlur, with(BlurParameters{grid.ends, grid.points, grid.normals, values, to, grid.perCell, radius, grid.mask}));
+    everyTexel(std::format("blur {:.4f} {}", radius / texel, squares.side), kBlur,
+               with(BlurParameters{grid.ends, grid.points, grid.normals, values, to, grid.perCell, radius, grid.mask, many}));
     recording.barrier();
     gutter(to, 0);
     recording.freeSince(mark);
@@ -495,14 +507,47 @@ void Recorder::flow(const Generator& gen, const Prepared::Generator& stage, uint
     const uint64_t mark = recording.mark();
     const Vec3 up = gen.direction.empty() ? Normalised(in.options.weathering.up) : Normalised(DirectionOf(gen, in.options)) * -1;
     const FlowReach reach = ReachOf({.width = gen.width, .spread = gen.spread}, texel);
-    const Cloud grid = texelGrid(reach.most, 0, false);
+    const shared::FlowKind drops{up, gen.seeds, gen.length, reach.trail, reach.pool, gen.meander};
+    const auto hashOf = [&](float radius) {
+        const Cloud c = texelGrid(radius, 0, false);
+        return TexelHash{c.ends, c.points, c.perCell, radius, c.mask, 0};
+    };
+    std::vector<TexelHash> hashes(2, hashOf(reach.near));
+    if (reach.pool > reach.near)
+        hashes[1] = hashOf(reach.pool);
     const uint64_t water = recording.memory(texels * 16);
     clear(water, texels * 4);
+    const uint64_t starts = recording.memory((texels + 1) * 4);
+    clear(starts + texels * 4, 1);
     recording.barrier();
-    const uint64_t kind = recording.upload(std::vector<shared::FlowKind>{{up, gen.seeds, gen.length, reach.trail, reach.pool, gen.meander}});
-    everyTexel("flow " + prepared.material.name, SpirvOf(stage.shader),
-               with(stage.shader, FlowParameters{kind, grid.ends, grid.points, water, rayScene, rayTris, grid.perCell, grid.mask, neutral}), Always, 16384);
+    const uint64_t kind = recording.upload(std::vector<shared::FlowKind>{drops});
+    everyTexel("flow starts " + prepared.material.name, SpirvOf(stage.shader), with(stage.shader, FlowStartParameters{kind, starts, neutral}));
     recording.barrier();
+    sumBefore("flow starts' sum", starts, static_cast<uint32_t>(texels + 1));
+    recording.lap("flow starts");
+
+    // As many at once as there are where the source is 1 all over, and some more; then the steps of all, a few at a time.
+    double area = 0;
+    for (const float a : prepared.triArea)
+        area += a;
+    const double expected = area * 10000 * gen.seeds;
+    const uint32_t slots = static_cast<uint32_t>(std::clamp(1.25 * expected + 256, 256.0, double(kMostDrops)));
+    const uint32_t most = static_cast<uint32_t>(3 * gen.length / texel) + 1;   // (MostSteps)
+    const float wider = reach.near / (1.5f * texel);
+    const uint32_t atOnce = static_cast<uint32_t>(std::clamp(24 / (wider * wider), 4.0f, 24.0f));
+    FlowStepParameters by{kind, starts, recording.upload(hashes), water, rayScene, rayTris, recording.memory(uint64_t(slots) * sizeof(shared::Drop)), slots, 0, 0, 0};
+    const Spirv& steps = device.rays ? kFlow_steps_RAYS : kFlow_steps;
+    const auto run = [&](const std::string& name) {
+        recording.dispatchItems(name, steps, with(by), slots);
+        recording.barrier();
+    };
+    for (; by.first == 0 || by.first < 1.25 * expected; by.first += slots)
+        for (by.from = 0; by.from < most; by.from = by.to) {
+            by.to = std::min(most, by.from + atOnce);
+            run(std::format("flow steps {}", std::bit_width(by.from / atOnce)));   // (fewer and fewer have water left)
+        }
+    by.from = by.to = 0;
+    run("flow rest");
     everyTexel("dried", kDried, with(DriedParameters{water, wet, deposit}));
     recording.barrier();
     gutter(wet, deposit);

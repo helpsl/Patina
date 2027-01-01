@@ -193,6 +193,29 @@ int main(int argc, char** argv) {
             CHECK(b.baked && Same(first, b));
         CHECK(patina::gpu::BakesDone() == before + 3);
     }
+    // One given up while others are at work: only that one is the CPU's. The device goes on with them, and with the next.
+    for (int round = 0; round < 4; ++round) {
+        patina::gpu::FailNext(Failure::None);
+        CHECK(byDevice("another"));
+        patina::gpu::FailNext(Failure::Slow, false);
+        const uint64_t before = patina::gpu::BakesDone();
+        std::vector<Baked> beside(3);
+        std::vector<std::thread> threads;
+        for (size_t i = 0; i < beside.size(); ++i)
+            threads.emplace_back([&, i] { beside[i] = Bake(paint, "", PATINA_SPLIT, ("beside" + std::to_string(i)).c_str()); });
+        for (std::thread& t : threads)
+            t.join();
+        int given = 0;
+        for (const Baked& b : beside) {
+            CHECK(b.baked);
+            if (b.by() == "vulkan")
+                continue;
+            ++given;
+            CHECK(b.why().find("a bake not done in") != std::string::npos);
+        }
+        CHECK(given == 1 && patina::gpu::BakesDone() == before + 2);
+        CHECK(byDevice("another"));
+    }
     // Parts that each lose it by themselves: the device is given up only where no bake is done between them.
     for (const bool between : {true, false}) {
         patina::gpu::FailNext(Failure::None);

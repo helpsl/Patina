@@ -9,6 +9,8 @@ namespace patina::gpu {
 namespace {
 
 constexpr double kMostDispatchNs = 1.5e6;   // so a frame beside a bake never waits for long
+constexpr double kFullSpeedSubmissionNs = 100e6;
+constexpr double kUntimed = 32;             // a stage not yet timed may take so much longer than thought: fewer go in a submission
 constexpr double kCopyNsPerByte = 0.2;      // between two memories, at worst
 constexpr double kEmptyTexelNs = 0.15;      // a texel no chart has
 constexpr uint32_t kMostIndirectOfPass = 64;
@@ -27,6 +29,11 @@ double Pace::nsPerItem(const std::string& stage, double firstItems) {
     return at == m_nsPerItem.end() ? kMostDispatchNs / firstItems : at->second;
 }
 
+bool Pace::knows(const std::string& stage) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_nsPerItem.contains(stage);
+}
+
 void Pace::learn(const std::string& stage, double nsPerItem) {
     std::lock_guard<std::mutex> lock(m_mutex);
     const double now = std::max(0.02, 1.25 * nsPerItem);   // (a little in hand)
@@ -40,10 +47,15 @@ uint32_t Pace::groups(double most, double least) const {
 }
 
 Recording::Recording(Device& device, Slot* slot)
-  : m_device(device), m_slot(slot), m_mostSubmissionNs(s_pace.submissionNs),
-    m_mostDispatchNs(m_mostSubmissionNs > 0 ? std::min(m_mostSubmissionNs, kMostDispatchNs) : kMostDispatchNs) { }
+  : m_device(device), m_slot(slot), m_fullSpeed(!(s_pace.submissionNs > 0)),
+    m_mostSubmissionNs(m_fullSpeed ? kFullSpeedSubmissionNs : s_pace.submissionNs.load()),
+    m_mostDispatchNs(std::min(m_mostSubmissionNs, kMostDispatchNs)) { }
 
 Recording::~Recording() {
+    if (m_slot && m_slot->abandoned) {   // (the device may still be reading them)
+        m_slot->structures = std::move(m_structures);
+        return;
+    }
     for (VkAccelerationStructureKHR s : m_structures)
         m_device.vk.DestroyAccelerationStructureKHR(m_device.handle, s, nullptr);
 }
@@ -140,10 +152,11 @@ void Recording::openCommands() {
 
 void Recording::closeCommands() { m_device.check(m_device.vk.EndCommandBuffer(commands()), "vkEndCommandBuffer"); }
 
-void Recording::expect(const std::string& stage, double items, double ns) {
+void Recording::expect(const std::string& stage, double items, double ns, bool timed) {
     if (dry())
         return;
-    const bool fits = m_mostSubmissionNs <= 0 || m_submissionNs <= 0 || m_submissionNs + ns <= m_mostSubmissionNs;
+    const double atWorst = timed || !m_fullSpeed ? ns : ns * kUntimed;
+    const bool fits = m_submissionNs <= 0 || m_submissionNs + atWorst <= m_mostSubmissionNs;
     if (fits) {
         if (m_stretchNs > 0 && (stage != m_stage || m_stretchNs + ns > m_mostDispatchNs))
             stamp();
@@ -155,7 +168,7 @@ void Recording::expect(const std::string& stage, double items, double ns) {
             m_submissionStamps.push_back(m_stampCount);
         stamp();
     }
-    m_submissionNs += ns, m_stretchNs += ns, m_stretchItems += items;
+    m_submissionNs += atWorst, m_stretchNs += ns, m_stretchItems += items;
     m_stage = stage;
 }
 
@@ -169,7 +182,7 @@ void Recording::barrier() {
 }
 
 void Recording::copy(VkBuffer from, uint64_t fromAt, VkBuffer to, uint64_t toAt, uint64_t bytes) {
-    const uint64_t atOnce = m_mostSubmissionNs > 0 ? std::max<uint64_t>(1 << 16, static_cast<uint64_t>(m_mostSubmissionNs / kCopyNsPerByte) / 16 * 16) : bytes;
+    const uint64_t atOnce = std::max<uint64_t>(1 << 16, static_cast<uint64_t>(m_mostSubmissionNs / kCopyNsPerByte) / 16 * 16);
     for (uint64_t at = 0; at < bytes; at += atOnce) {
         const VkBufferCopy piece{fromAt + at, toAt + at, std::min(atOnce, bytes - at)};
         expect("", 0, double(piece.size) * kCopyNsPerByte);
@@ -197,12 +210,13 @@ void Recording::dispatchItems(const std::string& stage, const Spirv& shader, Pus
     if (dry() || !count)
         return;
     const double each = s_pace.nsPerItem(stage, kFirstDispatchItems);
+    const bool timed = s_pace.knows(stage);
     const uint32_t groups = static_cast<uint32_t>((count + local - 1) / local);
     const uint32_t atOnce = s_pace.groups(m_mostDispatchNs / each / local, 16);
     for (uint32_t from = 0; from < groups; from += atOnce) {
         push.firstGroup = from;
         const uint32_t x = std::min(atOnce, groups - from);
-        expect(stage, double(local) * x, each * local * x);
+        expect(stage, double(local) * x, each * local * x, timed);
         dispatch(shader, push, x);
     }
     m_lapDispatches[m_laps.size()] += (groups + atOnce - 1) / atOnce;
@@ -227,6 +241,7 @@ void Recording::dispatchTexels(const std::string& stage, const Spirv& shader, Pu
         return;
     const uint32_t across = (w + 7) / 8, rows = (h + 7) / 8;
     const double each = s_pace.nsPerItem(stage, firstItems);
+    const bool timed = s_pace.knows(stage);
     const bool ofAtlas = w == m_width && h == m_height;
     const auto covered = [&](uint32_t row, uint32_t x0, uint32_t x1) {
         const size_t start = size_t(row) * (m_groupsAcross + 1);
@@ -247,7 +262,7 @@ void Recording::dispatchTexels(const std::string& stage, const Spirv& shader, Pu
         }
         if (when != Always) {
             push.firstGroup = from;
-            dispatchIf(when, shader, push, across, y, time(items, double(across) * y));
+            dispatchIf(when, shader, push, across, y, time(items, double(across) * y), timed);
         } else
             for (uint32_t at = 0, x; at < across; at += x) {
                 x = across - at;
@@ -258,7 +273,7 @@ void Recording::dispatchTexels(const std::string& stage, const Spirv& shader, Pu
                 }
                 const double part = x == across ? items : covered(from, at, at + x);
                 push.firstGroup = at << 16 | from;
-                expect(stage, part, time(part, double(x) * y));
+                expect(stage, part, time(part, double(x) * y), timed);
                 dispatch(shader, push, x, y);
                 ++m_lapDispatches[m_laps.size()];
             }
@@ -266,10 +281,10 @@ void Recording::dispatchTexels(const std::string& stage, const Spirv& shader, Pu
     }
 }
 
-void Recording::dispatchIf(Condition when, const Spirv& shader, const Push& push, uint32_t x, uint32_t y, double ns) {
+void Recording::dispatchIf(Condition when, const Spirv& shader, const Push& push, uint32_t x, uint32_t y, double ns, bool timed) {
     if (m_indirectCount[when] == kMostIndirect)
         throw GpuError("too many dispatches");
-    expect("", 0, ns);
+    expect("", 0, ns, timed);
     const uint32_t at = when * kMostIndirect + m_indirectCount[when]++;
     m_indirectWritten[at] = {x, y, 1};
     bind(shader, push);

@@ -200,6 +200,8 @@ inline std::vector<Case> BuiltinCases() {
     // Sub-flows, one in another, and growths where a mask says, two of one kind.
     if (all.find("\"chipped_paint\"") != std::string::npos)
         out.push_back({std::string(kFlows), "", ""});
+    // Blurs far wider than a texel (blur_points.glsl).
+    out.push_back({"old_bare", "", ", \"texel\": 0.001"});
     return out;
 }
 

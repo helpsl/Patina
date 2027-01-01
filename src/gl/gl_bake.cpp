@@ -559,7 +559,15 @@ private:
     void drawBlur(const PlannedStage& s, bool neutral) {
         const SurfaceMaps& t = in.surface;
         const float radius = BlurRadius(s.generator->radius, t.texel);
-        Cells c = upload(BucketsOf(size_t(W) * H, radius, [&](size_t i, Four& at, Four& normal) {
+        const BlurSquares squares = SquaresOf(radius, t.texel, t.tile);
+        const bool many = squares.side > 1;
+        const BlurPoints points = many ? PointsOf(t, squares, nullptr) : BlurPoints{};
+        Cells c = upload(BucketsOf(many ? points.first.size() : size_t(W) * H, radius, [&](size_t i, Four& at, Four& normal) {
+            if (many) {
+                const auto &p = points.position[i], &n = points.normal[i];
+                at = {p[0], p[1], p[2], float(points.first[i])}, normal = {n[0], n[1], n[2], 0};
+                return true;
+            }
             if (t.chart[i] < 0 || t.dist[i] >= kInside)
                 return false;
             at = {t.position[i][0], t.position[i][1], t.position[i][2], float(i)}, normal = {t.normal[i][0], t.normal[i][1], t.normal[i][2], 0};
@@ -571,8 +579,17 @@ private:
         useDensity(s, neutral, {{"gl/source.frag"}});
         drawInto({values});
         drawOver(values, 256);
+        if (many) {
+            Texture means = newImage(R32F, W, H), sides = newImage(R32UI, W, H, std::vector<uint32_t>(points.side.begin(), points.side.end()).data());
+            use("", {{"gl/blur_source.glsl"}, {"blur_points.glsl"}, {"gl/blur_points.frag"}});
+            set("tValues", values), set("tSides", sides), set("uShift", squares.shift);
+            drawInto({means});
+            drawOver(means);
+            std::swap(values, means);
+            drop(means), drop(sides);
+        }
         use("", {{"gl/buckets.glsl"}, {"blur.glsl"}, {"gl/blur.frag"}});
-        setCells(c), set("tValues", values);
+        setCells(c), set("tValues", values), set("uMany", many);
         drawInto({a, rings});
         drawOver(a, kLongRows);
         gutter(a, rings);

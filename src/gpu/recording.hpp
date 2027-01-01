@@ -22,10 +22,11 @@ constexpr double kFirstDispatchItems = 131072;   // of a stage not yet timed
 class Pace {
 public:
     std::atomic<uint32_t> fixedGroups = 0;     // for the tests: a dispatch's groups, whatever the pace (0: by the pace)
-    std::atomic<double> submissionNs = 0;      // the longest a submission may be (0: a bake is one)
+    std::atomic<double> submissionNs = 0;      // the longest a submission may be (0: kFullSpeedSubmissionNs)
 
     // `firstItems`: how many a dispatch of a stage not yet timed may have.
     double nsPerItem(const std::string& stage, double firstItems);
+    bool knows(const std::string& stage);
     void learn(const std::string& stage, double nsPerItem);
     // How many groups (or rows of them) a dispatch gets.
     uint32_t groups(double most, double least) const;
@@ -36,7 +37,8 @@ private:
 };
 extern Pace s_pace;
 
-// One command buffer for each submission of the host's pace (without one, a single one). With no slot it is a dry run, which
+// One command buffer for each submission: as long as the host's pace has them, or, without one, long enough to lose nothing
+// between them and short enough that none is near the time a bake is given, or a driver gives. With no slot it is a dry run, which
 // only finds how much memory the bake takes: the same code runs twice.
 class Recording {
 public:
@@ -122,19 +124,20 @@ private:
 
     uint64_t reserveReadback(uint64_t bytes);
     // Tells that what comes next takes about so long: it gets a submission of its own if this one would get longer than the pace
-    // allows. `items`: how many of the stage it is timed for (0: it isn't).
-    void expect(const std::string& stage, double items, double ns);
+    // allows. `items`: how many of the stage it is timed for (0: it isn't); `timed`: false where `ns` is only a guess.
+    void expect(const std::string& stage, double items, double ns, bool timed = true);
     void openCommands();
     void closeCommands();
     void copy(VkBuffer from, uint64_t fromAt, VkBuffer to, uint64_t toAt, uint64_t bytes);
     void bind(const Spirv& shader, const Push& push);
-    void dispatchIf(Condition when, const Spirv& shader, const Push& push, uint32_t x, uint32_t y, double ns);
+    void dispatchIf(Condition when, const Spirv& shader, const Push& push, uint32_t x, uint32_t y, double ns, bool timed);
     void stamp();
     void learnPace(const Stamps& stamps) const;
     void printTimes(const char* part, const Stamps& stamps) const;
 
     Device& m_device;
     Slot* m_slot;
+    bool m_fullSpeed;
     double m_mostSubmissionNs, m_mostDispatchNs;
     uint64_t m_top = 0, m_uploadCopy = 0;
     std::vector<Output> m_copies;   // from the device's memory, at the end
