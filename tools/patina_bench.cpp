@@ -21,6 +21,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <thread>
 
 namespace {
@@ -92,8 +93,8 @@ double TimeOf(Backend& backend, const std::string& smart) {
     return ms;
 }
 
-// What a bake says of its stages (PATINA_STAGE_TIMES), the longest first.
-std::vector<std::pair<double, std::string>> StagesOf(Backend& backend, const std::string& smart) {
+// What a bake says of its stages (PATINA_STAGE_TIMES).
+std::vector<std::pair<double, std::string>> StagesOnce(Backend& backend, const std::string& smart) {
     const auto path = std::filesystem::temp_directory_path() / ("patina_bench_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::FILE* const to = std::fopen(path.string().c_str(), "w");
     if (!to)
@@ -116,23 +117,41 @@ std::vector<std::pair<double, std::string>> StagesOf(Backend& backend, const std
             continue;
         const std::string stage = line.substr(start.size(), last - start.size());
         if (stage != "webgl2" && stage != "gpu:run")   // (all of the card's stages together)
-            out.push_back({std::atof(line.c_str() + last), stage});
+            if (const auto same = std::find_if(out.begin(), out.end(), [&](const auto& o) { return o.second == stage; }); same != out.end())
+                same->first += std::atof(line.c_str() + last);
+            else
+                out.push_back({std::atof(line.c_str() + last), stage});
     }
     in.close();
     std::error_code ignored;
     std::filesystem::remove(path, ignored);
+    return out;
+}
+
+// The middle of each stage's times over some bakes, the longest first: one bake's are any the machine was at just then.
+std::vector<std::pair<double, std::string>> StagesOf(Backend& backend, const std::string& smart, int bakes) {
+    std::map<std::string, std::vector<double>> times;
+    for (int k = 0; k < bakes; ++k)
+        for (const auto& [ms, stage] : StagesOnce(backend, smart))
+            times[stage].push_back(ms);
+    std::vector<std::pair<double, std::string>> out;
+    for (auto& [stage, ms] : times) {
+        ms.resize(static_cast<size_t>(bakes));   // (not in a bake: no time)
+        std::sort(ms.begin(), ms.end());
+        out.push_back({ms[ms.size() / 2], stage});
+    }
     std::sort(out.rbegin(), out.rend());
     return out;
 }
 
-void PrintStages(Backend& backend, const std::string& smart) {
-    const auto stages = StagesOf(backend, smart);
+void PrintStages(Backend& backend, const std::string& smart, int bakes) {
+    const auto stages = StagesOf(backend, smart, bakes);
     double all = 0, rest = 0;
     for (const auto& [ms, stage] : stages)
         all += ms;
     std::printf("  %s, by stage:", backend.name.c_str());
     for (size_t i = 0; i < stages.size(); ++i)
-        if (i < 10 && stages[i].first > 0.01 * all)
+        if (i < 14 && stages[i].first > 0.01 * all)
             std::printf("%s %s %.1f", i ? "," : "", stages[i].second.c_str(), stages[i].first);
         else
             rest += stages[i].first;
@@ -177,7 +196,7 @@ bool Compare(const std::string& material, const Options& options, std::vector<Ba
     }
     for (Backend& b : backends)
         if (b.failed.empty())
-            PrintStages(b, smart);
+            PrintStages(b, smart, options.rounds);
     if (longest > 0)
         std::printf("  vulkan's longest submission: %.1f ms\n", longest);
     std::fflush(stdout);

@@ -187,7 +187,8 @@ double patina_longest_gpu_submission(int restart);
  * part that needs more than a limit set here is baked on the CPU, and what is freed goes in pieces with idleMs between them.
  * Heeded from the next part on. */
 void patina_set_gpu_memory(uint32_t megabytes);
-/* (C API 7) Gives back the graphics memory kept for the next bake: call it when no more parts are due soon. */
+/* (C API 7) Gives back the graphics memory kept for the next bake: call it when no more parts are due soon. WebGL2's (256 MB at
+ * most) only on the thread that bakes with it. */
 void patina_release_memory(void);
 /* (C API 7) Closes the graphics device. Call it once the last patina_bake_part has returned, before main returns or
  * exit is called: a graphics driver may still be compiling on a thread of its own, and exit takes away what that thread

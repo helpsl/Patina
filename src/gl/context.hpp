@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -31,7 +32,7 @@ enum : unsigned {
     R32UI = 0x8236, HALF_FLOAT = 0x140B, DEPTH_COMPONENT32F = 0x8CAC, FRAMEBUFFER = 0x8D40, COLOR_ATTACHMENT0 = 0x8CE0,
     DEPTH_ATTACHMENT = 0x8D00, FRAMEBUFFER_COMPLETE = 0x8CD5, VERTEX_SHADER = 0x8B31, FRAGMENT_SHADER = 0x8B30, COMPILE_STATUS = 0x8B81,
     LINK_STATUS = 0x8B82, POINTS = 0, TRIANGLES = 4, MAX_TEXTURE_SIZE = 0x0D33, MAX_ARRAY_TEXTURE_LAYERS = 0x88FF, MAX_DRAW_BUFFERS = 0x8824, MAX_COLOR_ATTACHMENTS = 0x8CDF, BLEND = 0x0BE2, ONE = 1,
-    DEPTH_TEST = 0x0B71, SCISSOR_TEST = 0x0C11, CULL_FACE = 0x0B44, GREATER = 0x0204, NUM_EXTENSIONS = 0x821D, EXTENSIONS = 0x1F03,
+    DEPTH_TEST = 0x0B71, SCISSOR_TEST = 0x0C11, CULL_FACE = 0x0B44, LESS = 0x0201, GREATER = 0x0204, NUM_EXTENSIONS = 0x821D, EXTENSIONS = 0x1F03,
     UNPACK_ALIGNMENT = 0x0CF5, PACK_ALIGNMENT = 0x0D05,
 };
 
@@ -81,11 +82,32 @@ struct Context {
         const char* text;
         std::string body = {};
     };
-    unsigned program(const std::string& defines, const std::vector<Part>& vertex, const std::vector<Part>& fragment);
+    struct Program {
+        unsigned id = 0;
+        std::map<std::string, int, std::less<>> uniforms = {};   // (a driver may take long to look one up)
+    };
+    Program& program(const std::string& defines, const std::vector<Part>& vertex, const std::vector<Part>& fragment);
+
+    // Images to draw to that earlier draws are done with, of any bake: a driver takes long to make one. What is in them is
+    // what was drawn there last.
+    struct Image {
+        unsigned id = 0, internal = 0;
+        int w = 0, h = 0, layers = 0;   // (0: not an array)
+    };
+    unsigned takeImage(unsigned internal, int w, int h, int layers = 0);   // 0: none such
+    void keepImage(const Image& image);
+    void trimImages(uint64_t most = kMostKept);            // those not used for longest go
+    void deleteTexture(unsigned id);
+    // A framebuffer of these to draw to, bound; kept as long as they are.
+    void bindTargets(const std::vector<unsigned>& colours, unsigned depth);
 
 private:
+    static constexpr uint64_t kMostKept = 256 << 20;
+    static constexpr size_t kMostImages = 1024;
     unsigned compile(unsigned kind, const std::string& text);
-    std::map<std::pair<std::string, std::string>, unsigned> m_programs;
+    std::map<std::string, Program> m_programs;
+    std::vector<Image> m_images;                              // the longest unused first
+    std::map<std::vector<unsigned>, unsigned> m_targets;      // by the depth's texture and the colours'
 };
 
 // The context given (patina_use_webgl2), if it is this thread's; held while it is used.

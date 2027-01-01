@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Patina VERSION 0.5.0 LANGUAGES CXX)
+project(Patina VERSION 0.5.1 LANGUAGES CXX)
 
 # Patina: textures generated from geometry, the way a texturing tool bakes
 # them -- a part's faces unwrapped into an atlas, and per texel what the solid
@@ -136,7 +136,7 @@ if(PATINA_VULKAN)
       hash:COUNT_TEXELS neighbours neighbours:ENCLOSURE facing contact clear material normal pyramid
       pyramid:HALVES pyramid:ONE fill half_mean half_spread half_bytes condition exposure exposure:RAYS scratches flecks source
       material:REPEAT scratches:REPEAT flecks:REPEAT source:REPEAT
-      blur blur_points gutterFill flow_starts flow_steps flow_steps:RAYS dried branch_lines branch_stops branch_draw covered)
+      blur blur_points gutterFill flow_starts flow_steps flow_steps:RAYS flow_steps:TEAM flow_steps:TEAM:RAYS dried branch_lines branch_stops branch_draw covered)
   set(dir ${CMAKE_CURRENT_SOURCE_DIR}/src/gpu/shaders)
   file(GLOB shaderParts CONFIGURE_DEPENDS ${dir}/*.glsl ${dir}/*.h)
   set(spirv "")
@@ -147,8 +147,8 @@ if(PATINA_VULKAN)
     list(LENGTH parts n)
     set(define "")
     if(n GREATER 1)
-      list(GET parts 1 define)
-      set(define -D${define})
+      list(SUBLIST parts 1 -1 define)
+      list(TRANSFORM define PREPEND -D)
     endif()
     set(out ${CMAKE_CURRENT_BINARY_DIR}/shaders/${name}.spv)
     # (not optimised: the names and functions stay, which spirv_graph.cpp writes into)

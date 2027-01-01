@@ -13,10 +13,105 @@ REF8(DropRef, Drop);
 #include "trace.glsl"
 // Drops running down the part (flow.glsl), one in each of `slots` places, some steps at a time: a card is as slow as the
 // longest way of those it works on together, and most texels start none.
+// TEAM: a drop has a group to itself, which looks at the texels round it together. A drop's steps wait for each other, so few
+// drops by one invocation each leave the card waiting for its memory. All of a group do the same with the same numbers, but
+// for the texels; what only one of them does (the first) it tells the others.
 layout(local_size_x = 64) in;
-void AddWater(int what, uint idx, float water) { atomicAdd(U2(push.by.water).v[uint(what) * P.width * P.height2 + idx], WaterUnits(water)); }
+void AddTo(int what, uint idx, float water) { atomicAdd(U2(push.by.water).v[uint(what) * P.width * P.height2 + idx], WaterUnits(water)); }
+float FallOf(vec3 from, vec3 down, float least, float most) {
+    return push.by.scene == 0UL ? -1 : Trace(push.by.scene, push.by.triangles, from, down, least, most, false);
+}
+TexelHash gGrids[2];
+#ifdef TEAM
+bool First() { return gl_LocalInvocationIndex == 0; }
+void AddWater(int what, uint idx, float water) {
+    if (First())
+        AddTo(what, idx, water);
+}
+// The texels in the 27 cells round a point, the cells' one after the other; kept for as long as the cell is the same.
+shared uint sCellStart[27], sCellCount[27];
+int gGrid = -1;
+ivec3 gCell;
+void Gather(int grid, TexelHash by, ivec3 cell) {
+    if (grid == gGrid && cell == gCell)
+        return;
+    gGrid = grid, gCell = cell;
+    barrier();   // (others may still read the last ones)
+    const uint c = gl_LocalInvocationIndex;
+    if (c < 27) {
+        const uint b = Bucket(cell + ivec3(c % 3, c / 3 % 3, c / 9) - 1, by.mask);
+        sCellStart[c] = BucketStart(U1(by.ends), b);
+        sCellCount[c] = U1(by.ends).v[b] - sCellStart[c];
+    }
+    barrier();
+}
+// The nearest's distance and number, the least of all invocations': two, by turns, as one is cleared while the other is used.
+shared uint sNearest[2], sNumber[2];
+uint gTurn = 0;
+void ClearNearest(uint turn) {
+    if (First())
+        sNearest[turn] = 0xffffffffu, sNumber[turn] = 0xffffffffu;
+}
 int NearestTexel(vec3 p, float radius, vec3 n, float minCos) {
-    const TexelHash by = TexelHashRef(push.by.grids).v[0];
+    const TexelHash by = gGrids[0];
+    const ivec3 cell = CellOf(p, by.perCell);
+    Gather(0, by, cell);
+    float bestD = radius * radius;
+    int best = -1;
+    uint k = gl_LocalInvocationIndex, before = 0;   // (this one's texels: every 64th of all the cells')
+    for (int c = 0; c < 27; ++c) {
+        const ivec3 here = cell + ivec3(c % 3, c / 3 % 3, c / 9) - 1;
+        for (; k < before + sCellCount[c]; k += 64) {
+            const TexelPoint q = TexelPointRef(by.points).v[sCellStart[c] + k - before];
+            const vec3 d = q.at - p;
+            const float dd = Dot(d, d);
+            const int idx = int(q.what);
+            if ((dd < bestD || (dd == bestD && best >= 0 && idx < best)) && CellOf(q.at, by.perCell) == here && Dot(NormalOf(idx), n) > minCos)
+                bestD = dd, best = idx;
+        }
+        before += sCellCount[c];
+    }
+    const uint turn = gTurn, distance = floatBitsToUint(bestD);   // (as numbers in the same order: none is negative)
+    gTurn = 1 - turn;
+    if (best >= 0)
+        atomicMin(sNearest[turn], distance);
+    barrier();
+    if (best >= 0 && sNearest[turn] == distance)
+        atomicMin(sNumber[turn], uint(best));
+    ClearNearest(1 - turn);
+    barrier();
+    return int(sNumber[turn]);
+}
+void Spread(int what, vec3 p, vec3 n, float share, float radius) {
+    const int grid = radius > gGrids[0].radius ? 1 : 0;
+    const TexelHash by = gGrids[grid];
+    const ivec3 cell = CellOf(p, by.perCell);
+    Gather(grid, by, cell);
+    uint k = gl_LocalInvocationIndex, before = 0;
+    for (int c = 0; c < 27; ++c) {
+        const ivec3 here = cell + ivec3(c % 3, c / 3 % 3, c / 9) - 1;
+        for (; k < before + sCellCount[c]; k += 64) {
+            const TexelPoint q = TexelPointRef(by.points).v[sCellStart[c] + k - before];
+            const float d = Length(q.at - p);
+            const uint idx = uint(q.what);
+            if (d < radius && CellOf(q.at, by.perCell) == here && Dot(NormalOf(idx), n) > 0.5)
+                AddTo(what, idx, share * (1 - Div(d, radius)));
+        }
+        before += sCellCount[c];
+    }
+}
+shared float sFall;
+float Falls(vec3 from, vec3 down, float least, float most) {
+    barrier();   // (others may still read the last one)
+    if (First())
+        sFall = FallOf(from, down, least, most);
+    barrier();
+    return sFall;
+}
+#else
+void AddWater(int what, uint idx, float water) { AddTo(what, idx, water); }
+int NearestTexel(vec3 p, float radius, vec3 n, float minCos) {
+    const TexelHash by = gGrids[0];
     const float perCell = by.perCell;
     const ivec3 cell = CellOf(p, perCell);
     float bestD = radius * radius;
@@ -37,7 +132,7 @@ int NearestTexel(vec3 p, float radius, vec3 n, float minCos) {
     return best;
 }
 void Spread(int what, vec3 p, vec3 n, float share, float radius) {
-    const TexelHash by = TexelHashRef(push.by.grids).v[radius > TexelHashRef(push.by.grids).v[0].radius ? 1 : 0];
+    const TexelHash by = gGrids[radius > gGrids[0].radius ? 1 : 0];
     const float perCell = by.perCell;
     const ivec3 cell = CellOf(p, perCell);
     for (int c = 0; c < 27; ++c) {
@@ -53,9 +148,8 @@ void Spread(int what, vec3 p, vec3 n, float share, float radius) {
         }
     }
 }
-float Falls(vec3 from, vec3 down, float least, float most) {
-    return push.by.scene == 0UL ? -1 : Trace(push.by.scene, push.by.triangles, from, down, least, most, false);
-}
+float Falls(vec3 from, vec3 down, float least, float most) { return FallOf(from, down, least, most); }
+#endif
 #include "flow_starts.glsl"
 #include "flow.glsl"
 // Drop `number` of all, by the texel it starts on: the last with no more than that before it.
@@ -72,7 +166,15 @@ Drop DropBy(uint number) {
     return Started(from, int(number - before.v[from]), P.seed);
 }
 void main() {
-    const uint slot = gl_GlobalInvocationID.x + push.firstGroup * 64, all = U1(push.by.starts).v[P.width * P.height2];
+#ifdef TEAM
+    const uint slot = gl_WorkGroupID.x + push.firstGroup;
+    ClearNearest(0);
+    barrier();
+#else
+    const uint slot = gl_GlobalInvocationID.x + push.firstGroup * 64;
+#endif
+    gGrids[0] = TexelHashRef(push.by.grids).v[0], gGrids[1] = TexelHashRef(push.by.grids).v[1];
+    const uint all = U1(push.by.starts).v[P.width * P.height2];
     if (slot >= push.by.slots)
         return;
     const FlowKind kind = FlowKindRef(push.by.kind).v[0];
@@ -86,7 +188,11 @@ void main() {
             return;
         for (uint k = push.by.from; k < push.by.to && drop.water > kDry; ++k)
             drop = Stepped(drop, kind);
-        drops.v[slot] = drop;
+#ifdef TEAM
+        barrier();   // (the others have read it)
+        if (First())
+#endif
+            drops.v[slot] = drop;
         return;
     }
     // (more than were expected: each to its end)

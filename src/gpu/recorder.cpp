@@ -17,6 +17,7 @@ using namespace detail;
 namespace {
 
 constexpr uint32_t kMostDrops = 1 << 19;   // of a flow at once
+constexpr uint32_t kMostTeams = 4096;      // and where each has a group of invocations to itself (more keep a card busy by one each)
 constexpr uint32_t kPointsAtOnce = 4;      // of a texel's, in one dispatch of the material
 constexpr uint64_t kTexelsAtOnce = 1 << 18;   // whose points are worked out a few at a time, at least
 
@@ -545,20 +546,21 @@ void Recorder::flow(const Generator& gen, const Prepared::Generator& stage, uint
     const uint32_t slots = static_cast<uint32_t>(std::clamp(1.25 * expected + 256, 256.0, double(kMostDrops)));
     const uint32_t most = static_cast<uint32_t>(3 * gen.length / texel) + 1;   // (MostSteps)
     const float wider = reach.near / (1.5f * texel);
-    const uint32_t atOnce = static_cast<uint32_t>(std::clamp(24 / (wider * wider), 4.0f, 24.0f));
+    const bool teams = slots <= kMostTeams;
+    const uint32_t atOnce = teams ? 24 : static_cast<uint32_t>(std::clamp(24 / (wider * wider), 4.0f, 24.0f));
     FlowStepParameters by{kind, starts, recording.upload(hashes), water, rayScene, rayTris, recording.memory(uint64_t(slots) * sizeof(shared::Drop)), slots, 0, 0, 0};
-    const Spirv& steps = device.rays ? kFlow_steps_RAYS : kFlow_steps;
+    const Spirv& steps = teams ? (device.rays ? kFlow_steps_TEAM_RAYS : kFlow_steps_TEAM) : device.rays ? kFlow_steps_RAYS : kFlow_steps;
     const auto run = [&](const std::string& name) {
-        recording.dispatchItems(name, steps, with(by), slots);
+        recording.dispatchItems(name, steps, with(by), slots, teams ? 1 : 64);
         recording.barrier();
     };
     for (; by.first == 0 || by.first < 1.25 * expected; by.first += slots)
         for (by.from = 0; by.from < most; by.from = by.to) {
             by.to = std::min(most, by.from + atOnce);
-            run(std::format("flow steps {}{}", std::bit_width(by.from / atOnce), ofTexel));   // (fewer and fewer have water left)
+            run(std::format("flow {} {}{}", teams ? "teams" : "steps", std::bit_width(by.from / atOnce), ofTexel));   // (fewer and fewer have water left)
         }
     by.from = by.to = 0;
-    run("flow rest");
+    run(teams ? "flow teams' rest" : "flow rest");
     everyTexel("dried", kDried, with(DriedParameters{water, wet, deposit}));
     recording.barrier();
     gutter(wet, deposit);
