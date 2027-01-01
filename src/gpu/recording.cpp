@@ -12,7 +12,7 @@ constexpr double kUntimed = 32;             // a stage not yet timed may take so
 constexpr double kCopyNsPerByte = 0.2;      // between two memories, at worst
 constexpr double kEmptyTexelNs = 0.15;      // a texel no chart has
 constexpr uint32_t kMostIndirectOfPass = 64;
-constexpr double kLeastItemsToTry = 20000;   // of a stage not yet timed, for its first dispatch to be a short one
+constexpr double kLeastItemsToTry = 4000;   // of a stage not yet timed, for its first dispatch to be a short one
 constexpr uint64_t kDryAddress = 1ull << 20;   // (not 0, which means none)
 
 std::vector<uint64_t> SizesOf(const std::vector<Buffer>& blocks) {
@@ -209,14 +209,14 @@ void Recording::dispatch(const Spirv& shader, const Push& push, uint32_t x, uint
 void Recording::dispatchItems(const std::string& stage, const Spirv& shader, Push push, uint64_t count, uint32_t local) {
     if (dry() || !count)
         return;
-    const Cost cost = s_pace.cost(stage, kFirstDispatchItems);
+    const Cost cost = s_pace.cost(stage, double(count), kFirstDispatchItems);
     const Cut cut = CutOf(cost, m_fullSpeed ? 0 : m_mostSubmissionNs);
     const uint32_t groups = static_cast<uint32_t>((count + local - 1) / local);
     // (waves of two lengths tell their start from their items' time)
     bool shorter = !cost.known && double(count) >= kLeastItemsToTry;
     for (uint32_t from = 0, x; from < groups; from += x) {
         push.firstGroup = from;
-        x = std::min(s_pace.groups(cut.dispatchNs / cost.itemNs / local / (shorter ? 8 : 1), 16), groups - from);
+        x = std::min(s_pace.groups(cut.dispatchNs / cost.itemNs / local / (shorter ? 8 : 1), cost.known ? 1 : 16), groups - from);
         expect(stage, {double(local) * x, cost.itemNs * local * x, cost.startNs, cut.waveNs, cost.known});
         m_closeStretch = shorter, shorter = false;
         dispatch(shader, push, x);
@@ -243,7 +243,7 @@ void Recording::dispatchTexels(const std::string& stage, const Spirv& shader, Pu
     if (dry() || !w || !h)
         return;
     const uint32_t across = (w + 7) / 8, rows = std::min((h + 7) / 8, firstRow + std::min(rowsOf, 65536u));
-    const Cost cost = s_pace.cost(stage, firstItems);
+    const Cost cost = s_pace.cost(stage, double(w) * h, firstItems);
     const Cut cut = CutOf(cost, m_fullSpeed ? 0 : m_mostSubmissionNs);
     const bool ofAtlas = w == m_width && h == m_height;
     const auto covered = [&](uint32_t row, uint32_t x0, uint32_t x1) {

@@ -13,7 +13,7 @@
 namespace patina::gpu {
 
 constexpr double kFirstDispatchItems = 131072;   // of a stage not yet timed
-constexpr double kGuessedDispatchNs = 1.5e6;     // what that many are taken to take; and the longest dispatch at a pace
+constexpr double kGuessedDispatchNs = 1.5e6;     // what that many are taken to take
 constexpr double kFullSpeedSubmissionNs = 100e6;
 
 // Dispatches with nothing to wait for between them (a wave) take the time of their slowest item, however few there are, and
@@ -29,11 +29,10 @@ struct Cost {
 struct Cut {
     double dispatchNs, waveNs;
 };
-// submissionNs: the host's pace (0: full speed). There a wave is long enough that its start is little beside it, and is one
-// dispatch: shorter ones would do a frame beside it no good, as it gets its turn between submissions, and a driver may have
-// each wait for the one before. At a pace a wave fits
-// a submission with its start; where that is most of it, or more than it, a submission is twice the start: shorter ones would
-// do next to nothing each.
+// submissionNs: the host's pace (0: full speed). A wave is one dispatch: a frame beside the bake gets its turn between
+// submissions, so shorter ones would do it no good, and a driver may have each wait for the one before. At full speed a wave is
+// long enough that its start is little beside it. At a pace it fits a submission with its start; where that is most of it, or
+// more than it, a submission is twice the start: shorter ones would do next to nothing each.
 Cut CutOf(const Cost& cost, double submissionNs);
 
 class Pace {
@@ -43,8 +42,8 @@ public:
     std::atomic<double> lastNs = 0;            // for the tests: all the waves of the last bake
     std::atomic<double> submissionNs = 0;      // the longest a submission may be (0: kFullSpeedSubmissionNs)
 
-    // `firstItems`: how many a dispatch of a stage not yet timed may have.
-    Cost cost(const std::string& stage, double firstItems);
+    // `items`: how many there are to do. `firstItems`: how many a dispatch of a stage not yet timed may have.
+    Cost cost(const std::string& stage, double items, double firstItems);
     struct Wave {
         double items, ns;
     };

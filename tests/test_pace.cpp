@@ -27,7 +27,7 @@ struct Run {
 // A stage of `items` as Recording cuts it: dispatches into waves, each wave timed.
 Run Bake(Pace& pace, const std::string& stage, double items, const Card& card) {
     const double submission = pace.submissionNs;
-    const Cost cost = pace.cost(stage, kFirstDispatchItems);
+    const Cost cost = pace.cost(stage, items, kFirstDispatchItems);
     const Cut cut = CutOf(cost, submission);
     Run out;
     std::vector<Pace::Wave> waves;
@@ -35,7 +35,7 @@ Run Bake(Pace& pace, const std::string& stage, double items, const Card& card) {
     for (double left = items; left > 0;) {
         double wave = 0;
         do {
-            const double dispatch = std::min(left, std::max(1024.0, std::floor(cut.dispatchNs / cost.itemNs / (first ? 8 : 1))));
+            const double dispatch = std::min(left, std::max(64.0, std::floor(cut.dispatchNs / cost.itemNs / (first ? 8 : 1))));
             if (wave > 0 && (wave + dispatch) * cost.itemNs > cut.waveNs)
                 break;
             wave += dispatch, left -= dispatch;
@@ -68,7 +68,7 @@ int main() {
         {"slow items", line(0.1e6, 60), 0.1e6},
     };
     for (const Made& made : cards)
-        for (const double items : {30000.0, 244224.0, 1034880.0, 16777216.0}) {
+        for (const double items : {12000.0, 30000.0, 244224.0, 1034880.0, 16777216.0}) {
             // No bake takes longer than the first, unless it is within twice what one wave of the whole stage takes.
             Pace pace;
             double firstNs = 0;
@@ -110,7 +110,7 @@ int main() {
     {
         Pace pace;
         pace.learn("stage", {{10, 1e6}});
-        CHECK(!pace.cost("stage", kFirstDispatchItems).known && pace.cost("stage", kFirstDispatchItems).itemNs < 20);
+        CHECK(!pace.cost("stage", 1e6, kFirstDispatchItems).known && pace.cost("stage", 1e6, kFirstDispatchItems).itemNs < 20);
     }
     // Memory in blocks: what parts ask for has room in the blocks there are and those added, no two pieces share any of it, and
     // little is lost at the blocks' ends.

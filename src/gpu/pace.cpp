@@ -7,7 +7,8 @@ namespace patina::gpu {
 
 namespace {
 
-constexpr double kLeastItemsToLearn = 20000;
+constexpr double kItemsToKnow = 20000;   // once so many were timed a stage is known, however many there are to do
+constexpr double kTimesAsMany = 8;       // and with fewer, up to so many times as many
 constexpr double kInHand = 1.25;
 constexpr double kStartsInWave = 8;   // at full speed: the starts cost a ninth at most
 constexpr double kLeastWaveNs = 10e6;
@@ -18,15 +19,12 @@ constexpr double kGuessAtPace = 4;    // a stage not yet timed may take so much 
 Pace s_pace;
 
 Cut CutOf(const Cost& cost, double submissionNs) {
-    if (!(submissionNs > 0)) {
-        const double wave = std::clamp(kStartsInWave * cost.startNs, kLeastWaveNs, kFullSpeedSubmissionNs);
-        return {cost.known ? wave : kGuessedDispatchNs, wave};   // (a guess may be far too short)
-    }
-    const double work = std::max(submissionNs - cost.startNs, cost.startNs);
-    return {std::min(kGuessedDispatchNs, work), work};
+    const double wave = submissionNs > 0 ? std::max(submissionNs - cost.startNs, cost.startNs)
+                                         : std::clamp(kStartsInWave * cost.startNs, kLeastWaveNs, kFullSpeedSubmissionNs);
+    return {cost.known ? wave : std::min(kGuessedDispatchNs, wave), wave};   // (a guess may be far too short)
 }
 
-Cost Pace::cost(const std::string& stage, double firstItems) {
+Cost Pace::cost(const std::string& stage, double items, double firstItems) {
     const double guess = kGuessedDispatchNs / firstItems * (submissionNs > 0 ? kGuessAtPace : 1);
     std::lock_guard<std::mutex> lock(m_mutex);
     const auto at = m_stages.find(stage);
@@ -34,7 +32,7 @@ Cost Pace::cost(const std::string& stage, double firstItems) {
         return {0, guess, false};
     const Stage& s = at->second;
     // (a few items tell how long a wave is at least, not how long many take)
-    if (s.mostItems < kLeastItemsToLearn)
+    if (s.mostItems < kItemsToKnow && items > kTimesAsMany * s.mostItems)
         return {kInHand * s.startNs, guess, false};
     return {kInHand * s.startNs, std::max(0.02, kInHand * s.itemNs), true};
 }
