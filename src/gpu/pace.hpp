@@ -13,7 +13,7 @@
 namespace patina::gpu {
 
 constexpr double kFirstDispatchItems = 131072;   // of a stage not yet timed
-constexpr double kMostDispatchNs = 1.5e6;        // so a frame beside a bake never waits for long
+constexpr double kGuessedDispatchNs = 1.5e6;     // what that many are taken to take; and the longest dispatch at a pace
 constexpr double kFullSpeedSubmissionNs = 100e6;
 
 // Dispatches with nothing to wait for between them (a wave) take the time of their slowest item, however few there are, and
@@ -29,7 +29,9 @@ struct Cost {
 struct Cut {
     double dispatchNs, waveNs;
 };
-// submissionNs: the host's pace (0: full speed). There a wave is long enough that its start is little beside it. At a pace it fits
+// submissionNs: the host's pace (0: full speed). There a wave is long enough that its start is little beside it, and is one
+// dispatch: shorter ones would do a frame beside it no good, as it gets its turn between submissions, and a driver may have
+// each wait for the one before. At a pace a wave fits
 // a submission with its start; where that is most of it, or more than it, a submission is twice the start: shorter ones would
 // do next to nothing each.
 Cut CutOf(const Cost& cost, double submissionNs);

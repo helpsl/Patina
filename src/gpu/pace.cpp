@@ -10,6 +10,7 @@ namespace {
 constexpr double kLeastItemsToLearn = 20000;
 constexpr double kInHand = 1.25;
 constexpr double kStartsInWave = 8;   // at full speed: the starts cost a ninth at most
+constexpr double kLeastWaveNs = 10e6;
 constexpr double kGuessAtPace = 4;    // a stage not yet timed may take so much longer than thought
 
 } // namespace
@@ -17,14 +18,16 @@ constexpr double kGuessAtPace = 4;    // a stage not yet timed may take so much 
 Pace s_pace;
 
 Cut CutOf(const Cost& cost, double submissionNs) {
-    if (!(submissionNs > 0))
-        return {kMostDispatchNs, std::clamp(kStartsInWave * cost.startNs, kMostDispatchNs, kFullSpeedSubmissionNs)};
+    if (!(submissionNs > 0)) {
+        const double wave = std::clamp(kStartsInWave * cost.startNs, kLeastWaveNs, kFullSpeedSubmissionNs);
+        return {cost.known ? wave : kGuessedDispatchNs, wave};   // (a guess may be far too short)
+    }
     const double work = std::max(submissionNs - cost.startNs, cost.startNs);
-    return {std::min(kMostDispatchNs, work), work};
+    return {std::min(kGuessedDispatchNs, work), work};
 }
 
 Cost Pace::cost(const std::string& stage, double firstItems) {
-    const double guess = kMostDispatchNs / firstItems * (submissionNs > 0 ? kGuessAtPace : 1);
+    const double guess = kGuessedDispatchNs / firstItems * (submissionNs > 0 ? kGuessAtPace : 1);
     std::lock_guard<std::mutex> lock(m_mutex);
     const auto at = m_stages.find(stage);
     if (at == m_stages.end())

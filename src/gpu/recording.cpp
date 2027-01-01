@@ -171,7 +171,7 @@ void Recording::expect(const std::string& stage, const Expected& what) {
     m_newWave = m_closeStretch = false;
 }
 
-void Recording::expectUnknown() { expect("", {.ns = std::max(m_mostSubmissionNs, kMostDispatchNs)}); }
+void Recording::expectUnknown() { expect("", {.ns = std::max(m_mostSubmissionNs, kGuessedDispatchNs)}); }
 
 void Recording::barrier() {
     if (dry())
