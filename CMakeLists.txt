@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Patina VERSION 0.1.0 LANGUAGES CXX)
+project(Patina VERSION 0.2.1 LANGUAGES CXX)
 
 # Patina: textures generated from geometry, the way a texturing tool bakes
 # them -- a part's faces unwrapped into an atlas, and per texel what the solid
@@ -13,7 +13,7 @@ project(Patina VERSION 0.1.0 LANGUAGES CXX)
 # Embeddable: a parent project pulls it in with FetchContent; the CLI and
 # tests build only when this is the top-level project.
 
-set(PATINA_VERSION ${PROJECT_VERSION} CACHE STRING "The JavaScript package's version")
+set(PATINA_VERSION ${PROJECT_VERSION} CACHE STRING "The version of the JavaScript package and of the CMake package")
 
 set(ownPrograms ${PROJECT_IS_TOP_LEVEL})
 if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
@@ -202,7 +202,11 @@ if(PATINA_VULKAN OR PATINA_WEBGL2)
   target_sources(Patina PRIVATE src/gpu/spirv_graph.cpp)   # (a material's expressions as a shader, for either)
 endif()
 
-target_include_directories(Patina PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+add_library(Patina::Patina ALIAS Patina)   # (as find_package has it)
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+  set_target_properties(Patina PROPERTIES POSITION_INDEPENDENT_CODE ON)   # (it may go into a host's plugin)
+endif()
+target_include_directories(Patina PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include> PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_features(Patina PUBLIC cxx_std_20)
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
   target_link_libraries(Patina PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
@@ -257,9 +261,13 @@ if(PATINA_BUILD_TOOLS)
   target_link_libraries(patina_detail_noise PRIVATE Patina)
 endif()
 
-# What a release's zip holds: the library, its headers, the command-line baker.
+# What a release's zip holds: the library, its headers, its CMake package, the command-line baker.
 if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
-  install(TARGETS Patina ARCHIVE DESTINATION lib)
+  install(TARGETS Patina EXPORT PatinaTargets ARCHIVE DESTINATION lib)
+  install(EXPORT PatinaTargets NAMESPACE Patina:: DESTINATION lib/cmake/Patina)
+  include(CMakePackageConfigHelpers)
+  write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/PatinaConfigVersion.cmake VERSION ${PATINA_VERSION} COMPATIBILITY SameMinorVersion)
+  install(FILES cmake/PatinaConfig.cmake ${CMAKE_CURRENT_BINARY_DIR}/PatinaConfigVersion.cmake DESTINATION lib/cmake/Patina)
   install(DIRECTORY include/patina DESTINATION include)
   install(FILES LICENSE README.md DESTINATION share/doc/patina)
   if(PATINA_BUILD_TOOLS)
