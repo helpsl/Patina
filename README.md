@@ -62,8 +62,6 @@ Where there is a Vulkan device, `patina_bake_part` bakes on it (`src/gpu`); the 
 - **The first bake of a material** waits for the driver to compile its shaders; the parameters aren't part of them.
 - **Speed.** The wear split of the test part at 688 x 720, layout and all, on a machine and a card both busy with other work: `worn_paint` 228 ms against the CPU's 495, `anodised` 192 against 311, `plastic` 159 against 300, `scorched_tps` (its flow on the CPU) 256 against 448: the best of six, after a first bake of 390 to 1470 ms that compiles the shaders.
 
-`patina_bench` (built with the tests, on Linux) times the same parts on the CPU, in WebGL2 and on Vulkan, and prints what each stage took: `patina_bench [-texel METRES] [-rounds N] [material ...]`.
-
 `patina_webgl2_tests` compares it with the CPU, and with ANGLE under WebGL's rules where that is installed. In a browser (the package below) it gives the processor's textures too: at most 1 texel in 600 differs, by 1. `-DPATINA_WEBGL2=OFF` builds without it.
 
 ## In a page
@@ -83,7 +81,7 @@ ninja -C build-wasm && ctest --test-dir build-wasm    # build-wasm/package; the 
 cmake -S . -B build -G Ninja && ninja -C build && ctest --test-dir build
 ```
 
-Each [release](https://github.com/helpsl/Patina/releases) has the JavaScript package (`helpsl-patina-1.2.3.tgz`) and a zip for each platform: the static library, its headers, its CMake package and the `patina_bake` tool. Those for macOS and Android bake on the processor. Publishing a release with a tag `v1.2.3` builds and attaches them (`.github/workflows/build.yml`), and changes reach `main` by pull request, built and tested on every platform first.
+Each [release](https://github.com/helpsl/Patina/releases) has the JavaScript package (`helpsl-patina-1.2.3.tgz`) and a zip for each platform: the static library, its headers, its CMake package and the tools `patina_bake` and `patina_bench`. Those for macOS and Android bake on the processor. Publishing a release with a tag `v1.2.3` builds and attaches them (`.github/workflows/build.yml`), and changes reach `main` by pull request, built and tested on every platform first.
 
 Embedded with FetchContent, only the `Patina` library builds. The tools and tests build only when Patina is the top-level project.
 
@@ -95,6 +93,16 @@ target_link_libraries(engine PRIVATE Patina::Patina)
 ```
 
 The library can go into a shared library that a host loads, such as a plugin (`tests/plugin` is one, built from each zip before it is released).
+
+## How long bakes take
+
+`patina_bench`, in `bin` of each desktop release's zip, bakes the same parts on the CPU, in WebGL2 (on Linux) and on Vulkan by turns. It names the cards, and prints how long each took and its slowest stages:
+
+```sh
+patina_bench                                   # five materials at 0.5 mm
+patina_bench -texel 0.004 old_paint            # others; -rounds N for more bakes of each
+patina_bench -pace 4 1                         # Vulkan as with patina_set_gpu_pace(4, 1), and its longest submission
+```
 
 ## Smart materials
 

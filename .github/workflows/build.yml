@@ -113,6 +113,7 @@ jobs:
           mkdir unpacked
           (cd unpacked && cmake -E tar xf ../release/*.zip)
           [ "$RUNNER_OS" = Windows ] || test -x unpacked/bin/patina_bake
+          unpacked/bin/patina_bench -texel 0.004 -rounds 1 plastic
           cmake -S tests/plugin -B .build/plugin -DCMAKE_BUILD_TYPE=Release "-DPatina_DIR=$PWD/unpacked/lib/cmake/Patina"
           cmake --build .build/plugin --config Release
           ctest --test-dir .build/plugin -C Release --output-on-failure --no-tests=error

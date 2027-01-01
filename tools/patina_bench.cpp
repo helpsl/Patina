@@ -1,19 +1,26 @@
-// How long the same parts take on the CPU, in WebGL2 and on Vulkan, on this machine, and which stages take it.
-//   patina_bench [-texel METRES] [-rounds N] [-egl LIBRARY] [material ...]
+// Where a bake's time goes on this machine: the same parts on the CPU, in WebGL2 (Linux) and on Vulkan, and what each
+// stage of them takes.
+//   patina_bench [-texel METRES] [-rounds N] [-pace MS IDLE_MS] [-egl LIBRARY] [material ...]
 // A part's time is all of patina_bake_part, its layout with it. The backends take turns, so that what else the machine does
 // falls on each alike. The stages are of a bake of their own after that, as WebGL2's are waited for one by one there.
+// -pace: patina_set_gpu_pace's, and then how long Vulkan's longest submission was.
 
 #include "baked_part.hpp"
-#include "gl/gl_bake.hpp"
-#include "gl_context.hpp"
 #include "gpu/gpu.hpp"
 
+#ifdef PATINA_BENCH_WEBGL2
+#include "gl_context.hpp"
+#endif
+
+#ifdef _WIN32
+#include <io.h>
+#else
 #include <unistd.h>
+#endif
 
 #include <chrono>
+#include <filesystem>
 #include <fstream>
-#include <map>
-#include <sstream>
 #include <thread>
 
 namespace {
@@ -21,7 +28,8 @@ namespace {
 struct Options {
     double texel = 0.0005;
     int rounds = 7;
-    const char* egl = "libEGL.so.1";
+    double pace = 0, idle = 0;
+    [[maybe_unused]] const char* egl = "libEGL.so.1";
     std::vector<std::string> materials;
 };
 
@@ -32,6 +40,7 @@ bool IsSoftware(const std::string& renderer) {
     return false;
 }
 
+#ifdef PATINA_BENCH_WEBGL2
 // The first context on a real card, else any; what draws in it (nothing: there is none).
 std::string OpenBestContext(const char* library) {
     const auto renderer = [] { return std::string(reinterpret_cast<const char* (*)(unsigned)>(Proc("glGetString"))(0x1F01)); };
@@ -40,6 +49,19 @@ std::string OpenBestContext(const char* library) {
             return renderer();
     return OpenContext(library) ? renderer() : "";
 }
+#endif
+
+#ifdef _WIN32
+int Copy(int file) { return _dup(file); }
+void PutIn(int file, int place) { _dup2(file, place), _close(file); }
+int NumberOf(std::FILE* file) { return _fileno(file); }
+void TimeStages(bool on) { _putenv_s("PATINA_STAGE_TIMES", on ? "1" : ""); }
+#else
+int Copy(int file) { return dup(file); }
+void PutIn(int file, int place) { dup2(file, place), close(file); }
+int NumberOf(std::FILE* file) { return fileno(file); }
+void TimeStages(bool on) { setenv("PATINA_STAGE_TIMES", on ? "1" : "", 1); }
+#endif
 
 struct Backend {
     std::string name, on;   // (what patina_baked_backend calls it, and the card)
@@ -72,19 +94,20 @@ double TimeOf(Backend& backend, const std::string& smart) {
 
 // What a bake says of its stages (PATINA_STAGE_TIMES), the longest first.
 std::vector<std::pair<double, std::string>> StagesOf(Backend& backend, const std::string& smart) {
-    char path[] = "/tmp/patina_bench_XXXXXX";
-    const int to = mkstemp(path), own = dup(2);
-    if (to < 0 || own < 0)
+    const auto path = std::filesystem::temp_directory_path() / ("patina_bench_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::FILE* const to = std::fopen(path.string().c_str(), "w");
+    if (!to)
         return {};
     std::fflush(stderr);
-    dup2(to, 2);
-    setenv("PATINA_STAGE_TIMES", "1", 1);
+    const int own = Copy(NumberOf(stderr));
+    PutIn(Copy(NumberOf(to)), NumberOf(stderr));
+    TimeStages(true);
     TimeOf(backend, smart);
-    unsetenv("PATINA_STAGE_TIMES");
+    TimeStages(false);
     std::fflush(stderr);
-    dup2(own, 2), close(own), close(to);
+    PutIn(own, NumberOf(stderr));
+    std::fclose(to);
     std::ifstream in(path);
-    unlink(path);
     std::vector<std::pair<double, std::string>> out;
     const std::string start = "patina stage bench ";
     for (std::string line; std::getline(in, line);) {
@@ -95,6 +118,9 @@ std::vector<std::pair<double, std::string>> StagesOf(Backend& backend, const std
         if (stage != "webgl2" && stage != "gpu:run")   // (all of the card's stages together)
             out.push_back({std::atof(line.c_str() + last), stage});
     }
+    in.close();
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
     std::sort(out.rbegin(), out.rend());
     return out;
 }
@@ -113,14 +139,15 @@ void PrintStages(Backend& backend, const std::string& smart) {
     std::printf("; the rest %.1f\n", rest);
 }
 
-void Compare(const std::string& material, const Options& options, std::vector<Backend> backends) {
+// Whether there is such a material.
+bool Compare(const std::string& material, const Options& options, std::vector<Backend> backends) {
     char more[64];
     std::snprintf(more, sizeof more, ", \"texel\": %g", options.texel);
     const std::string smart = Case{material, "", more}.smart();
     const Baked sized = BakeBy({"cpu", ""}, smart);
     if (!sized.baked) {
         std::printf("\n%s: %s\n", material.c_str(), sized.error.c_str());
-        return;
+        return false;
     }
     const PatinaImage image = sized.image(PATINA_ALBEDO);
     std::printf("\n%s, %u x %u\n", material.c_str(), image.width, image.height);
@@ -129,10 +156,12 @@ void Compare(const std::string& material, const Options& options, std::vector<Ba
         for (int k = 0; k < 2 && b.failed.empty(); ++k)   // (Vulkan's dispatches are cut by what the last bakes took)
             TimeOf(b, smart);
     }
+    patina_longest_gpu_submission(1);
     for (int round = 0; round < options.rounds; ++round)
         for (Backend& b : backends)
             if (b.failed.empty())
                 b.ms.push_back(TimeOf(b, smart));
+    const double longest = patina_longest_gpu_submission(1);
     std::printf("  %-8s %10s %10s %10s %14s\n", "", "best, ms", "middle, ms", "first, ms", "times the CPU");
     double cpu = 0;
     for (Backend& b : backends) {
@@ -149,11 +178,14 @@ void Compare(const std::string& material, const Options& options, std::vector<Ba
     for (Backend& b : backends)
         if (b.failed.empty())
             PrintStages(b, smart);
+    if (longest > 0)
+        std::printf("  vulkan's longest submission: %.1f ms\n", longest);
     std::fflush(stdout);
+    return true;
 }
 
 int Usage() {
-    std::fprintf(stderr, "patina_bench [-texel METRES] [-rounds N] [-egl LIBRARY] [material ...]\n");
+    std::fprintf(stderr, "patina_bench [-texel METRES] [-rounds N] [-pace MS IDLE_MS] [-egl LIBRARY] [material ...]\n");
     return 2;
 }
 
@@ -174,6 +206,8 @@ int main(int argc, char** argv) {
             options.texel = std::atof(value);
         else if (a == "-rounds" && std::atoi(value) > 0)
             options.rounds = std::atoi(value);
+        else if (a == "-pace" && i + 1 < argc)
+            options.pace = std::atof(value), options.idle = std::atof(argv[++i]);
         else if (a == "-egl")
             options.egl = value;
         else
@@ -182,24 +216,34 @@ int main(int argc, char** argv) {
     if (options.materials.empty())
         options.materials = {"worn_paint", "anodised", "plastic", "scorched_tps", "old_bare"};
 
+    std::printf("Patina %s\n", PATINA_BENCH_VERSION);
     std::vector<Backend> backends = {{"cpu", std::to_string(std::thread::hardware_concurrency()) + " threads"}};
-    char error[300] = "";
     std::string why;
+#ifdef PATINA_BENCH_WEBGL2
+    char error[300] = "";
     if (const std::string renderer = OpenBestContext(options.egl); renderer.empty())
         std::printf("webgl2: no OpenGL ES 3 context from %s\n", options.egl);
     else if (!patina_use_webgl2(Proc, error, sizeof error))
         std::printf("webgl2: %s\n", error);
     else
         backends.push_back({"webgl2", renderer + (IsSoftware(renderer) ? " (NOT A CARD: its times say nothing of one)" : "")});
+#else
+    std::printf("webgl2: not in this tool on this system\n");
+#endif
     if (const std::string card = patina::gpu::DeviceName(why); card.empty())
         std::printf("vulkan: %s\n", why.c_str());
     else
         backends.push_back({"vulkan", card + (IsSoftware(card) ? " (NOT A CARD: its times say nothing of one)" : "")});
     for (const Backend& b : backends)
         std::printf("%s: %s\n", b.name.c_str(), b.on.c_str());
+    if (options.pace > 0) {
+        patina_set_gpu_pace(options.pace, options.idle);
+        std::printf("Vulkan at a pace of %g ms, %g ms idle\n", options.pace, options.idle);
+    }
+    bool all = true;
     for (const std::string& material : options.materials)
-        Compare(material, options, backends);
+        all = Compare(material, options, backends) && all;
     patina_use_webgl2(nullptr, nullptr, 0);
     patina_shutdown();
-    return 0;
+    return all ? 0 : 1;
 }
