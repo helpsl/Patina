@@ -54,16 +54,24 @@ struct Open {
 };
 
 struct Blur : SurfaceHooks {
-    const TexelGrid& grid;
+    const TexelGrid& grid;   // (the texels', or the squares')
     const std::vector<float>& values;
+    bool many;
     CellRuns::Run run{};
     uint Bucket(ivec3 cell, uint) { return run = grid.run(cell), 0; }
     uint BucketFrom(uint) const { return static_cast<uint>(run.first); }
     uint BucketTo(uint) const { return static_cast<uint>(run.second); }
-    vec4 TexelAt(uint k) const { return {PositionOf(grid.texel(k)), values[grid.texel(k)]}; }
+    vec4 TexelAt(uint k) const { return {grid.position(grid.texel(k)), values[grid.texel(k)]}; }
     float ValueBy(float value) const { return value; }
-    vec3 PointNormalAt(uint k) const { return NormalOf(grid.texel(k)); }
+    vec3 PointNormalAt(uint k) const { return grid.normal(grid.texel(k)); }
+    bool ForMany() const { return many; }
 #include "gpu/shaders/blur.glsl"
+};
+
+struct Squares : SurfaceHooks {
+    const std::vector<float>* source;
+    float SourceAt(uint i) const { return source ? (*source)[i] : 0; }
+#include "gpu/shaders/blur_points.glsl"
 };
 
 } // namespace
@@ -340,15 +348,59 @@ void DrawFlecks(const SurfaceMaps& surface, const Atlas& atlas, float amount, co
     CoversInto(covers, 1024, out);
 }
 
+BlurSquares SquaresOf(float radius, float texel, const BakeOptions::Tile& tile) {
+    BlurSquares out;
+    while (out.side < 64 && radius >= float(out.side * 2) * 5.999f * texel)   // (the same however the texel is rounded)
+        out.side *= 2;
+    // (a tile's repeat with it)
+    while (tile.pixels % uint32_t(out.side))
+        out.side /= 2;
+    if (tile.pixels)
+        out.shift = (out.side - int(tile.margin % uint32_t(out.side))) % out.side;
+    out.reach = 1.5f * float(out.side - 1) * texel;
+    return out;
+}
+
+BlurPoints PointsOf(const SurfaceMaps& surface, const BlurSquares& squares, const std::vector<float>* source) {
+    const uint32_t W = surface.width, H = surface.height;
+    shared::Squares of{{surface}, source};
+    BlurPoints out;
+    out.side.assign(size_t(W) * H, 0);
+    std::vector<uint32_t> before(size_t(H) + 1, 0);
+    ParallelRows(H, [&](uint32_t y) {
+        for (uint32_t i = y * W; i < (y + 1) * W; ++i)
+            if (of.InsideFace(i))
+                before[y + 1] += (out.side[i] = static_cast<uint8_t>(of.SquareOf(i, squares.side, squares.shift, squares.reach))) > 0;
+    });
+    for (uint32_t y = 0; y < H; ++y)
+        before[y + 1] += before[y];
+    out.first.resize(before[H]), out.position.resize(before[H]), out.normal.resize(before[H]), out.value.resize(source ? before[H] : 0);
+    ParallelRows(H, [&](uint32_t y) {
+        for (uint32_t i = y * W, k = before[y]; i < (y + 1) * W; ++i) {
+            if (!out.side[i])
+                continue;
+            const shared::Squares::BlurPoint mean = of.MeanOfSquare(i, out.side[i], squares.shift);
+            out.first[k] = i, out.position[k] = {mean.at.x, mean.at.y, mean.at.z}, out.normal[k] = {mean.normal.x, mean.normal.y, mean.normal.z};
+            if (source)
+                out.value[k] = mean.value;
+            ++k;
+        }
+    });
+    return out;
+}
+
 void DrawBlur(const SurfaceMaps& surface, const Expr& source, ExprContext context, float radius,
               std::vector<float>& out) {
     const uint32_t W = surface.width, H = surface.height;
     context.maps = &surface;
     const std::vector<float> in = ValuesOf(surface, source, context, false);
     const float r = BlurRadius(radius, surface.texel);
-    const TexelGrid grid(surface, r);
+    const BlurSquares squares = SquaresOf(r, surface.texel, surface.tile);
+    const bool many = squares.side > 1;
+    const BlurPoints points = many ? PointsOf(surface, squares, &in) : BlurPoints{};
+    const TexelGrid grid = many ? TexelGrid(points.position, points.normal, r, [](size_t) { return true; }) : TexelGrid(surface, r);
     ParallelRows(H, [&](uint32_t y) {
-        shared::Blur blur{{surface}, grid, in};
+        shared::Blur blur{{surface}, grid, many ? points.value : in, many};
         for (uint32_t x = 0; x < W; ++x)
             if (const uint32_t idx = y * W + x; blur.InsideFace(idx))
                 out[idx] = blur.Blurred(blur.PositionOf(idx), blur.NormalOf(idx), in[idx], grid.perCell(), r, 0);

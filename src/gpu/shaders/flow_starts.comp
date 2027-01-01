@@ -1,0 +1,18 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define PARAMETERS FlowStartParameters
+#include "common.glsl"
+#include "expr.glsl"
+#include "flow_kind.glsl"
+REF(FlowKindRef, FlowKind);
+#include "density.glsl"
+#include "flow_starts.glsl"
+// How many drops start on each texel.
+TEXELS
+void main() {
+    const uvec2 at = TexelHere();
+    if (at.x >= P.width || at.y >= P.height2)
+        return;
+    const uint idx = at.y * P.width + at.x;
+    U1(push.by.starts).v[idx] = InsideFace(idx) ? uint(DropsOn(idx, Density(idx), P.seed, FlowKindRef(push.by.kind).v[0])) : 0;
+}

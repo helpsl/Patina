@@ -684,6 +684,30 @@ void TestFlecksAndBlur() {
     CHECK(nl > 100 && nm > 100 && nh > 100);
     CHECK(low / nl < 0.02 && high / nh > 0.98);
     CHECK(mid / nm > 0.35 && mid / nm < 0.65);
+    // The step blurred over 3 cm, from squares of texels: what the blur is of, added up over its cone, at every height.
+    const patina::Textures wide = bakeWall(R"j({"generators": [{"type": "blur", "name": "b", "radius": 0.03,
+        "source": "smooth(0.0999, 0.1001, position.y)"}],
+        "let": {"v": "b", "h": "(position.y - 0.06) * 12.5"}, "layers": [{"albedo": 0.5}], "debug": ["v", "v", "h"]})j", atlas);
+    const auto shareOver = [](double up) {   // of the cone round a point `up` radii over the step
+        double over = 0, all = 0;
+        for (double y = -0.995; y < 1; y += 0.01)
+            for (double x = -0.995; x < 1; x += 0.01)
+                if (const double w = 1 - std::hypot(x, y); w > 0)
+                    all += w, over += y > -up ? w : 0;
+        return over / all;
+    };
+    double shares[61], worst = 0;
+    for (int i = 0; i <= 60; ++i)
+        shares[i] = shareOver((i - 30) / 30.0);
+    const patina::Atlas::Chart& w = wallChart(atlas);
+    for (int y = w.y0 + patina::kGutter; y < w.y1 - patina::kGutter; ++y)
+        for (int x = w.x0 + patina::kGutter; x < w.x1 - patina::kGutter; ++x) {
+            const uint8_t* px = &wide.masks.rgba[(size_t(y) * wide.masks.width + x) * 4];
+            const double at = px[2] / 255.0 / 12.5 * 1000 - 10;   // mm over 7 cm
+            if (px[2] && px[2] < 255 && at > 0 && at < 60)
+                worst = std::max(worst, std::abs(px[0] / 255.0 - std::lerp(shares[int(at)], shares[int(at) + 1], at - int(at))));
+        }
+    CHECK(worst > 0 && worst < 0.03);
     CHECK(Refused(R"j({"generators": [{"type": "flecks", "name": "f", "size": [0.004, 0.002]}]})j"));
     CHECK(Refused(R"j({"generators": [{"type": "flecks", "name": "f", "direction": "up"}]})j")); // no smear
     CHECK(Refused(R"j({"generators": [{"type": "flecks", "name": "f", "smear": 1}]})j"));       // no direction

@@ -1,6 +1,6 @@
 #pragma once
 
-// A part's bake on the graphics card: every step from the atlas on, in one submission, read back once as finished
+// A part's bake on the graphics card: every step from the atlas on, read back once as finished
 // 8-bit images. The same wear as the CPU's (bake.cpp), which stays the reference: see README.md, "On the GPU".
 
 #include <patina/bake.hpp>
@@ -29,7 +29,7 @@ struct PartInput {
 std::optional<Textures> Bake(const PartInput& part, std::string& why);   // (none: `why`, if there is a reason)
 // Whether the device is to be used where PATINA_DEVICE doesn't say (it is, until told).
 void UseDevice(bool use);
-// How long a submission may be and how long the card is left alone after each, in ns (0, 0: a bake is one submission).
+// How long a submission may be and how long the card is left alone after each, in ns (0, 0: as fast as it goes).
 void SetPace(double submission, double idle);
 // The memory kept between bakes given back.
 void ReleaseMemory();

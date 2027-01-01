@@ -73,13 +73,13 @@ Shader WrittenInto(const Spirv& shader, const Expr& expression, const std::vecto
 }
 
 // The shader a generator's expression goes into (null: it has none).
-const Spirv* ShaderOf(GeneratorType type, bool repeating, bool rays) {
+const Spirv* ShaderOf(GeneratorType type, bool repeating) {
     switch (type) {
     case GeneratorType::Scratches: return repeating ? &kScratches_REPEAT : &kScratches;
     case GeneratorType::Flecks: return repeating ? &kFlecks_REPEAT : &kFlecks;
     case GeneratorType::Blur: return repeating ? &kSource_REPEAT : &kSource;
     case GeneratorType::Branches: return &kBranch_lines;
-    case GeneratorType::Flow: return rays ? &kFlow_RAYS : &kFlow;
+    case GeneratorType::Flow: return &kFlow_starts;
     case GeneratorType::Exposure:
     case GeneratorType::Facing: return nullptr;
     }
@@ -98,7 +98,7 @@ Prepared::Generator PrepareGenerator(const Device& device, const PartInput& in, 
         out.branches = BranchOptionsOf(gen, in.options, parametersOnly);
     if (gen.type == GeneratorType::Scratches || gen.type == GeneratorType::Flecks)
         out.amount = gen.amount.eval(parametersOnly).v[0];
-    if (const Spirv* shader = ShaderOf(gen.type, in.options.tile.pixels, device.rays))
+    if (const Spirv* shader = ShaderOf(gen.type, in.options.tile.pixels))
         out.shader = WrittenInto(*shader, gen.density, params);
     if (gen.type == GeneratorType::Branches) {
         out.stops = WrittenInto(kBranch_stops, gen.density, params);

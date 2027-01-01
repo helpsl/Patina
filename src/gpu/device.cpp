@@ -48,6 +48,8 @@ constexpr uint64_t kBudget = 1536ull << 20;   // the memory they take together, 
 constexpr uint32_t kPushSize = 112;
 constexpr int kFailures = 6;                  // failures with no bake done between them, and no device is opened again
                                               // (three bakes at once, then each of them alone: 4)
+constexpr std::chrono::milliseconds kLook{20};   // how often a bake looks whether one given up is off the device
+constexpr std::chrono::seconds kStuck{20};       // for one given up to get off it
 
 void* OpenLoader() {
 #ifdef _WIN32
@@ -92,12 +94,14 @@ std::shared_ptr<Device> Device::Open() {
     return s_device;
 }
 
-void Device::Failed(const std::shared_ptr<Device>& device) {
+void Device::Failed(const std::shared_ptr<Device>& device, bool gaveUp) {
     std::lock_guard<std::mutex> lock(s_mutex);
     if (s_device != device)
         return;   // (another bake said so)
-    s_device.reset();
-    if (++s_failures >= kFailures)
+    const bool last = ++s_failures >= kFailures;
+    if (!gaveUp || last)
+        s_device.reset();
+    if (last)
         s_none = "the device failed " + std::to_string(s_failures) + " times with no bake done between them";
 }
 
@@ -341,6 +345,8 @@ void Device::destroy() {
         for (const auto& s : m_slots) {
             for (Buffer* b : {&s->device, &s->upload, &s->readback})
                 release(*b);
+            for (const VkAccelerationStructureKHR k : s->structures)
+                vk.DestroyAccelerationStructureKHR(handle, k, nullptr);
             vk.DestroyCommandPool(handle, s->pool, nullptr);
             vk.DestroyQueryPool(handle, s->queries, nullptr);
             vk.DestroyFence(handle, s->fence, nullptr);
@@ -407,6 +413,31 @@ void Device::releaseIdle() {
                 release(*b);
 }
 
+// The slots of bakes given up that the device is done with are free again; whether there are any it isn't done with.
+bool Device::reclaim() {
+    bool any = false, freed = false;
+    for (const auto& s : m_slots) {
+        if (!s->abandoned)
+            continue;
+        const VkResult result = s->left ? vk.GetFenceStatus(handle, s->fence) : VK_NOT_READY;
+        if (result == VK_NOT_READY) {
+            any = true;
+            continue;
+        }
+        check(result, "vkGetFenceStatus");
+        for (const VkAccelerationStructureKHR k : s->structures)
+            vk.DestroyAccelerationStructureKHR(handle, k, nullptr);
+        s->structures.clear();
+        std::lock_guard<std::mutex> lock(m_queueMutex);
+        std::erase_if(m_running, [&](const Running& r) { return r.slot == s.get(); });
+        s->abandoned = s->left = s->busy = false;
+        freed = true;
+    }
+    if (freed)
+        m_slotFree.notify_all();
+    return any;
+}
+
 Slot& Device::take(uint64_t device, uint64_t upload, uint64_t readback) {
     std::unique_lock<std::mutex> lock(m_slotMutex);
     const uint64_t need = device + upload + readback;
@@ -418,18 +449,25 @@ Slot& Device::take(uint64_t device, uint64_t upload, uint64_t readback) {
         return sum;
     };
     Slot* slot = nullptr;
-    m_slotFree.wait(lock, [&] {
+    const auto room = [&] {
         size_t busy = 0;
-        for (const auto& s : m_slots) {
+        for (const auto& s : m_slots)
             busy += s->busy;
-            if (s->abandoned)
-                return true;
-        }
         return busy == 0 || (busy < kSlots && held(false) + need <= budget);
-    });
-    for (const auto& s : m_slots)
-        if (s->abandoned)
-            throw DeviceFailed("the device is stuck");
+    };
+    for (;;) {
+        const bool waits = reclaim();
+        if (room())
+            break;
+        if (!waits) {
+            m_slotFree.wait(lock);
+            continue;
+        }
+        for (const auto& s : m_slots)   // (nobody tells when the device is done with one given up)
+            if (s->abandoned && std::chrono::steady_clock::now() - s->abandonedAt > kStuck)
+                throw DeviceFailed("the device is stuck");
+        m_slotFree.wait_for(lock, kLook);
+    }
     // the idle one that fits best; one too small grows
     const auto fits = [&](const Slot& s) { return s.device.size >= device && s.upload.size >= upload && s.readback.size >= readback; };
     for (const auto& s : m_slots)
@@ -483,7 +521,7 @@ Slot& Device::take(uint64_t device, uint64_t upload, uint64_t readback) {
 void Device::give(Slot& slot) {
     {
         std::lock_guard<std::mutex> lock(m_slotMutex);
-        slot.busy = slot.abandoned;
+        slot.busy = slot.left = slot.abandoned;
     }
     m_slotFree.notify_all();
 }
@@ -536,7 +574,7 @@ void Device::Idle(double ns) { s_idle = ns; }
 void Device::submit(Slot& slot, double seconds) {
     {
         std::lock_guard<std::mutex> lock(m_queueMutex);
-        slot.company = m_failed || !m_atWork.empty();
+        slot.company = m_failed || !m_atWork.empty() || !m_running.empty();
         for (Slot* other : m_atWork)
             other->company = true;
         m_atWork.push_back(&slot);
@@ -544,13 +582,16 @@ void Device::submit(Slot& slot, double seconds) {
     const auto over = [&](bool failed) {
         std::lock_guard<std::mutex> lock(m_queueMutex);
         std::erase(m_atWork, &slot);
+        if (!slot.abandoned)
+            std::erase_if(m_running, [&](const Running& r) { return r.slot == &slot; });
         m_failed = m_failed || failed;
         return !slot.company;
     };
     try {
         wait(slot, seconds);
     } catch (DeviceFailed& e) {
-        e.alone = over(true);
+        const bool alone = over(!e.gaveUp);
+        e.alone = alone || e.gaveUp;   // (its time was its own)
         throw;
     } catch (...) {
         over(false);
@@ -559,23 +600,68 @@ void Device::submit(Slot& slot, double seconds) {
     over(false);
 }
 
+// How many submissions before this one the device isn't done with.
+size_t Device::aheadOf(uint64_t number) {
+    std::lock_guard<std::mutex> lock(m_queueMutex);
+    std::erase_if(m_running, [&](const Running& r) { return r.slot->abandoned && vk.GetFenceStatus(handle, r.slot->fence) == VK_SUCCESS; });
+    return std::count_if(m_running.begin(), m_running.end(), [&](const Running& r) { return r.number < number; });
+}
+
+void Device::abandon(Slot& slot) {
+    const std::scoped_lock lock(m_slotMutex, m_queueMutex);
+    slot.abandoned = true;
+    slot.abandonedAt = std::chrono::steady_clock::now();
+}
+
+void Device::waitFor(Slot& slot, uint64_t number, double seconds) {
+    using Clock = std::chrono::steady_clock;
+    const size_t ahead = aheadOf(number);
+    bool first = !ahead || seconds <= 0;
+    Clock::time_point from = Clock::now();   // (first: when it was; else when it was submitted)
+    for (;;) {
+        const double gone = std::chrono::duration<double>(Clock::now() - from).count();
+        const std::chrono::duration<double> now = first ? std::chrono::duration<double>(std::max(0.0, seconds - gone)) : kLook;
+        const VkResult result = vk.WaitForFences(handle, 1, &slot.fence, VK_TRUE, static_cast<uint64_t>(now.count() * 1e9));
+        if (result != VK_TIMEOUT && seconds > 0) {   // (0: Failure::Slow, however fast it was)
+            check(result, "vkWaitForFences");
+            std::lock_guard<std::mutex> lock(m_queueMutex);
+            std::erase_if(m_running, [&](const Running& r) { return r.number == number; });
+            return;
+        }
+        if (first) {
+            abandon(slot);
+            DeviceFailed e(std::format("a bake not done in {:.0f} s (one submission of it)", seconds));
+            e.gaveUp = true;
+            throw e;
+        }
+        if (!aheadOf(number))
+            first = true, from = Clock::now();
+        else if (gone > seconds * double(ahead + 1)) {   // (each of those before it has had its time)
+            abandon(slot);
+            throw DeviceFailed("the device is stuck");
+        }
+    }
+}
+
 void Device::wait(Slot& slot, double seconds) {
     if (Meets(Failure::Slow))
         seconds = 0;
-    for (uint32_t done = 0; done < slot.used;) {
+    for (uint32_t k = 0; k < slot.used; ++k) {
         // At a pace: one at a time, whichever bake's it is, and the card left alone after each.
         const double idle = s_idle;
         std::unique_lock<std::mutex> turn(m_turnMutex, std::defer_lock);
         if (idle >= 0 && slot.used > 1)
             turn.lock();
-        const uint32_t now = turn.owns_lock() ? 1 : slot.used - done;
         check(vk.ResetFences(handle, 1, &slot.fence), "vkResetFences");
         VkSubmitInfo info{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-        info.commandBufferCount = now;
-        info.pCommandBuffers = slot.commands.data() + done;
+        info.commandBufferCount = 1;
+        info.pCommandBuffers = &slot.commands[k];
+        uint64_t number;
         {
             std::lock_guard<std::mutex> lock(m_queueMutex);
             check(vk.QueueSubmit(m_queue, 1, &info, slot.fence), "vkQueueSubmit");
+            number = m_submissions++;
+            m_running.push_back({number, &slot});
         }
         if (Meets(Failure::Lost)) {
             vk.DeviceWaitIdle(handle);
@@ -593,14 +679,7 @@ void Device::wait(Slot& slot, double seconds) {
             vk.DeviceWaitIdle(handle);
             check(VK_ERROR_DEVICE_LOST, "vkWaitForFences");
         }
-        const VkResult result = vk.WaitForFences(handle, 1, &slot.fence, VK_TRUE, static_cast<uint64_t>(seconds * 1e9));
-        if (result == VK_TIMEOUT) {
-            std::lock_guard<std::mutex> lock(m_slotMutex);
-            slot.abandoned = true;
-            throw DeviceFailed(std::format("a bake not done in {:.0f} s", seconds));
-        }
-        check(result, "vkWaitForFences");
-        done += now;
+        waitFor(slot, number, seconds);
         if (turn.owns_lock() && idle > 0)
             std::this_thread::sleep_for(std::chrono::nanoseconds(static_cast<int64_t>(idle)));
     }

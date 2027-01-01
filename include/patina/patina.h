@@ -170,8 +170,8 @@ uint32_t patina_bakes_at_once(void);
  * playing, or a pace (patina_set_gpu_pace). The environment's PATINA_DEVICE goes before it. */
 void patina_use_device(int use);
 /* (C API 12; until 15 patina_card_pace) A pace for bakes beside a host that draws on the same (Vulkan) card: no submission much longer than
- * submissionMs, and the card left alone for idleMs after each, whichever bake's it is. 0, 0, as at the start: a part is one
- * submission, as fast as it goes. From any thread, at any time: a part begun before is still cut as it was begun, but
+ * submissionMs, and the card left alone for idleMs after each, whichever bake's it is. 0, 0, as at the start: as fast
+ * as it goes, in submissions of about a tenth of a second. From any thread, at any time: a part begun before is still cut as it was begun, but
  * the idle time (and none, at 0, 0) goes from its next submission on. The images are the same at any pace. The lengths
  * are worked out from what each step took before, so the first parts may go over them; the driver's own building of what
  * rays are traced in can't be cut. */

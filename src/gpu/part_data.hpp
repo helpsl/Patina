@@ -15,7 +15,8 @@ using vec3 = Vec3;
 #include "shaders/part.h"
 
 static_assert(sizeof(detail::shared::BranchKind) == 14 * 4 && sizeof(detail::shared::FleckKind) == 7 * 4
-              && sizeof(detail::shared::FlowKind) == 8 * 4 && sizeof(TexelPoint) == 16);
+              && sizeof(detail::shared::FlowKind) == 8 * 4 && sizeof(TexelPoint) == 16
+              && sizeof(detail::shared::Drop) == 40);
 
 // What must be so for a pass to run (condition.comp).
 enum Condition { Always = -1, Reached = IF_REACHED, Differs = IF_DIFFERS, Placed = IF_PLACED, kConditions };

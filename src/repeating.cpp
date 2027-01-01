@@ -450,7 +450,7 @@ float RewriteMaterial(Material::Impl& m, const std::vector<Val>& params, bool de
         if (g.density.program())
             rewriter.rewriteResult(g.density, g.name);
         if (g.type == GeneratorType::Blur)
-            reach += std::max(g.radius, texel);
+            reach += std::max(g.radius, texel) + float(SquaresOf(g.radius, texel, {}).side - 1) * texel;   // (its squares whole)
         else if (g.type == GeneratorType::Flecks)
             reach += 0.5f * g.sizeMax * (2.7f + 2.4f * (1 + 3 * g.smear));
     }

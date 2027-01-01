@@ -9,6 +9,7 @@ uint BucketTo(uint b) { return U1(push.by.ends).v[b]; }
 vec4 TexelAt(uint i) { return F4(push.by.points).v[i]; }   // (a TexelPoint with its value)
 float ValueBy(float value) { return value; }
 vec3 PointNormalAt(uint i) { return F3(push.by.normals).v[i]; }
+bool ForMany() { return push.by.many != 0; }
 #include "blur.glsl"
 void main() {
     const uvec2 at = TexelHere();

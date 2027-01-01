@@ -7,6 +7,7 @@
 
 #include <vulkan/vulkan_core.h>
 
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <future>
@@ -25,7 +26,8 @@ struct GpuError : std::runtime_error {
 // The device itself is lost or stuck, not only this part too much for it.
 struct DeviceFailed : GpuError {
     using GpuError::GpuError;
-    bool alone = false;   // no other bake was at work on it: this one's doing
+    bool alone = false;    // no other bake was at work on it: this one's doing
+    bool gaveUp = false;   // only this bake took too long; the device goes on with the others
 };
 
 #define PATINA_VK_INSTANCE(X)                                                                                               \
@@ -38,7 +40,7 @@ struct DeviceFailed : GpuError {
     X(InvalidateMappedMemoryRanges) X(CreateShaderModule) X(DestroyShaderModule) X(CreatePipelineLayout)                     \
     X(DestroyPipelineLayout) X(CreatePipelineCache) X(DestroyPipelineCache) X(CreateComputePipelines) X(DestroyPipeline)     \
     X(CreateCommandPool) X(DestroyCommandPool) X(ResetCommandPool) X(AllocateCommandBuffers) X(BeginCommandBuffer)           \
-    X(EndCommandBuffer) X(CreateFence) X(DestroyFence) X(ResetFences) X(WaitForFences) X(QueueSubmit) X(CreateQueryPool)     \
+    X(EndCommandBuffer) X(CreateFence) X(DestroyFence) X(ResetFences) X(WaitForFences) X(GetFenceStatus) X(QueueSubmit) X(CreateQueryPool)     \
     X(DestroyQueryPool) X(GetQueryPoolResults) X(CmdResetQueryPool) X(CmdWriteTimestamp) X(CmdPipelineBarrier)               \
     X(CmdBindPipeline) X(CmdPushConstants) X(CmdDispatch) X(CmdDispatchIndirect) X(CmdCopyBuffer)
 // (only where rays are: null else)
@@ -72,7 +74,12 @@ struct Slot {
     uint32_t used = 0;
     VkQueryPool queries = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
-    bool busy = false, abandoned = false;
+    bool busy = false;
+    // Given up while a submission was still at work: everything it uses stays as it is until that is done. left: the bake is
+    // gone, so the slot can then go to another (take).
+    bool abandoned = false, left = false;
+    std::chrono::steady_clock::time_point abandonedAt;
+    std::vector<VkAccelerationStructureKHR> structures;   // what the bake would have freed
     bool company = false;   // another bake was at work on the device while this one was
 };
 
@@ -82,17 +89,17 @@ class Device {
 public:
     // The one device, opened if it isn't. Throws GpuError if there is none (and from then on, at once).
     static std::shared_ptr<Device> Open();
-    // The device failed a bake (lost, or a bake over its time): not used again; the next bake opens another, unless
-    // several failed one after the other with no bake done between them.
-    static void Failed(const std::shared_ptr<Device>& device);
+    // The device failed a bake (lost, or stuck): not used again; the next bake opens another, unless several failed one
+    // after the other with no bake done between them. `gaveUp`: a bake was only over its time, and the device is kept.
+    static void Failed(const std::shared_ptr<Device>& device, bool gaveUp);
     // A bake was done on it.
     static void Worked();
     // The memory kept between bakes given back.
     static void ReleaseMemory();
     // Closed, once the bakes at work are done with it; the next bake opens another.
     static void Close();
-    // How long the card is left alone between two submissions, in ns, the bakes' beside each other included; less than 0: a
-    // bake's submissions go all at once. Heeded from the next submission on.
+    // How long the card is left alone between two submissions, in ns, the bakes' beside each other included; less than 0: not at
+    // all, and bakes don't take turns. Heeded from the next submission on.
     static void Idle(double ns);
     // For the tests: forgets the failures so far and the device (if `forget`), and has the next bake meet `what`.
     static void FailNext(Failure what, bool forget);
@@ -117,7 +124,8 @@ public:
     void give(Slot& slot);
     // The pipeline of a shader (by what it is: made once, by whoever asks first; only those who need that one wait for it).
     VkPipeline pipeline(const uint32_t* code, size_t words);
-    // Its command buffers, begun to their end: throws if one isn't done in `seconds` (the slot is then left as it is).
+    // Its command buffers, one after the other: each is submitted once the one before is done. Throws if one isn't done in
+    // `seconds` from when those of other bakes ahead of it are; the rest are then never submitted, and the other bakes go on.
     void submit(Slot& slot, double seconds);
 
 private:
@@ -127,6 +135,10 @@ private:
     void openCard(const char* priorityExtension);
     void chooseMemory();
     void wait(Slot& slot, double seconds);
+    void waitFor(Slot& slot, uint64_t number, double seconds);
+    size_t aheadOf(uint64_t number);
+    bool reclaim();
+    void abandon(Slot& slot);
     void destroy();
     void allocate(Buffer& b, uint64_t size, Memory kind);
     void release(Buffer& b);
@@ -146,6 +158,14 @@ private:
     std::vector<std::unique_ptr<Slot>> m_slots;
     std::vector<Slot*> m_atWork;   // submitted and not yet over; with m_failed, under m_queueMutex
     bool m_failed = false;
+    // Submissions the device may still be at work on, in order. (A bake takes its own away; one given up is found done by
+    // its fence.) Under m_queueMutex, as each slot's `abandoned` is.
+    struct Running {
+        uint64_t number;
+        Slot* slot;
+    };
+    std::vector<Running> m_running;
+    uint64_t m_submissions = 0;
     std::map<std::vector<uint32_t>, std::shared_future<VkPipeline>> m_pipelines;
 };
 

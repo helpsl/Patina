@@ -49,12 +49,15 @@ public:
     // Only texels inside their faces: those in the gutter lie on the faces'
     // edges, where two faces' would be equally near.
     TexelGrid(const SurfaceMaps& s, float radius)
-      : m_s(s), m_perCell(shared::PerCell(radius)) {
+      : TexelGrid(s.position, s.normal, radius, [&](size_t i) { return s.chart[i] >= 0 && s.dist[i] < kInside; }) { }
+    // Points of any kind by the same cells: those that `counts` takes.
+    template <class F>
+    TexelGrid(const std::vector<std::array<float, 3>>& position, const std::vector<std::array<float, 3>>& normal, float radius, F&& counts)
+      : m_position(position), m_normal(normal), m_radius(radius), m_perCell(shared::PerCell(radius)) {
         std::vector<std::pair<int64_t, uint32_t>> keyed;
-        for (size_t i = 0; i < s.chart.size(); ++i)
-            if (s.chart[i] >= 0 && s.dist[i] < kInside) {
-                keyed.push_back({key(shared::CellOf(FromFloat(s.position[i]), m_perCell)), static_cast<uint32_t>(i)});
-            }
+        for (size_t i = 0; i < position.size(); ++i)
+            if (counts(i))
+                keyed.push_back({key(shared::CellOf(FromFloat(position[i]), m_perCell)), static_cast<uint32_t>(i)});
         ParallelSort(keyed);
         m_order.reserve(keyed.size());
         for (const auto& [k, i] : keyed)
@@ -68,9 +71,9 @@ public:
         int best = -1;
         float bestD = radius * radius;
         visit(p, [&](uint32_t i) {
-            const Vec3 d = FromFloat(m_s.position[i]) - p;
+            const Vec3 d = FromFloat(m_position[i]) - p;
             const float dd = Dot(d, d);
-            if ((dd < bestD || (dd == bestD && best >= 0 && int(i) < best)) && Dot(FromFloat(m_s.normal[i]), n) > minCos) {
+            if ((dd < bestD || (dd == bestD && best >= 0 && int(i) < best)) && Dot(FromFloat(m_normal[i]), n) > minCos) {
                 bestD = dd;
                 best = static_cast<int>(i);
             }
@@ -88,7 +91,7 @@ public:
                     const auto [from, to] = run(here);
                     // (cells sharing a hash key share a run: each texel in its own cell, once)
                     for (size_t k = from; k < to; ++k)
-                        if (shared::CellOf(FromFloat(m_s.position[m_order[k]]), m_perCell) == here)
+                        if (shared::CellOf(FromFloat(m_position[m_order[k]]), m_perCell) == here)
                             f(m_order[k]);
                 }
     }
@@ -96,12 +99,15 @@ public:
     // The texels that may lie in a cell: texel(from) up to texel(to).
     CellRuns::Run run(shared::ivec3 cell) const { return m_cells.find(key(cell)); }
     uint32_t texel(size_t k) const { return m_order[k]; }
+    Vec3 position(uint32_t i) const { return FromFloat(m_position[i]); }
+    Vec3 normal(uint32_t i) const { return FromFloat(m_normal[i]); }
+    float radius() const { return m_radius; }
     float perCell() const { return m_perCell; }
 
 private:
     static int64_t key(shared::ivec3 c) { return (int64_t(c.x) * 73856093) ^ (int64_t(c.y) * 19349663) ^ (int64_t(c.z) * 83492791); }
-    const SurfaceMaps& m_s;
-    float m_perCell;
+    const std::vector<std::array<float, 3>>&m_position, &m_normal;
+    float m_radius, m_perCell;
     std::vector<uint32_t> m_order;
     CellRuns m_cells;
 };

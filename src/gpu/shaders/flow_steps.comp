@@ -1,0 +1,99 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#ifdef RAYS
+#extension GL_EXT_ray_query : require
+#endif
+#extension GL_EXT_shader_atomic_int64 : require
+#define PARAMETERS FlowStepParameters
+#include "common.glsl"
+#include "flow_kind.glsl"
+REF(FlowKindRef, FlowKind);
+REF8(TexelHashRef, TexelHash);
+REF8(DropRef, Drop);
+#include "trace.glsl"
+// Drops running down the part (flow.glsl), one in each of `slots` places, some steps at a time: a card is as slow as the
+// longest way of those it works on together, and most texels start none.
+layout(local_size_x = 64) in;
+void AddWater(int what, uint idx, float water) { atomicAdd(U2(push.by.water).v[uint(what) * P.width * P.height2 + idx], WaterUnits(water)); }
+int NearestTexel(vec3 p, float radius, vec3 n, float minCos) {
+    const TexelHash by = TexelHashRef(push.by.grids).v[0];
+    const float perCell = by.perCell;
+    const ivec3 cell = CellOf(p, perCell);
+    float bestD = radius * radius;
+    int best = -1;
+    for (int c = 0; c < 27; ++c) {
+        const ivec3 here = cell + ivec3(c % 3, c / 3 % 3, c / 9) - 1;
+        const uint b = Bucket(here, by.mask);
+        const uint to = U1(by.ends).v[b];
+        for (uint i = BucketStart(U1(by.ends), b); i < to; ++i) {
+            const TexelPoint q = TexelPointRef(by.points).v[i];
+            const vec3 d = q.at - p;
+            const float dd = Dot(d, d);
+            const int idx = int(q.what);
+            if ((dd < bestD || (dd == bestD && best >= 0 && idx < best)) && CellOf(q.at, perCell) == here && Dot(NormalOf(idx), n) > minCos)
+                bestD = dd, best = idx;
+        }
+    }
+    return best;
+}
+void Spread(int what, vec3 p, vec3 n, float share, float radius) {
+    const TexelHash by = TexelHashRef(push.by.grids).v[radius > TexelHashRef(push.by.grids).v[0].radius ? 1 : 0];
+    const float perCell = by.perCell;
+    const ivec3 cell = CellOf(p, perCell);
+    for (int c = 0; c < 27; ++c) {
+        const ivec3 here = cell + ivec3(c % 3, c / 3 % 3, c / 9) - 1;
+        const uint b = Bucket(here, by.mask);
+        const uint to = U1(by.ends).v[b];
+        for (uint i = BucketStart(U1(by.ends), b); i < to; ++i) {
+            const TexelPoint q = TexelPointRef(by.points).v[i];
+            const float d = Length(q.at - p);
+            const uint idx = uint(q.what);
+            if (d < radius && CellOf(q.at, perCell) == here && Dot(NormalOf(idx), n) > 0.5)
+                AddWater(what, idx, share * (1 - Div(d, radius)));
+        }
+    }
+}
+float Falls(vec3 from, vec3 down, float least, float most) {
+    return push.by.scene == 0UL ? -1 : Trace(push.by.scene, push.by.triangles, from, down, least, most, false);
+}
+#include "flow_starts.glsl"
+#include "flow.glsl"
+// Drop `number` of all, by the texel it starts on: the last with no more than that before it.
+Drop DropBy(uint number) {
+    U1 before = U1(push.by.starts);
+    uint from = 0, to = P.width * P.height2;
+    while (to - from > 1) {
+        const uint middle = (from + to) / 2;
+        if (before.v[middle] <= number)
+            from = middle;
+        else
+            to = middle;
+    }
+    return Started(from, int(number - before.v[from]), P.seed);
+}
+void main() {
+    const uint slot = gl_GlobalInvocationID.x + push.firstGroup * 64, all = U1(push.by.starts).v[P.width * P.height2];
+    if (slot >= push.by.slots)
+        return;
+    const FlowKind kind = FlowKindRef(push.by.kind).v[0];
+    DropRef drops = DropRef(push.by.drops);
+    if (push.by.to > 0) {
+        const uint number = push.by.first + slot;
+        if (number >= all)
+            return;
+        Drop drop = push.by.from == 0 ? DropBy(number) : drops.v[slot];
+        if (!(drop.water > kDry))
+            return;
+        for (uint k = push.by.from; k < push.by.to && drop.water > kDry; ++k)
+            drop = Stepped(drop, kind);
+        drops.v[slot] = drop;
+        return;
+    }
+    // (more than were expected: each to its end)
+    const int most = MostSteps(kind);
+    for (uint number = push.by.first + slot; number < all; number += push.by.slots) {
+        Drop drop = DropBy(number);
+        for (int k = 0; k < most && drop.water > kDry; ++k)
+            drop = Stepped(drop, kind);
+    }
+}

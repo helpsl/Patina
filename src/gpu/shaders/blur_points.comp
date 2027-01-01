@@ -1,0 +1,22 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define PARAMETERS BlurPointsParameters
+#include "common.glsl"
+// A point for each square of texels (blur_points.glsl), in the place of the first of them; in the others' places none.
+TEXELS
+float SourceAt(uint i) { return F1(push.by.source).v[i]; }
+#include "blur_points.glsl"
+void main() {
+    const uvec2 at = TexelHere();
+    if (at.x >= P.width || at.y >= P.height2)
+        return;
+    const uint idx = at.y * P.width + at.x;
+    const int side = InsideFace(idx) ? SquareOf(idx, push.by.side, push.by.shift, push.by.reach) : 0;
+    F3(push.by.points).v[idx] = vec3(1e30);
+    if (side == 0)
+        return;
+    const BlurPoint mean = MeanOfSquare(idx, side, push.by.shift);
+    F3(push.by.points).v[idx] = mean.at;
+    F3(push.by.normals).v[idx] = mean.normal;
+    F1(push.by.values).v[idx] = mean.value;
+}

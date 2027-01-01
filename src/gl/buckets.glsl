@@ -11,3 +11,5 @@ vec3 PointAt(uint i) { return TexelAt(i).xyz; }
 vec3 PointNormalAt(uint i) { return texelFetch(tPointNormals, ListAt(i), 0).xyz; }
 uniform highp sampler2D tValues;
 float ValueBy(float texel) { return texelFetch(tValues, PlaceOf(uint(texel)), 0).x; }
+uniform bool uMany;   // (a blur: each point is for a square of texels)
+bool ForMany() { return uMany; }
