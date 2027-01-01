@@ -43,6 +43,10 @@ vec3 Across(uint idx, uint by, bool hasBefore, bool hasAfter) {
 
 Look cLooks[2];
 float cPlacement;
+#ifdef SOME_POINTS
+// (Vulkan: of all the texel's points, in all its bands, those worked out now, and how many there are)
+int cFrom, cTo, cPoints;
+#endif
 // What a texel's look is worked out from: its middle, steps across it, and its size.
 struct Spot {
     vec3 centre, dx, dy;
@@ -56,7 +60,13 @@ void WorkOutBand(const Spot spot, const int band, const float part, const int fr
     cPoint = BandWhole(band);
     cTexel = Div(spot.texel, float(n));   // (the share one point covers)
     // (the placement mask's let is the centre's)
-    for (int s = P.maskOn != 0u && n > 1 ? -1 : 0; s < n * n; ++s) {
+    int s = P.maskOn != 0u && n > 1 ? -1 : 0, end = n * n;
+#ifdef SOME_POINTS
+    const int before = cPoints - s;
+    cPoints += end - s;
+    s = max(s, cFrom - before), end = min(end, cTo - before);
+#endif
+    for (; s < end; ++s) {
         cPosition = s < 0 || n == 1 ? spot.centre : spot.centre + spot.dx * (Div(float(s % n) + 0.5, float(n)) - 0.5) + spot.dy * (Div(float(s / n) + 0.5, float(n)) - 0.5);
         Noises();
         for (int pass = from; pass < to; ++pass) {
@@ -84,8 +94,14 @@ void WorkOut(uint idx, uvec2 at, int from, int to) {
         spot.dx = Across(idx, 1u, at.x > 0u, at.x + 1u < P.width);
         spot.dy = Across(idx, P.width, at.y > 0u, at.y + 1u < P.height2);
     }
-    cLooks[0] = cLooks[1] = Look(vec4(0), vec4(0), vec4(0), vec3(0), 0.0);
-    cPlacement = 0.0;
+#ifdef SOME_POINTS
+    cPoints = 0;
+    if (cFrom == 0)   // (else they have what the points before came to)
+#endif
+    {
+        cLooks[0] = cLooks[1] = Look(vec4(0), vec4(0), vec4(0), vec3(0), 0.0);
+        cPlacement = 0.0;
+    }
 #ifdef ONE_BAND
     WorkOutBand(spot, 0, 1.0, from, to);
 #else

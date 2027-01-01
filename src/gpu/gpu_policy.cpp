@@ -200,7 +200,12 @@ void SetPace(double submission, double idle) {
     Device::Idle(submission > 0 ? std::max(0.0, idle) : -1);
 }
 
+void SetMostMemory(uint64_t bytes) { Device::MostMemory(bytes); }
+double LongestSubmission(bool restart) { return Device::LongestSubmission(restart); }
+
 void DispatchGroups(uint32_t groups) { s_pace.fixedGroups = groups; }
+void WaveStarts(double ns) { s_pace.addedStartNs = ns; }
+double LastBake() { return s_pace.lastNs; }
 
 void FailNext(Failure what, bool forget) {
     if (forget)

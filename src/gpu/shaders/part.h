@@ -69,6 +69,9 @@ struct TexelPoint {
 // Numbers are as wide as what is done with them asks: 32 bits where they are added or compared as the CPU's are, or are
 // written by several at once (atomics have no fewer); halves for what is only averaged; 8 bits for what is read back.
 struct NoParameters { uint none; };
+// The material: of each texel's points (bands.glsl) those from..to - 1, in the order they are added up. Between the dispatches
+// what they come to is kept at `looks`: `stride` vec4s a texel, and at `placements` a float, from `firstTexel` on (looks 0: all in one).
+struct MaterialParameters { uint64_t looks, placements; uint from, to, firstTexel, stride; };
 struct ClearParameters { uint64_t to; uint words, value; };
 // What a pass may hang on: a texel is reached by the placement (the variant's normals do), a texel's variant differs (its
 // images do), the placement mask has something in it (what is made of it does).

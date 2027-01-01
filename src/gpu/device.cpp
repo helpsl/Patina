@@ -2,12 +2,15 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <numeric>
 #include <set>
 #include <thread>
+#include <tuple>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -44,7 +47,8 @@ std::vector<uint32_t> Uncontracted(const uint32_t* code, size_t words) {
     return out;
 }
 
-constexpr uint64_t kBudget = 1536ull << 20;   // the memory they take together, at most (a single big part may go over)
+constexpr uint64_t kBudget = 1536ull << 20;   // the memory they take together, at most (a single big part may go over), unless the host says
+constexpr uint64_t kLeastUpload = 1ull << 20;
 constexpr uint32_t kPushSize = 112;
 constexpr int kFailures = 6;                  // failures with no bake done between them, and no device is opened again
                                               // (three bakes at once, then each of them alone: 4)
@@ -74,6 +78,8 @@ std::shared_ptr<Device> s_device;
 std::string s_none;      // why there is no device ("": not tried, or there is one)
 int s_failures = 0;
 std::atomic<double> s_idle{-1};   // ns (Idle)
+std::atomic<uint64_t> s_mostMemory{0};
+std::atomic<double> s_longest{0};   // ns
 std::atomic<Failure> s_next{Failure::None};   // (tests)
 bool Meets(Failure what) { return s_next.compare_exchange_strong(what, Failure::None); }
 
@@ -131,7 +137,9 @@ void Device::ReleaseMemory() {
     }
     if (device) {
         std::lock_guard<std::mutex> lock(device->m_slotMutex);
-        device->releaseIdle();
+        for (const auto& s : device->m_slots)
+            if (!s->busy)
+                device->releaseMemory(*s, [] { return false; });
     }
 }
 
@@ -329,8 +337,8 @@ void Device::chooseMemory() {
     readbackIsLocal = m_memory.memoryTypes[m_memoryType[2]].propertyFlags & kLocal;
     m_coherent = m_memory.memoryTypes[m_memoryType[2]].propertyFlags & kCoherent;
     const uint64_t heap = m_memory.memoryHeaps[m_memory.memoryTypes[m_memoryType[0]].heapIndex].size;
-    budget = std::min(kBudget, heap / 4);
-    largestBuffer = std::min(largestBuffer, heap / 3);
+    m_budget = heap / 4;
+    largestPart = heap / 3;
 }
 
 void Device::destroy() {
@@ -343,8 +351,10 @@ void Device::destroy() {
         if (vk.DeviceWaitIdle)
             vk.DeviceWaitIdle(handle);
         for (const auto& s : m_slots) {
-            for (Buffer* b : {&s->device, &s->upload, &s->readback})
-                release(*b);
+            for (std::vector<Buffer>* blocks : {&s->device, &s->readback})
+                for (Buffer& b : *blocks)
+                    release(b);
+            release(s->upload);
             for (const VkAccelerationStructureKHR k : s->structures)
                 vk.DestroyAccelerationStructureKHR(handle, k, nullptr);
             vk.DestroyCommandPool(handle, s->pool, nullptr);
@@ -406,11 +416,35 @@ void Device::release(Buffer& b) {
     b = {};
 }
 
-void Device::releaseIdle() {
-    for (const auto& s : m_slots)
-        if (!s->busy)
-            for (Buffer* b : {&s->device, &s->upload, &s->readback})
-                release(*b);
+void Device::releaseMemory(Slot& slot, const std::function<bool()>& enough) {
+    const auto rest = [] {
+        if (const double idle = s_idle; idle > 0)
+            std::this_thread::sleep_for(std::chrono::nanoseconds(static_cast<int64_t>(idle)));
+    };
+    for (std::vector<Buffer>* blocks : {&slot.device, &slot.readback})
+        for (; !blocks->empty() && !enough(); blocks->pop_back(), rest())
+            release(blocks->back());
+    if (slot.upload.size && !enough())
+        release(slot.upload), rest();
+}
+
+uint64_t Device::budget() const {
+    const uint64_t host = s_mostMemory;
+    return std::min(host ? host : kBudget, m_budget);
+}
+
+void Device::MostMemory(uint64_t bytes) { s_mostMemory = bytes; }
+
+double Device::LongestSubmission(bool restart) { return restart ? s_longest.exchange(0) : s_longest.load(); }
+
+void Device::noteLength(const Slot& slot, uint32_t submission) const {
+    const auto [first, last] = slot.stamps[submission];
+    uint64_t from = 0, to = 0;
+    if (last >= kQueries || vk.GetQueryPoolResults(handle, slot.queries, first, 1, 8, &from, 8, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS ||
+        vk.GetQueryPoolResults(handle, slot.queries, last, 1, 8, &to, 8, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
+        return;
+    const double ns = double(to - from) * nsPerTick;
+    for (double longest = s_longest; ns > longest && !s_longest.compare_exchange_weak(longest, ns);) { }
 }
 
 // The slots of bakes given up that the device is done with are free again; whether there are any it isn't done with.
@@ -438,22 +472,43 @@ bool Device::reclaim() {
     return any;
 }
 
-Slot& Device::take(uint64_t device, uint64_t upload, uint64_t readback) {
+Slot& Device::take(const Needs& needs) {
+    const auto sum = [](const std::vector<uint64_t>& sizes) { return std::accumulate(sizes.begin(), sizes.end(), uint64_t(0)); };
+    const auto sizesOf = [](const std::vector<Buffer>& blocks) {
+        std::vector<uint64_t> out;
+        for (const Buffer& b : blocks)
+            out.push_back(b.size);
+        return out;
+    };
+    struct More {
+        std::vector<uint64_t> device, readback;
+        uint64_t upload = 0;
+    };
+    // (an upload that grows is made anew: by doubling, so seldom, and it is small)
+    const auto missing = [&](const Slot& s) {
+        return More{Blocks::Missing(needs.device, sizesOf(s.device), kDeviceBlock), Blocks::Missing(needs.readback, sizesOf(s.readback), kReadbackBlock),
+                    s.upload.size >= needs.upload && s.upload.size ? 0 : std::bit_ceil(std::max(needs.upload, kLeastUpload))};
+    };
+    const auto size = [&](const More& m) { return sum(m.device) + sum(m.readback) + m.upload; };
+    const uint64_t need = size(missing({}));
+    if (need > largestPart)
+        throw GpuError(std::format("a part too big for the device ({} MB)", need >> 20));
+    if (s_mostMemory && s_idle >= 0 && need > budget())
+        throw GpuError(std::format("a part of {} MB, and the host allows {} at a pace", need >> 20, budget() >> 20));
     std::unique_lock<std::mutex> lock(m_slotMutex);
-    const uint64_t need = device + upload + readback;
     const auto held = [&](bool all) {
-        uint64_t sum = 0;
+        uint64_t bytes = 0;
         for (const auto& s : m_slots)
             if (all || s->busy)
-                sum += s->device.size + s->upload.size + s->readback.size;
-        return sum;
+                bytes += sum(sizesOf(s->device)) + sum(sizesOf(s->readback)) + s->upload.size;
+        return bytes;
     };
     Slot* slot = nullptr;
     const auto room = [&] {
         size_t busy = 0;
         for (const auto& s : m_slots)
             busy += s->busy;
-        return busy == 0 || (busy < kSlots && held(false) + need <= budget);
+        return busy == 0 || (busy < kSlots && held(false) + need <= budget());
     };
     for (;;) {
         const bool waits = reclaim();
@@ -468,13 +523,13 @@ Slot& Device::take(uint64_t device, uint64_t upload, uint64_t readback) {
                 throw DeviceFailed("the device is stuck");
         m_slotFree.wait_for(lock, kLook);
     }
-    // the idle one that fits best; one too small grows
-    const auto fits = [&](const Slot& s) { return s.device.size >= device && s.upload.size >= upload && s.readback.size >= readback; };
+    // the idle one that lacks least; what it lacks is added
+    uint64_t least = 0;
     for (const auto& s : m_slots)
-        if (!s->busy && (!slot || (fits(*s) && (!fits(*slot) || s->device.size < slot->device.size)) ||
-                         (!fits(*s) && !fits(*slot) && s->device.size > slot->device.size)))
-            slot = s.get();
-    if (!slot || (!fits(*slot) && m_slots.size() < kSlots)) {
+        if (!s->busy)
+            if (const uint64_t lacks = size(missing(*s)); !slot || lacks < least)
+                slot = s.get(), least = lacks;
+    if (!slot) {
         auto made = std::make_unique<Slot>();
         slot = made.get();
         try {
@@ -497,19 +552,32 @@ Slot& Device::take(uint64_t device, uint64_t upload, uint64_t readback) {
     }
     slot->busy = true;
     try {
-        const std::pair<Buffer*, uint64_t> wanted[] = {{&slot->device, device}, {&slot->upload, upload}, {&slot->readback, readback}};
-        uint64_t more = 0;
-        for (const auto& [b, size] : wanted)
-            if (b->size < size)
-                more += size, release(*b);
-        if (more && held(true) + more > budget)
-            releaseIdle();
-        for (int k = 0; k < 3; ++k)
-            if (!wanted[k].first->size)
-                allocate(*wanted[k].first, std::max<uint64_t>(wanted[k].second, 1), static_cast<Memory>(k));
+        More more = missing(*slot);
+        const auto fits = [&] { return held(true) + size(more) <= budget(); };
+        if (size(more) && !fits()) {
+            for (const auto& s : m_slots)
+                if (!s->busy)
+                    releaseMemory(*s, fits);
+            if (!fits())   // (its own blocks may be of sizes that are of no use to this part)
+                releaseMemory(*slot, [] { return false; }), more = missing(*slot);
+        }
+        if (more.upload) {
+            release(slot->upload);
+            allocate(slot->upload, more.upload, Memory::Upload);
+        }
+        for (const auto& [blocks, sizes, kind] : {std::tuple{&slot->device, &more.device, Memory::Device}, std::tuple{&slot->readback, &more.readback, Memory::Readback}})
+            for (const uint64_t bytes : *sizes) {
+                Buffer made;
+                try {
+                    allocate(made, bytes, kind);
+                } catch (...) {
+                    release(made);
+                    throw;
+                }
+                blocks->push_back(made);
+            }
     } catch (...) {
-        for (Buffer* b : {&slot->device, &slot->upload, &slot->readback})
-            release(*b);
+        releaseMemory(*slot, [] { return false; });
         slot->busy = false;
         lock.unlock();
         m_slotFree.notify_all();
@@ -680,14 +748,15 @@ void Device::wait(Slot& slot, double seconds) {
             check(VK_ERROR_DEVICE_LOST, "vkWaitForFences");
         }
         waitFor(slot, number, seconds);
+        noteLength(slot, k);
         if (turn.owns_lock() && idle > 0)
             std::this_thread::sleep_for(std::chrono::nanoseconds(static_cast<int64_t>(idle)));
     }
     if (!m_coherent) {
-        VkMappedMemoryRange range{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
-        range.memory = slot.readback.memory;
-        range.size = VK_WHOLE_SIZE;
-        check(vk.InvalidateMappedMemoryRanges(handle, 1, &range), "vkInvalidateMappedMemoryRanges");
+        std::vector<VkMappedMemoryRange> ranges;
+        for (const Buffer& b : slot.readback)
+            ranges.push_back({VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE, nullptr, b.memory, 0, VK_WHOLE_SIZE});
+        check(vk.InvalidateMappedMemoryRanges(handle, static_cast<uint32_t>(ranges.size()), ranges.data()), "vkInvalidateMappedMemoryRanges");
     }
 }
 

@@ -17,6 +17,8 @@ using namespace detail;
 namespace {
 
 constexpr uint32_t kMostDrops = 1 << 19;   // of a flow at once
+constexpr uint32_t kPointsAtOnce = 4;      // of a texel's, in one dispatch of the material
+constexpr uint64_t kTexelsAtOnce = 1 << 18;   // whose points are worked out a few at a time, at least
 
 Spirv SpirvOf(const Shader& s) { return {s.code.data(), s.code.size()}; }
 
@@ -24,7 +26,8 @@ Spirv SpirvOf(const Shader& s) { return {s.code.data(), s.code.size()}; }
 
 Recorder::Recorder(Recording& recording, Device& device, const PartInput& in, const Prepared& prepared)
   : recording(recording), device(device), in(in), prepared(prepared), width(in.atlas.width), height(in.atlas.height),
-    texels(uint64_t(width) * height), texel(1 / in.atlas.texelsPerUnit * in.pose.scale) { }
+    texels(uint64_t(width) * height), texel(1 / in.atlas.texelsPerUnit * in.pose.scale),
+    ofTexel(std::format(" /{}", std::lround(std::log2(texel)))) { }
 
 Outputs Recorder::record(uint64_t uploadBytes) {
     recording.begin(uploadBytes);
@@ -217,7 +220,7 @@ void Recorder::measure() {
                                   uint64_t first, uint64_t second) {
         const Cloud points = cloud(reach.spacing, reach.radius, seed, box);
         recording.lap("clouds");
-        everyTexel(stage, shader, with(NeighboursParameters{points.ends, points.points, points.normals, first, second, points.perCell, reach.radius, points.mask}));
+        everyTexel(stage + ofTexel, shader, with(NeighboursParameters{points.ends, points.points, points.normals, first, second, points.perCell, reach.radius, points.mask}));
         recording.barrier();
         recording.lap(stage);
         recording.freeSince(before);
@@ -423,7 +426,7 @@ void Recorder::scratches(const Generator& gen, const Prepared::Generator& stage,
     const ScratchSet set = ScratchesOf(data.seed, stage.amount, texels, texel, in.options.tile);
     clear(to, texels);
     recording.barrier();
-    recording.dispatchItems("scratches", SpirvOf(stage.shader),
+    recording.dispatchItems("scratches " + prepared.material.name + ofTexel, SpirvOf(stage.shader),
                             with(stage.shader, ScratchParameters{to, set.stream, set.sweep, gen.width, set.candidates, neutral}), set.candidates, 16);
     keepCover("scratches' cover", to, 1024);
 }
@@ -433,7 +436,7 @@ void Recorder::flecks(const Generator& gen, const Prepared::Generator& stage, ui
     const uint64_t kind = recording.upload(std::vector<shared::FleckKind>{{stage.amount, gen.sizeMin, gen.sizeMax, gen.smear, direction}});
     clear(to, texels);
     recording.barrier();
-    everyTexel("flecks", SpirvOf(stage.shader), with(stage.shader, FleckParameters{to, kind, neutral}));
+    everyTexel("flecks " + prepared.material.name + ofTexel, SpirvOf(stage.shader), with(stage.shader, FleckParameters{to, kind, neutral}));
     keepCover("flecks' cover", to, 1024);
 }
 
@@ -521,7 +524,7 @@ void Recorder::flow(const Generator& gen, const Prepared::Generator& stage, uint
     clear(starts + texels * 4, 1);
     recording.barrier();
     const uint64_t kind = recording.upload(std::vector<shared::FlowKind>{drops});
-    everyTexel("flow starts " + prepared.material.name, SpirvOf(stage.shader), with(stage.shader, FlowStartParameters{kind, starts, neutral}));
+    everyTexel("flow starts " + prepared.material.name + ofTexel, SpirvOf(stage.shader), with(stage.shader, FlowStartParameters{kind, starts, neutral}));
     recording.barrier();
     sumBefore("flow starts' sum", starts, static_cast<uint32_t>(texels + 1));
     recording.lap("flow starts");
@@ -544,7 +547,7 @@ void Recorder::flow(const Generator& gen, const Prepared::Generator& stage, uint
     for (; by.first == 0 || by.first < 1.25 * expected; by.first += slots)
         for (by.from = 0; by.from < most; by.from = by.to) {
             by.to = std::min(most, by.from + atOnce);
-            run(std::format("flow steps {}", std::bit_width(by.from / atOnce)));   // (fewer and fewer have water left)
+            run(std::format("flow steps {}{}", std::bit_width(by.from / atOnce), ofTexel));   // (fewer and fewer have water left)
         }
     by.from = by.to = 0;
     run("flow rest");
@@ -562,7 +565,7 @@ void Recorder::exposure(const Generator& gen, uint64_t to) {
     const Vec3 direction = Normalised(DirectionOf(gen, in.options));
     const bool aroundNormal = gen.direction == "normal";
     const uint64_t ways = recording.upload(RaysOf(direction, aroundNormal, gen.cone, gen.rays));
-    everyTexel(std::format("exposure {}", gen.rays), device.rays && rayScene ? kExposure_RAYS : kExposure,
+    everyTexel(std::format("exposure {}{}", gen.rays, ofTexel), device.rays && rayScene ? kExposure_RAYS : kExposure,
                with(ExposureParameters{to, rayScene, rayTris, ways, RayLift(texel), gen.reach, static_cast<uint32_t>(gen.rays), aroundNormal}), Always, 65536);
 }
 
@@ -570,9 +573,7 @@ void Recorder::exposure(const Generator& gen, uint64_t to) {
 
 void Recorder::shade(Outputs& out) {
     allocateLook(out);
-    everyTexel(std::format("material {} {}{}{}", prepared.material.name, prepared.graph.detailed, prepared.graph.fine, prepared.graph.masked),
-               SpirvOf(prepared.look), with(prepared.look, NoParameters{}), Always, 65536);
-    recording.barrier();
+    material();
     recording.lap("material");
 
     allocatePyramid();
@@ -589,6 +590,37 @@ void Recorder::shade(Outputs& out) {
         finishVariant(out);
     if (prepared.split && prepared.material.mask.on)
         finishPlacementMask(out);
+}
+
+// Coarse texels near an edge are judged at many times the points of the others (bands.glsl). All of them in one dispatch, and it
+// would take as long as they do, however few texels it had: so each texel's points go over several, and only those of a part of
+// the atlas at a time, for what is kept of them in between.
+void Recorder::material() {
+    const auto pointsOf = [&](int samples) { return samples * samples + (data.maskOn && samples > 1); };
+    const int samples = static_cast<int>(data.samples);
+    const uint32_t points = static_cast<uint32_t>(data.wide[0] < 1 ? 3 * pointsOf(std::max(samples, 4)) + pointsOf(samples) : pointsOf(samples));
+    const std::string stage = std::format("material {} {}{}{} {}{}", prepared.material.name, prepared.graph.detailed, prepared.graph.fine,
+                                          prepared.graph.masked, points, ofTexel);
+    if (points <= kPointsAtOnce) {
+        everyTexel(stage, SpirvOf(prepared.look), with(prepared.look, MaterialParameters{0, 0, 0, points, 0, 0}), Always, 65536);
+        recording.barrier();
+        return;
+    }
+    const uint64_t mark = recording.mark();
+    const uint32_t rows = (height + 7) / 8, ofRow = width * 8, stride = data.split ? 8 : 4;
+    const uint32_t atOnce = std::clamp(static_cast<uint32_t>(std::max<uint64_t>(kTexelsAtOnce, texels / 8) / ofRow), 1u, rows);
+    const uint64_t kept = uint64_t(atOnce) * ofRow;
+    MaterialParameters by{recording.memory(kept * stride * 16), recording.memory(kept * 4), 0, 0, 0, stride};
+    const uint64_t part = partFor(prepared.look);
+    for (uint32_t row = 0; row < rows; row += atOnce) {
+        by.firstTexel = row * ofRow;
+        for (by.from = 0; by.from < points; by.from = by.to) {
+            by.to = std::min(points, by.from + kPointsAtOnce);
+            recording.dispatchTexels(std::format("{} {}", stage, by.from), SpirvOf(prepared.look), PushOf(part, by), width, height, Always, 65536, row, atOnce);
+            recording.barrier();
+        }
+    }
+    recording.freeSince(mark);
 }
 
 void Recorder::allocateLook(Outputs& out) {

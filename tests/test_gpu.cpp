@@ -151,6 +151,42 @@ int main(int argc, char** argv) {
         }
     }
 
+    // A stage whose dispatches take long to start, as coarse texels near an edge make the material's: no bake much slower than the
+    // first for what was learned of them. (The card told of as if it had such starts.)
+    const std::string coarse = Case{"old_paint", "", ", \"texel\": 0.004"}.smart();
+    {
+        patina::gpu::WaveStarts(10e6);
+        double firstNs = 0;
+        for (int k = 0; k < 5; ++k) {
+            CHECK(Bake(coarse, "", 0).baked);
+            if (!k)
+                firstNs = patina::gpu::LastBake();
+            if (!(patina::gpu::LastBake() < 1.5 * firstNs))
+                std::fprintf(stderr, "bake %d: %.0f ms, the first %.0f\n", k + 1, patina::gpu::LastBake() * 1e-6, firstNs * 1e-6), ++g_failures;
+        }
+        patina::gpu::WaveStarts(0);
+    }
+    // The longest submission is told, and forgotten when asked to.
+    CHECK(patina_longest_gpu_submission(1) > 0 && patina_longest_gpu_submission(0) == 0);
+    // At a pace, a part over the host's memory is the CPU's; at full speed, and with no limit, the device's.
+    Use("");
+    patina_set_gpu_memory(1);
+    CHECK(Bake(paint, "", PATINA_SPLIT).by() == "vulkan");
+    patina_set_gpu_pace(4, 0.1);
+    const Baked over = Bake(paint, "", PATINA_SPLIT);
+    CHECK(over.by() == "cpu" && over.why().find("the host allows") != std::string::npos);
+    patina_set_gpu_memory(0);
+    CHECK(Same(first, Bake(paint, "", PATINA_SPLIT)));
+    patina_set_gpu_pace(0, 0);
+    // Larger and smaller parts by turns, in the blocks there are: the same bytes.
+    for (const char* texel : {"0.004", "0.001", "0.002", "0.001", "0.004"}) {
+        const std::string one = Case{"worn_paint", "", std::string(", \"texel\": ") + texel}.smart();
+        const Baked kept = Bake(one, "", PATINA_SPLIT);
+        patina_release_memory();
+        CHECK(kept.by() == "vulkan" && Same(kept, Bake(one, "", PATINA_SPLIT)));
+    }
+    Use(device.c_str());
+
     // Each failure: told, where only the device will do; else the CPU's bake; and the next part is the device's again.
     using patina::gpu::Failure;
     Use("cpu");
