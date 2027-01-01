@@ -54,5 +54,7 @@ void WaveStarts(double ns);
 double LastBake();
 // For the tests: how many bakes the device has done (their bytes don't tell: the CPU's are the same).
 uint64_t BakesDone();
+// For the benchmark: what the bakes are done on; nothing if there is no such device, and why.
+std::string DeviceName(std::string& why);
 
 } // namespace patina::gpu

@@ -61,6 +61,8 @@ Where there is a Vulkan device, `patina_bake_part` bakes on it (`src/gpu`); the 
 - **The first bake of a material** waits for the driver to compile its shaders; the parameters aren't part of them.
 - **Speed.** The wear split of the test part at 688 x 720, layout and all, on a machine and a card both busy with other work: `worn_paint` 228 ms against the CPU's 495, `anodised` 192 against 311, `plastic` 159 against 300, `scorched_tps` (its flow on the CPU) 256 against 448: the best of six, after a first bake of 390 to 1470 ms that compiles the shaders.
 
+`patina_bench` (built with the tests, on Linux) times the same parts on the CPU, in WebGL2 and on Vulkan, and prints what each stage took: `patina_bench [-texel METRES] [-rounds N] [material ...]`.
+
 `patina_webgl2_tests` compares it with the CPU, and with ANGLE under WebGL's rules where that is installed. In a browser (the package below) it gives the processor's textures too: at most 1 texel in 600 differs, by 1. `-DPATINA_WEBGL2=OFF` builds without it.
 
 ## In a page

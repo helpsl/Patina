@@ -84,15 +84,31 @@ public:
             in.m, {.detailed = in.detailed, .fine = in.fine, .masked = in.masked, .height = in.height, .light = in.light}, in.params);
         placeMaps(look.body);
         uploadTexels();
+        lap("upload");
         for (size_t i = 0; i < in.plan.stages.size(); ++i)
-            if (m_drawn[i])
+            if (m_drawn[i]) {
                 draw(in.plan.stages[i]);
+                if (in.plan.stages[i].kind != PlannedStage::Round)   // (in three: drawRound)
+                    lap(in.plan.stages[i].name);
+            }
         placeImages();
         drawLook(look);
-        return readBack();
+        lap("material");
+        Baked out = readBack();
+        lap("read back");
+        return out;
     }
 
 private:
+    // (PATINA_STAGE_TIMES: the card is waited for after each stage, so that its time is its own)
+    void lap(const std::string& stage) {
+        if (!m_timer.on)
+            return;
+        if (g.Finish)
+            g.Finish();
+        m_timer.lap("gl." + stage);
+    }
+
     // A program to draw with, with what they all read.
     void use(unsigned program) {
         start(program);
@@ -264,7 +280,7 @@ private:
     void dropCells(Cells& c) { drop(c.ends), drop(c.points), drop(c.normals); }
 
     void drawRound() {
-        const auto one = [&](const PointCloud& cloud, const Reach& reach, const char* defines, int map, int second) {
+        const auto one = [&](const char* name, const PointCloud& cloud, const Reach& reach, const char* defines, int map, int second) {
             if (m_layers[2 * map] < 0 && (second < 0 || m_layers[2 * second] < 0))
                 return;
             const auto &p = cloud.positions(), &n = cloud.normals();
@@ -281,10 +297,11 @@ private:
             if (second >= 0)
                 storeMap(second, false, 1);
             drop(a), drop(b), dropCells(c);
+            lap(name);
         };
-        one(in.points.fine, in.points.edge, "", 0, 1);
-        one(in.points.broad, in.points.wide, "", 2, -1);
-        one(in.scene, EnclosureReach(in.surface.texel), "#define ENCLOSURE\n", 3, -1);
+        one("edges", in.points.fine, in.points.edge, "", 0, 1);
+        one("broad edges", in.points.broad, in.points.wide, "", 2, -1);
+        one("enclosure", in.scene, EnclosureReach(in.surface.texel), "#define ENCLOSURE\n", 3, -1);
     }
 
     void drawExposure(const PlannedStage& s, const Vec3& toward) {
@@ -828,6 +845,7 @@ private:
 
     const Input& in;
     const int W, H;
+    StageTimer m_timer{in.options.name ? in.options.name : ""};
     Texture m_position, m_normal, m_uv, m_charts, m_images, m_maps, m_nodes, m_tris, m_out;
     bool m_anything = false;
     std::vector<int> m_layers;      // each map's layer, and its layer with the placement neutral (-1: 0 everywhere)

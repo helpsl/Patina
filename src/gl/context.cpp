@@ -108,6 +108,7 @@ std::string Use(GetProc get) {
         return "no gl" #name;
     PATINA_GL(X)
 #undef X
+    g->Finish = reinterpret_cast<void (*)()>(get("glFinish"));
     int count = 0;
     g->GetIntegerv(NUM_EXTENSIONS, &count);
     bool floats = false;
